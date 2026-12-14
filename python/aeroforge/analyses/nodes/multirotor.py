@@ -167,7 +167,7 @@ class HoverOutput(Frozen):
     validity: str = "unvalidated"
     model_uncertainty_basis: str = (
         "the measured rotor map's own uncertainty (see its source); thrust shared equally, no "
-        "interference, download or ground effect; see validation/reports/multirotor.md B1–B3"
+        "interference, download or ground effect"
     )
     numerical_error_method: str = (
         "rotor speed by Brent root on the interpolated map (xtol 1e-13·rpm_max): negligible"
@@ -258,7 +258,7 @@ class EnduranceOutput(Frozen):
     validity: str = "unvalidated"
     model_uncertainty_basis: str = (
         "constant power over the discharge (no voltage sag, no capacity-rate effect, usable "
-        "fraction as given); see validation/reports/multirotor.md B5"
+        "fraction as given)"
     )
     numerical_error_method: str = "closed form: E_usable/P_el (exact)"
 
@@ -375,8 +375,8 @@ class ForwardFlightOutput(Frozen):
     notes: list[str]
     validity: str = "unvalidated"
     model_uncertainty_basis: str = (
-        "unquantified: no published forward-flight power data for the reference vehicle "
-        "(validation/reports/multirotor.md B7); static map used in edgewise flow up to mu_max"
+        "unquantified: no published forward-flight power data for the reference "
+        "vehicle; static map used in edgewise flow up to mu_max"
     )
     numerical_error_method: str = (
         "trim residual ≤ 1e-12 m g (damped Newton), induced velocity by safeguarded Newton to "

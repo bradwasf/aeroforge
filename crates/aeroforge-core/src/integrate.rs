@@ -993,7 +993,7 @@ mod tests {
 
     #[test]
     fn dormand_prince_tableau_satisfies_order_conditions() {
-        // Independent verification of the transcribed coefficients (core.md §3.2):
+        // Check of the transcribed coefficients:
         // row sums c_i = Σ_j a_ij; 5th-order weights satisfy all 17 conditions of order ≤ 5;
         // embedded 4th-order weights b̂ = b − e satisfy the 8 conditions of order ≤ 4 and fail
         // at least one of order 5; FSAL: a_7j = b_j. Tolerance 1e-14 (rounding of rationals).

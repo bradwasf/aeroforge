@@ -3,7 +3,7 @@
 //!
 //! EXPECTATIONS AND TOLERANCES (written before the first run):
 //! * RC-A1 `actuator_exact` vs the verifier's own piecewise solution of δ̇ = sat_R((u − δ)/τ)
-//!   (derived in the report §10: slew at −sgn(e₀)R until |e| = Rτ, then exponential): 1e-15
+//!   (slew at −sgn(e₀)R until |e| = Rτ, then exponential): 1e-15
 //!   absolute (a few roundings of O(1) quantities). Flow (semigroup) property
 //!   φ(s₁ + s₂) = φ(s₂)∘φ(s₁) for splits that put the rate-limit → linear switch inside either
 //!   piece: 1e-14. Oracle: classical RK4 at h = τ/4000 on the ODE itself: 1e-10 (local error at
@@ -496,7 +496,7 @@ fn rc_a4b_requested_error_estimate_exposes_late_instability() {
     );
     let mut o = opts(0.025, 6.0, Integrator::Rk4, true);
     o.error_estimate = true;
-    // IMPLEMENTER CHANGE (R4 resolution, dynamics-verification.md §11): the along-trajectory
+    // IMPLEMENTER CHANGE (R4 resolution): the along-trajectory
     // stability monitor now refuses this run (RC-A4), so the instability cannot be hidden
     // whether or not an estimate is requested. A refusal satisfies the purpose of this check
     // ("the late instability is exposed"); an Ok run must still carry an estimate that exposes

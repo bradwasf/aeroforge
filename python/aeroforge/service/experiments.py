@@ -253,14 +253,14 @@ def define(
         with p._lock():  # the count and the write are one step (#96)
             check_definition_cap(p.root, path, max_definitions)
             path.mkdir(parents=True, exist_ok=True)
-            p.write_logged(  # the write and its event are one step (RW32)
+            p.write_logged(  # the write and its event are one step
                 {path / "definition.json":
                  (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode()},
                 "experiment_defined", experiment=exp_id, actor=actor.name)
     except OSError as e:
-        if made is not None:  # a refused definition leaves no directory (RW39)
+        if made is not None:  # a refused definition leaves no directory
             shutil.rmtree(made, ignore_errors=True)
-        if e.errno in WRITE_ERRNOS:  # e.g. a read-only project: typed, not a 500 (RW45)
+        if e.errno in WRITE_ERRNOS:  # e.g. a read-only project: typed, not a 500
             raise as_write_error(e) from None
         raise
     return {"id": exp_id, "definition": doc, "results": None}

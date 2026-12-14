@@ -81,7 +81,7 @@ hardware AeroForge detects):
 | Setting | Default | Range | Why the ceiling |
 |---|---|---|---|
 | Largest upload | 64 MiB | 1 MiB – 1 GiB | the largest file any importer reads |
-| Largest mesh (triangles) | 1.5 M | 1 000 – 8 M | one import may use at most half of the minimum supported machine's 8 GB; measured end-to-end cost 289–486 B per triangle (geometry validation report), documented as 0.3–0.5 KB, so 4 GB / 0.5 KB = 8 M |
+| Largest mesh (triangles) | 1.5 M | 1 000 – 8 M | one import may use at most half of the minimum supported machine's 8 GB; end-to-end cost about 0.3–0.5 KB per triangle, so 4 GB / 0.5 KB = 8 M |
 | Largest mesh (vertices) | 20 M | 1 000 – 24 M | three per triangle at the triangle ceiling (a triangle soup) |
 | CAD read timeout | 600 s | 10 s – 1 h | no single file read should outlast an analysis node's default ceiling |
 

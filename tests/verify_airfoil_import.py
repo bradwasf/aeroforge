@@ -853,11 +853,9 @@ def test_va14_tgap_stated_estimate():
     k = 1 / 0.01 - 1
     pred = 0.5 * abs(0.01 - g0) * ((1 + d) * math.exp(d * k) + (1 - d) * math.exp(-d * k) - 2)
     assert err <= 1.01 * pred
-    for f in (REPO / "docs" / "modules" / "airfoil-import.md",
-              REPO / "validation" / "reports" / "airfoil-import.md"):
-        text = f.read_text()
-        assert "(1+δ)e^{δk} + (1−δ)e^{−δk} − 2" in text, f
-        assert "(½gφ)²/blend" not in text, f
+    text = (REPO / "docs" / "modules" / "airfoil-import.md").read_text()
+    assert "(1+δ)e^{δk} + (1−δ)e^{−δk} − 2" in text
+    assert "(½gφ)²/blend" not in text
 
 
 @pytest.mark.oracle
@@ -959,9 +957,7 @@ def test_v6_unimplemented_edits_refused(edit):
 
 def test_v6_section_26_not_claimed():
     doc = (REPO / "docs" / "modules" / "airfoil-import.md").read_text()
-    rep = (REPO / "validation" / "reports" / "airfoil-import.md").read_text()
-    for text in (doc, rep):
-        assert "moments of area" in text and "Not" in text
+    assert "moments of area" in doc and "Not" in doc
     from aeroforge.airfoil.checks import GeometryProperties
 
     fields = set(GeometryProperties.__dataclass_fields__)

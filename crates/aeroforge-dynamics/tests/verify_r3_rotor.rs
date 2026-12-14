@@ -1,6 +1,5 @@
 //! Round-3 re-check (third independent verifier) of the rotor changes in 129986c: R2
 //! (forward-flight inflow), R1 (blade-stall flag), R3 (positive-thrust condition).
-//! validation/reports/dynamics-verification.md §12.
 //!
 //! INDEPENDENCE. Nothing here uses `verify_ref` (whose forward-flight part was written by the
 //! implementer) or the crate's solver internals. The own reference below is written from the
@@ -23,7 +22,7 @@
 //!   λ_h(λ) = √(C_T(λ)/2), C_T(λ) = (σa/2)(θe − λ/2), scanned on (λ_c, 2θe) for **all** sign
 //!   changes, each refined by bisection and classified as a root or a jump of the law.
 //!
-//! EXPECTATIONS AND TOLERANCES: copied from §12.1 of the report (written before the first run).
+//! EXPECTATIONS AND TOLERANCES: written before the first run.
 //! * R3-A1 a, b to 1e-15; own c rounds to 0.598 (|Δ| ≤ 5e-4); crate constants 0.598 and 0.95.
 //! * R3-A2 untwisted: crate (C_T, λ) satisfies Johnson's rigid-rotor T&θ with B = 1, r_c = 0 to
 //!   1e-12; twisted: differs from the θ75 form by exactly σa·θ_tw·μ²/16 (to 1e-12); closed form =
@@ -41,7 +40,7 @@
 //! * R3-A8 quadcopter: hover = own to 1e-12; forward flight with disk tilt: = own to 1e-9;
 //!   flagged iff μ > 0.1 or stall; descent flagged from 0⁻ to x = −2; windmill unflagged unless
 //!   stall. Monotone translational lift asserted at tilt 0° and 5° for μ ≤ 0.1 (clarified before
-//!   the first run, §12.8).
+//!   the first run).
 //! * R3-B2/B3 stall: `cl_mean`, `alpha_75` = own formulas; flag = (c̄_l > cl_max) ∨ (a|α75| >
 //!   cl_max) outside a 1e-9 band; the flag switches where own loading crosses cl_max (1e-9 in θ0).
 //! * R3-C1 λ_i > 0 on the whole law (grid); R3-C2 margin ≤ 0 ⇔ thrust 0 and flagged;
@@ -648,7 +647,7 @@ fn r3_a5_continuity_in_mu_at_zero() {
         for (label, lc) in pts {
             let s0 = op(&r, g, th0, lc, 0.0);
             let c0 = s0.ct;
-            // CORRECTION after the first run (§12.8): "monotone decrease" replaced by an O(μ)
+            // CORRECTION after the first run: "monotone decrease" replaced by an O(μ)
             // bound. At x = −2 the ellipse's left edge x_L = −2 + 0.375y² and the windmill
             // turning point x_max = −2 + y²/2 (own expansion of x(u) at u = −1) make the law
             // jump by ≈ √(x_max − x_L) = y/√8 there (Johnson's own jump, inherent), so the

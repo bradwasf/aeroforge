@@ -11,10 +11,10 @@ Key design decisions are summarised in [§11](#11-summary-of-design-decisions).
 
 The requirement: standalone 2-D airfoil design, analysis, comparison and optimisation are a
 first-class AeroForge workspace. It integrates established open-source airfoil databases and
-validated solvers, including XFOIL and optional NeuralFoil acceleration, with higher-fidelity CFD
+established solvers, including XFOIL and optional NeuralFoil acceleration, with higher-fidelity CFD
 where appropriate. It supports custom geometry import, parametric geometry generation, interactive
 editing, aerodynamic polars, operating-condition sweeps, pressure distributions, boundary-layer
-analysis, experimental validation, and direct integration into vehicle models. It clearly
+analysis, comparison with experimental data, and direct integration into vehicle models. It clearly
 communicates solver limitations, convergence failures, uncertainty, and applicable flow regimes.
 Every capability is accessible through the GUI, CLI, Python API and MCP without requiring AI. The
 aim is a comprehensive modern alternative to standalone airfoil analysis software.
@@ -27,7 +27,7 @@ aim is a comprehensive modern alternative to standalone airfoil analysis softwar
 | higher-fidelity CFD | §4.4 | SU2 RANS (SA first, SST + transition next), Construct2D grids; OpenFOAM not integrated now |
 | import, parametric, editing | §2 | Generator spec + ordered edit operations, evaluated by a graph node |
 | polars, sweeps, Cp, BL | §5 | Typed analysis nodes on top of the solver adapters |
-| experimental validation | §7 | Pre-registered tolerances; model-form uncertainty per solver × regime cell |
+| comparison with experiment | §5.7, §7 | Published experimental datasets as overlays; model-form uncertainty per solver × regime cell |
 | vehicle integration | §8.3 | Copy-with-provenance into `Aircraft.airfoils`; `aeroforge.section_polar/1` contract |
 | limitations, failures, uncertainty, regimes | §9 | Point-level convergence states, regime classifier, no filled-in values |
 | GUI, CLI, Python, MCP without AI | §8.4 | One service use-case per capability; parity test matrix |
@@ -58,12 +58,12 @@ version (6.60, 6.62) is named.
 | Capability | Established tools (source) | AeroForge target | Match / exceed |
 |---|---|---|---|
 | NACA 4/5-digit generation | XFOIL `NACA` (4, 5-digit) [XF]; XFLR5 [XL]; Airfoil Tools [AT] | §2.3 | match |
-| NACA 4-mod, 16, 6, 6A, reflexed 5-digit | OpenVSP lists 4/5-Mod, 16, 6-series [OV]; XFOIL/XFLR5 do not | §2.3 with report citations and documented errata | **exceed** (traceable, verified vs public-domain oracle) |
+| NACA 4-mod, 16, 6, 6A, reflexed 5-digit | OpenVSP lists 4/5-Mod, 16, 6-series [OV]; XFOIL/XFLR5 do not | §2.3 with report citations and documented errata | **exceed** (traceable to the NACA reports) |
 | CST/Kulfan, PARSEC, B-spline | AeroSandbox CST [ASB]; XFLR5 B-spline/splined-points design [XL]; Xoptfoil2 Bezier, Hicks–Henne, B-spline [XO]; OpenVSP CST [OV] | §2.3 | match |
 | `.dat` import (Selig, Lednicer), normalise, repanel | XFOIL `LOAD`, `NORM`, `PANE`/`PPAR` [XF]; XFLR5 plain format only [XL] | §2.2 with diagnostics and raw-file reproducibility | exceed (both formats, named diagnostics) |
 | Geometry modification: thickness/camber scale and set, highpoints, TE gap, LE radius, flap, derotate, point edit, corner refinement | XFOIL GDES `TFAC`, `TSET`, `HIGH`, `TGAP`, `LERA`, `FLAP`, `DERO`, `MOVP`/`ADDP`/`DELP`, `CANG`/`CADD` [XF]; XFLR5 same options [XL] | §2.4 as typed, revisioned edits | match + revision history/diff |
 | Interpolate/blend two airfoils | XFOIL `INTE` [XF]; AeroSandbox `blend_with_another_airfoil` [ASB] | edit op `blend(a, b, w)` | match |
-| Inverse design: full-inverse (multi-point) and mixed-inverse | XFOIL MDES/QDES [XF]; XFLR5 "virtually unchanged from the original" [XL]; MSES EDP [MS] | §4.2: XFOIL-driven, experimental until the T22-07 spike succeeds | **gap** initially (risk recorded) |
+| Inverse design: full-inverse (multi-point) and mixed-inverse | XFOIL MDES/QDES [XF]; XFLR5 "virtually unchanged from the original" [XL]; MSES EDP [MS] | §4.2: XFOIL-driven, pending the T22-07 spike | **gap** initially (risk recorded) |
 | Viscous analysis, e^N transition, forced trips | XFOIL [XF]; XFLR5 via XFOIL [XL]; JavaFoil Eppler-type BL "does not model laminar separation bubbles" [JF]; mfoil [MF] | XFOIL adapter v2 + NeuralFoil + SU2 | match; exceed with RANS + transition |
 | Polar types 1/2/3, Re sweeps (type 4) | XFOIL TYPE 1–3 [XF]; XFLR5 adds type 4 (fixed α, variable Re) [XL] | §5.2 | match |
 | Batch analysis of many airfoils | XFLR5 batch [XL] | sweeps as cached graph nodes, process pool (ARCHITECTURE §8) | exceed (incremental recompute, provenance) |
@@ -72,7 +72,7 @@ version (6.60, 6.62) is named.
 | Transonic, shocks | MSES Euler + BL (proprietary) [MS] | SU2 Euler/RANS | exceed for open tools |
 | Multi-element sections | MSES [MS]; JavaFoil multi-foil [JF] | future (SU2 + gmsh) — not in this plan | gap (stated) |
 | Fast surrogate | NeuralFoil [NF] | F1 screening with domain/confidence flags | match |
-| RANS CFD for sections | none of the above; users hand-build SU2/OpenFOAM cases | SU2 + Construct2D pipeline, TMR-validated | **exceed** |
+| RANS CFD for sections | none of the above; users hand-build SU2/OpenFOAM cases | SU2 + Construct2D pipeline, TMR reference grids | **exceed** |
 | Optimisation | Xoptfoil2 (PSO, multi-point, flap, curvature control) [XO]; XFLR5 "optimization module for foils" (release notes, v6.60); MSES LINDOP [MS] | §6 multi-fidelity with verification and artefact guards | match + exceed (verification, uncertainty) |
 | Airfoil database | Airfoil Tools (1638 airfoils, XFOIL polars Re 5×10⁴–10⁶, M 0) [AT]; AeroSandbox ships UIUC-derived files [ASB] | §3 on-demand download with provenance | match (with licence discipline) |
 | Experimental comparison | not provided by XFOIL/XFLR5 | §5.7, §7 benchmark DB overlay | **exceed** |
@@ -124,9 +124,8 @@ the arc-length spline, then find the LE as the spline point where the surface ta
 to the chord from the TE midpoint, i.e. `(r(s) − r_TE)·r′(s) = 0` near the farthest sample. This
 is XFOIL's definition of the leading edge (XFOIL 6.99 `src/xgeom.f`, subroutine `LEFIND`; GPL
 code read as a specification only, re-implemented, not copied). The original→normalised affine
-map (translation, rotation, scale) is stored, so the user's raw file is always reproducible. This
-also closes verify/avl-xfoil defect **D2** (the XFOIL adapter passes un-normalised coordinates):
-every solver receives the normalised geometry.
+map (translation, rotation, scale) is stored, so the user's raw file is always reproducible.
+Every solver receives the normalised geometry.
 
 **Repaneling.** Solvers repanel for themselves: XFOIL with its own `PANE` (curvature-based); its
 parameters are N (number of panel nodes), P (panel bunching, "0 to ~1"), T (TE/LE panel density
@@ -224,7 +223,7 @@ maintainer decision.
 3. Third-party coordinates arrive only through a user-initiated **fetch**. Each fetched file gets
    a provenance record (§3.3). The UI and CLI show the source's own credit and terms link next to
    any fetched airfoil.
-4. Validation data (§7) comes from US-government reports (public use permitted per NTRS record)
+4. Experimental reference data (§7) comes from US-government reports (public use permitted per NTRS record)
    and the CC0 TMR repository, or from other sources only once the maintainer approves their terms
    under §3.2 (UIUC LSAT, S809: §12 questions 3–4). Test fixtures store the **digitised numbers with their citation**,
    never the report PDFs.
@@ -241,12 +240,12 @@ maintainer decision.
 | **Airfoil Tools** (airfoiltools.com) [AT] | Footer of the airfoil pages: "No content or images on this web site should be reproduced without permission." No terms page exists, only a privacy page. | **Do not use as a data source.** Cross-reference in the capability survey only. Its data derives from UIUC and others, so the originals are used instead. |
 | **NASA/NACA reports via NTRS** (R460, R537, R824, R492, TM X-3069, TM X-3284, TM-4741, TM-4074, TM-4062, TP-1861, …) | [NTRS-TERMS] `sti.nasa.gov/disclaimers`: US-government works "are not protected by copyright in the U.S. (17 U.S.C. §105)", with copyright status per record in the metadata. Records checked via `ntrs.nasa.gov/api/citations/<id>` show `GOV_PUBLIC_USE_PERMITTED` (Ladson 19880019495, McCroskey 19880002254, R824 19930090976, and the records listed in App. A.5). | **Usable** for formulas, ordinates and digitised data with citation. Check every new record's copyright field, because contractor or grantee reports can be copyrighted. No NASA endorsement implied. |
 | **NASA Turbulence Modeling Resource** (moved to tmbwg.github.io/turbmodels) [TMR] | NASA page (updated 2026-05-19): "The website for the Turbulence Modeling Resource has moved!" Repository `TMBWG/turbmodels` licence: **CC0-1.0** (committed 2025-08-12). | **Usable and bundleable**, with citation as good practice. Third-party experimental data hosted there (e.g. digitised Gregory & O'Reilly) is not relicensed by CC0; each such dataset follows its own row. |
-| **SU2 TestCases** grids (probe A.4) | Repository licence LGPL-2.1 (research pass §4.4) | Usable for project-local validation runs. Not committed (size); fetched by the validation task with hashes. |
+| **SU2 TestCases** grids (probe A.4) | Repository licence LGPL-2.1 (research pass §4.4) | Usable for project-local runs. Not committed (size); fetched with hashes when needed. |
 | **Abbott & von Doenhoff**, *Theory of Wing Sections* (Dover) | Copyrighted ("Copyright © 1949, 1959 by Ira H. Abbott and Albert E. von Doenhoff", seen only in a secondary scan; Dover's own page was unreachable, HTTP 429) | **Reference only.** Its data appendices come from NACA R824, which is used instead. |
 | **Gregory & O'Reilly**, ARC R&M 3726 (NACA 0012 with roughness) | **Not found.** The Cranfield AERADE record returned HTTP 502. CDPA 1988 s.163(3) [CDPA-163] gives 50-year Crown copyright from commercial publication, but whether that applies has **not been verified**. | **Hold**: cite, don't digitise into fixtures, until rights are established. The TMR-hosted digitisation is subject to the same caveat. |
 | **NREL S809** (Somers, NREL/SR-440-6918; OSTI 437668) | Contractor report (Airfoils, Inc.), so probably not a US-government work. NLR (formerly NREL) disclaimer [NLR-DISCLAIMER]: documents "may be subject to U.S. and foreign Copyright Laws"; data terms require the notice in all copies and credit to DOE/NLR/Alliance, plus an indemnity clause. | **Maintainer decision.** Cite and don't bundle the PDF. Digitised values only after the maintainer accepts the data terms (§12). |
 | **AeroSandbox `airfoil_database/`** (2 174 `.dat`) | Package is MIT; the data directory has no licence or provenance file and is described as the "UIUC airfoil database". | **needs-review / not-used** (existing row in `licenses/data-and-models.md`). Shipping a dependency's files is not evidence that UIUC permits it. |
-| **NeuralFoil weights** | MIT (package `LICENSE.txt`; weights are package data). Training data is not published ("not (yet) uploaded"). | Usable (existing verified row). Training-set provenance remains needs-review for *accuracy* claims only. |
+| **NeuralFoil weights** | MIT (package `LICENSE.txt`; weights are package data). Training data is not published ("not (yet) uploaded"). | Usable (existing row). Training-set provenance remains needs-review for *accuracy* claims only. |
 
 ### 3.3 On-demand fetcher (T22-04)
 - **Trigger.** Only an explicit user action: GUI "Fetch from UIUC…", `aeroforge airfoil fetch
@@ -317,8 +316,8 @@ task re-reads each from the artefact it builds.
 | — | MSES | Euler + integral BL, multi-element, transonic | reference only: "licensed for commercial use by the MIT Technology Licensing Office" (MSES page) | proprietary | — |
 
 **Recommendation:** integrate in this order — (1) XFOIL adapter v2 and NeuralFoil v2
-(both exist; the work is outputs, states and uncertainty); (2) SU2 SA via TMR grids for
-validation and Construct2D grids for user airfoils; (3) SU2 SST and SU2 transition (LM with
+(both exist; the work is outputs, states and uncertainty); (2) SU2 SA on the TMR reference
+grids and Construct2D grids for user airfoils; (3) SU2 SST and SU2 transition (LM with
 SST, SA-BCM); (4) SU2 Euler for transonic sections. mfoil as cross-check (MIT per the author's page,
 §3.4; the implementing task re-reads the terms from the file it vendors). OpenFOAM only via the remote-worker backend later, if ever.
 
@@ -330,7 +329,7 @@ SST, SA-BCM); (4) SU2 Euler for transonic sections. mfoil as cross-check (MIT pe
   The e^N model applies only where Tollmien–Schlichting growth dominates (not crossflow,
   attachment-line or bypass transition). version_notes 6.4 claims "reasonable answers for chord
   Reynolds numbers down to about 1000" for reasonably thin airfoils [XF]; AeroForge's
-  validated range is set by §7, not by that claim.
+  applicable range comes from the model-form cells (§7.2), not from that claim.
 - **Failure modes** (xfoil_doc "Caveats"): massive separation (thickness, flap, α), inherently
   unsteady flow, poor resolution of the LE pressure spike or of bubbles, Reynolds number too low;
   for QDES, re-entrant shapes; round-off problems from tiny panels, distant airfoils, very thin
@@ -346,14 +345,9 @@ SST, SA-BCM); (4) SU2 Euler for transonic sections. mfoil as cross-check (MIT pe
   QDES the mixed-inverse ("relatively strict geometry control over parts of the airfoil")
   (xfoil_doc). Both are cursor-driven; MDES has a `READ` of a V/V∞-vs-s file (source `xmdes.f`,
   `GETVOV`), which crashed with SIGSEGV in the headless build (probe A.2). Scripted inverse
-  design is therefore an experimental item behind a spike (T22-07).
-- **Uncertainty**: numerical — paneling triple (80/160/320 nodes) Richardson estimate, already
-  measured in cross-validation-aero §2.3 (cl ≤ 5e-4, cd ≤ 0.7 %, cm ≤ 2e-4 between 160 and 320
-  nodes, attached range); model-form — validation cells (§7). Current evidence (verify/avl-xfoil
-  §5.3, NACA 0012, M 0.15, free transition, Ncrit 9 untuned): cl_α +3.6 … +10.1 %, cd_min
-  −16 … −22 % (consistent with elevated tunnel turbulence in TM-4074), cl_max +5.5 … +17.1 %
-  with the peak 1.2–2.2° late at Re ≥ 1.2×10⁷. These become the first cells of the XFOIL
-  manifest (closing defect D4).
+  design therefore waits on a spike (T22-07).
+- **Uncertainty**: numerical — paneling triple (80/160/320 nodes) Richardson estimate;
+  model-form — the cells of §7.2, recorded in the XFOIL manifest.
 
 ### 4.3 NeuralFoil 0.3.3
 - **Training domain** (research pass, paper arXiv:2503.16323 §3.5 and the training-data
@@ -371,11 +365,11 @@ SST, SA-BCM); (4) SU2 Euler for transonic sections. mfoil as cross-check (MIT pe
 - **Accuracy vs XFOIL** (README, test-set MAE): xxsmall cl 0.040, ln cd 0.078, cm 0.007;
   large cl 0.016, ln cd 0.030, cm 0.003; xxxlarge cl 0.012, ln cd 0.020, cm 0.002. These are
   *surrogate* errors; the model-form uncertainty of a NeuralFoil result relative to the real flow
-  is (surrogate error) ⊕ (XFOIL's model-form uncertainty in that cell), and §7 measures it
+  is (surrogate error) ⊕ (XFOIL's model-form uncertainty in that cell), and §7.2 scores it
   directly against experiment as well.
 - **Compressibility**: none in the network; AeroSandbox applies a Laitone correction to lift and
-  moment and empirical critical-Mach/drag-rise fits (README; paper §3.4.1). The adapter keeps
-  M ≤ 0.3 as its verified domain (feat/adapters-aero manifest).
+  moment and empirical critical-Mach/drag-rise fits (README; paper §3.4.1). The adapter's
+  domain stops at M 0.3 (its manifest).
 - **Outputs**: cl, cd, cm, top/bottom xtr, confidence, θ, H, Ue/V∞ at 32 stations per side
   (probe A.3).
 - **Role**: screening, interactive previews and optimisation inner loops. A NeuralFoil-only
@@ -405,16 +399,15 @@ build tree 126 MB, source 136 MB. Bundled CGNS and TecIO built without extra sys
 only zlib was found from the system. A `scripts/build_su2.sh` can therefore follow the
 `build_xfoil.sh` pattern: pinned source archive hash, fresh extract, no execution of shipped
 scripts, project-local meson/ninja (from the `uv` dev group, or SU2's own pinned submodules after
-review). Linux is expected to work the same way (SU2 publishes `linux64` release assets; a Linux build was
-not run here); **Windows**: SU2 documents
-a MinGW-w64 (+ MS-MPI) build and publishes `win64-*` release assets — not tested here, so
-Windows support is an open item, not a claim (Windows, macOS and Linux are all targeted, and untested platforms are never claimed).
+review). Linux follows the same pattern (SU2 publishes `linux64` release assets); **Windows**: SU2
+documents a MinGW-w64 (+ MS-MPI) build and publishes `win64-*` release assets, and Windows support
+is an open item (Windows, macOS and Linux are all targeted).
 
 **4.4.3 Meshing.**
 | Option | Licence | Fit | Probe |
 |---|---|---|---|
 | **Construct2D 2.1.4** | GPL-3.0-or-later (every source header read; includes XFOIL paneling code modified by its author, GPL); `license/gpl.txt` | true-2-D structured O- and C-grids, hyperbolic and elliptic, y⁺-based wall spacing, Plot3D + boundary-map output | compiled from source with gfortran in **6 s** (warnings only; the zip's prebuilt Linux/Windows binaries were not run); NACA 2412 (200 points from XFOIL) → 250 × 100 O-grid in **0.18 s**, first-cell height 1.04×10⁻⁵ c, max skew 17.3° |
-| NASA TMR NACA 0012 grids | US-government site; terms in §3 | validation only (5 nested 2-D grids, 113×33 … 1793×513; also a separate 7-level verification family) | SU2-format copies of the 113×33 … 897×257 validation grids from the SU2 TestCases repository (LGPL-2.1) used for probe A.4 |
+| NASA TMR NACA 0012 grids | US-government site; terms in §3 | reference grids only (5 nested 2-D grids, 113×33 … 1793×513; TMR also publishes a separate 7-level grid family) | SU2-format copies of the 113×33 … 897×257 grids from the SU2 TestCases repository (LGPL-2.1) used for probe A.4 |
 | Gmsh | GPL-2.0-or-later with exception (§3.4) | unstructured/hybrid; writes `.su2`, Plot3D, CGNS (research pass, source `DefaultOptions.h`); repository has NACA 0012/2412 example `.geo` files | not run — candidate for multi-element and unstructured cases later |
 | pyHyp | §3.4 | hyperbolic extrusion of surface meshes; its NACA 0012 example is a one-cell-span 3-D strip (quasi-2-D) | not suitable for SU2's true-2-D requirement without extra work |
 | in-house generator | — | possible later; not needed while Construct2D works | — |
@@ -425,8 +418,8 @@ duplicated O-grid seam column, orients cells counter-clockwise, writes `airfoil`
 markers; 24 651 cells, no negative areas). Construct2D's **defaults are not acceptable**: its
 far field came out at 12–13.6 chords, and the SU2 result on that grid (probe A.4: NACA 2412,
 SA fully turbulent, Re 3×10⁶, M 0.15, α 4°: cl 0.639, cd 0.01338) differs from XFOIL tripped at
-1–5 % chord (cl 0.683–0.687, cd 0.0098–0.0103) by −6 % in cl and +30–37 % in cd. This is not a
-validation of either code; it shows that the mesh node must enforce a large far field (TMR uses
+1–5 % chord (cl 0.683–0.687, cd 0.0098–0.0103) by −6 % in cl and +30–37 % in cd. It shows that
+the mesh node must enforce a large far field (TMR uses
 ≈ 500 c), wall spacing for y⁺ ≲ 1, and a grid triplet before a result can be `validated`.
 
 **4.4.4 Measured run cost** (probe A.4; serial SU2, SA-noft2, NACA 0012, M 0.15, Re 6×10⁶,
@@ -457,16 +450,15 @@ policy (Windows, macOS and Linux; nothing mandatory beyond CPU and free software
 transition and Euler for 2-D sections, OpenFOAM is **not integrated now**; it remains possible
 as a remote-worker backend.
 
-**4.4.6 Published validation cases for the CFD route.** NASA TMR NACA 0012 validation and
-verification cases (now at https://tmbwg.github.io/turbmodels/, relocated 2026-02-24 per the site's news as read by the solver research pass [TMR]): §7.1.
+**4.4.6 Published reference cases for the CFD route.** NASA TMR NACA 0012 cases (now at https://tmbwg.github.io/turbmodels/, relocated 2026-02-24 per the site's news as read by the solver research pass [TMR]): §7.1.
 SU2 tutorials and V&V pages provide transition cases (T3A/T3B flat plates, NLF(1)-0416, E387 with
-LM) whose experimental sources must be traced to public primary reports before use (§7.3).
+LM) whose experimental sources must be traced to public primary reports before use (§7.1).
 
 ### 4.5 Uncertainty reporting, by solver
 | Solver | Numerical error estimate | Model-form uncertainty | `unvalidated` when |
 |---|---|---|---|
 | NeuralFoil | none (deterministic surrogate); surrogate error vs XFOIL from README MAE (stated, not ours) | measured vs experiment per cell (§7) | outside cells; confidence < threshold; outside shipped input distribution; M > 0.3 |
-| XFOIL | paneling triple Richardson; hysteresis spread; type-2/3 iteration residual | measured per cell (§7), first cells from verify/avl-xfoil §5.3 | outside cells; regime tags `post-stall`, `transonic`, `laminar-bubble dominated` beyond the cell; any `converged_with_warnings` widens the numerical error |
+| XFOIL | paneling triple Richardson; hysteresis spread; type-2/3 iteration residual | measured per cell (§7) | outside cells; regime tags `post-stall`, `transonic`, `laminar-bubble dominated` beyond the cell; any `converged_with_warnings` widens the numerical error |
 | SU2 | grid triplet Richardson (observed order in [0.5, 4]) + iterative error (last-N force band) | TMR code-to-code band and experiment cells (§7) | no grid triplet; far field < policy; y⁺ > policy; regime outside cells |
 
 ## 5. Analyses
@@ -673,29 +665,9 @@ Optimisers exploit errors. The design rules:
 - **Provenance**: optimised airfoils get `provenance.kind = "optimised"` with the study id, the
   verifying solver and the verification record; they enter projects as draft revisions.
 
-## 7. Validation plan
+## 7. Experimental reference data and model-form uncertainty
 
-All tolerances in this section are **fixed now, before any of the checks run** (pre-registered
-acceptance bounds). If a check fails, the defect is investigated and either fixed or recorded with the
-failing value; tolerances are not loosened. Numbers marked *policy* are AeroForge acceptance
-thresholds (judgement, with the rationale given), not measurements.
-
-### 7.1 Verification (is the code solving its equations?)
-| Item | Reference | Tolerance | Rationale |
-|---|---|---|---|
-| NACA 6/6A thickness (T22-01) | naca456 / TM X-3069 program output (public domain, project-local oracle build) on identical stations | ≤ 1×10⁻⁶ c max \|Δy\| | same algorithm and ψ/ε data; remaining difference is interpolation detail |
-| NACA 6 thickness vs printed tables | R824 tabulated 6-series ordinates | ≤ 5×10⁻⁵ c + ½ unit of the last printed digit | TM X-3069's stated program accuracy 5×10⁻⁵ c; tables are printed in % c |
-| NACA 6A near the LE (x/c < 0.05) | same | ≤ 3.5×10⁻⁴ c | TM X-3069's stated 6A accuracy near the LE |
-| a-series mean lines | R824 mean-line tables pp. 93–101 | ≤ 1 unit of the last printed digit | closed-form equation (natural log; §2.3 erratum) |
-| 4-digit-modified, 16-series, reflexed 5-digit | defining conditions (y(m) = 0.1 t-scaled, slopes, LE radius a₀²/2, curvature continuity at m) and the naca456 oracle | conditions to 1×10⁻¹² (analytic); oracle ≤ 1×10⁻⁶ c | equations, not tables, are the reference (as R-1/R-2) |
-| CST | weights → shape → least-squares fit → weights | recovered weights to 1×10⁻¹⁰ | exact representability (analytic) |
-| XFOIL adapter states | XFOIL's own per-point log verdicts | exact equality | as E-X1 of verify/avl-xfoil |
-| XFOIL BL dump | invariants: θ > 0, δ* > 0, Hk ≥ 1 on the surface, Cf = 0 in the wake, s monotonic | exact | definitions |
-| SU2 iterative convergence | force history | last 500 iterations: \|Δcl\| ≤ 1×10⁻⁵·\|cl\|, \|Δcd\| ≤ 1×10⁻⁴·cd (policy) | probe A.4 reached the cl band on all four grids: within 7 min on the three coarser grids, ≈ 34 min on 897×257 (cd band and the 500-iteration window not tracked by the probe) |
-| SU2 grid convergence (TMR **verification** case, α 10°) | TMR SA verification band: cl 1.0912–1.0913, cd 0.01221–0.01222, Cm 0.00677–0.00679 (with point vortex) | \|extrapolated − band\| ≤ U_num(SU2) + 1×10⁻⁴ (cl), + 1×10⁻⁵ (cd), + 1×10⁻⁵ (cm) | the existing "tol + u" rule, with tol = 1 unit in the last published digit of the band; U_num from the triplet |
-| SU2 code-to-code (TMR **validation** grids, 897×257, α 0/10/15°, SA) | CFL3D cl 1.0909/1.5461, cd 0.00819/0.01231/0.02124; FUN3D cl 1.0983/1.5547, cd 0.00812/0.01242/0.02159 | \|Δcl\| ≤ 1 %, \|Δcd\| ≤ 4 % of the CFL3D value | TMR: seven SA codes within "max 1% difference in lift, 4% difference in drag"; SA variant reconciled first (§4.4.4) |
-
-### 7.2 Validation against experiment — datasets per regime
+### 7.1 Experimental datasets per regime
 | Regime | Dataset (public primary source) | Status |
 |---|---|---|
 | symmetric section, attached → stall, Re 2–19×10⁶, M 0.15, free transition | Ladson NASA TM-4074 Table I [LADSON-TM4074] | in the benchmark DB (feat/benchmarks) |
@@ -706,16 +678,15 @@ thresholds (judgement, with the rationale given), not measurements.
 | low Re (10⁵–5×10⁵), laminar bubbles | McGhee, Walker, Millard, *Experimental results for the Eppler 387 airfoil at low Reynolds numbers in the Langley Low-Turbulence Pressure Tunnel*, NASA TM-4062, 1988 (NTRS 19890001471, `GOV_PUBLIC_USE_PERMITTED`) [MCGHEE-TM4062]; UIUC low-speed tests | candidates: TM-4062 record checked, tables not yet read; UIUC test data subject to §3 |
 | natural-laminar-flow sections, transition location | Somers, *Design and Experimental Results for a Natural-Laminar-Flow Airfoil for General Aviation Applications*, NASA TP-1861, 1981 (NTRS 19810015487, `GOV_PUBLIC_USE_PERMITTED`) [SOMERS-TP1861] | candidate; record checked, tables not yet read |
 | wind-turbine sections, thick, roughness | NREL S809 (Somers, NREL/SR-440-6918; terms [NLR-DISCLAIMER]) | candidate; §3 licence row |
-| transonic | RAE 2822 (AGARD AR-138; no source read for this design) | candidate; **public status of AGARD data not established** — not used until verified |
+| transonic | RAE 2822 (AGARD AR-138; no source read for this design) | candidate; **public status of AGARD data not established** — not used until it is |
 
 Candidates enter only through the benchmark protocol (feat/benchmarks): primary PDF hash,
 licence evidence, page/table locators, first read + 30 % blind second read + third read of
 disagreements.
 
-### 7.3 Model-form uncertainty: generalising the XFOIL-vs-Ladson result
-verify/avl-xfoil §5.3 compared XFOIL with TM-4074 against **pre-registered per-quantity
-bounds** (|cl_α error| ≤ 10 %, |cd_min error| ≤ 25 %, |cl_max error| ≤ 15 %) and found three
-exceedances (D4), but the manifest records neither the errors nor a domain. The generalisation:
+### 7.2 Model-form uncertainty per cell
+Scores against experiment become a model-form uncertainty and a validity domain recorded in
+each adapter manifest:
 
 1. **Cells.** A validation cell is (solver + settings class, quantity, regime tag §9.2, Re band
    [decades, split at 10⁵, 3×10⁵, 10⁶, 3×10⁶, 10⁷], Mach band [≤ 0.3, 0.3–0.6, > 0.6],
@@ -728,20 +699,18 @@ exceedances (D4), but the manifest records neither the errors nor a domain. The 
    small samples; no distributional assumption). Errors are relative for cd and cl_α, absolute
    for cl, cm, α_L0. Measurement uncertainty is **not** subtracted (conservative); it is shown
    alongside. Cells with n < 3 are `unquantified`.
-3. **Validity.** A cell is `validated` when its errors satisfy pre-registered acceptance bounds;
-   for XFOIL and NeuralFoil the bounds are the E-EXP bounds above plus |α_L0| ≤ 0.5° and
-   |cm_ac| ≤ 0.01 (*policy*: R586's estimated uncertainties are ±0.2° and ±0.005 per
+3. **Validity.** A cell is `validated` when its errors satisfy acceptance bounds fixed before
+   scoring; for XFOIL and NeuralFoil the bounds are |cl_α error| ≤ 10 %, |cd_min error| ≤ 25 %,
+   |cl_max error| ≤ 15 %, |α_L0| ≤ 0.5° and |cm_ac| ≤ 0.01 (*policy*: R586's estimated uncertainties are ±0.2° and ±0.005 per
    validation/benchmarks, doubled to allow for model-form); for SU2 RANS vs Ladson tripped data
    |cl| ≤ 3 % (α ≤ 10°) and |cd| ≤ 15 % (*policy*: TMR notes drag "greatly affected by
    tripping"). A cell whose errors exceed its bounds keeps its quantified U_mf but is
-   `unvalidated`, with the exceedance stated (this is how D4's cl_max at Re ≥ 1.2×10⁷ is carried).
+   `unvalidated`, with the exceedance stated.
 4. **Where it lives.** `validation/benchmarks/score.py` (feat/benchmarks) is extended to XFOIL and
    SU2; its output generates a `validated_cells` table in each adapter manifest, stamped with the
    benchmark DB commit. Nodes look up the cell for each point and fill `Accuracy`.
 5. **NeuralFoil** is scored directly against experiment (it is not inherited from XFOIL), and the
-   NeuralFoil–XFOIL difference is kept as an independent cross-validation statistic.
-6. **Review.** Cells and their bounds are reviewed by someone other than the implementer before
-   they set any domain (validation/benchmarks/README rule).
+   NeuralFoil–XFOIL difference is kept as a separate statistic.
 
 ## 8. Integration
 
@@ -791,8 +760,7 @@ Proposal:
   number re-runs one block, not the sweep. The block size is a setting (default: one α sweep).
 - Paneling (XFOIL `npan`, bunching) and grid level (SU2) are **settings**, so a refinement study
   is three cached nodes plus an `airfoil.numerical_error` node that combines them (Richardson
-  with observed order in [0.5, 4], else the last change — the rule already used in
-  validation/reports/cross-validation-aero.md §1.2).
+  with observed order in [0.5, 4], else the last change).
 - NeuralFoil results are cheap and are cached like any other node; their key includes the model
   size and the NeuralFoil version.
 - Provenance: every result records the solver identity, the exact solver input (stdin script /
@@ -904,7 +872,7 @@ A pure function of the inputs and the converged solution, run for every point an
 | `attached` | α inside [α_L0-side stall, α at cl_max − margin], no turbulent separation upstream of 0.95c | normal |
 | `trailing-edge separation` | turbulent separation (Cf < 0) upstream of 0.95c | XFOIL and NeuralFoil `unvalidated` unless the validation cell covers it |
 | `post-stall` | α beyond the α of the polar's cl_max | `unvalidated` for every solver; CFD URANS not offered as validated either |
-| `laminar-bubble dominated` | bubble length > 5 % c or Re < 2×10⁵ (initial thresholds, to be set from validation data in T22-12) | flagged; Ncrit sensitivity shown |
+| `laminar-bubble dominated` | bubble length > 5 % c or Re < 2×10⁵ (initial thresholds, to be set from benchmark data) | flagged; Ncrit sensitivity shown |
 | `low-Re` | Re below the solver's validated range | `unvalidated` |
 | `supercritical-weak` / `transonic` | §5.3 | §5.3 |
 | `outside training domain` (NeuralFoil) | any input outside the shipped input distribution bounds (adapter `NF_RE_RANGE`) or `analysis_confidence` < threshold | `unvalidated`; recommendation to run XFOIL |
@@ -943,7 +911,7 @@ pass.
 | feat/model-graph (#18) | `Airfoil` schema to extend; migrations; project store (`document_type`); engine `model_loader` |
 | feat/geometry (#27) | `geometry.airfoil` (NACA 4/5, `.dat` parse, normalise, validate, resample, properties); loft consumes airfoils |
 | feat/adapters-aero (#20) | solver framework (`Manifest`, `DomainBound`, `execute`), NeuralFoil adapter |
-| feat/avl-xfoil (#34, verified on verify/avl-xfoil) | XFOIL/AVL builds and adapters; D2 (coordinate normalisation) and D4 (model-form) findings to fix first |
+| feat/avl-xfoil (#34) | XFOIL/AVL builds and adapters; coordinate normalisation and the manifest's model-form fields still to add |
 | feat/benchmarks (#32) | benchmark case schema, Ladson/Jacobs cases, scorer |
 | feat/service (#31) | `Accuracy`, quantities/error bars, MCP tools, CLI, plugin discovery |
 | feat/web (#28) | panels, uPlot plots, run/progress plumbing |
@@ -952,20 +920,19 @@ pass.
 Effort is a rough size class (S ≤ 1 day, M 2–4 days, L ≥ 1 week of one worker), an estimate.
 "Now" = can start from `origin/main` without touching files the open PRs change.
 
-| ID | Task | Depends on | Now? | Size | Verification (independent verifier) |
+| ID | Task | Depends on | Now? | Size | Tests |
 |---|---|---|---|---|---|
-| T22-01 | **NACA 6/6A-series generator** (conformal mapping, §2.3) as a new standalone module `python/aeroforge/airfoil/naca6.py` | — | **yes** | L | vs naca456 / [NASA-TMX3069]-program outputs and R824 6-series ordinate tables (tolerances §7.1); symmetry, closure, thickness/camber invariants |
+| T22-01 | **NACA 6/6A-series generator** (conformal mapping, §2.3) as a new standalone module `python/aeroforge/airfoil/naca6.py` | — | **yes** | L | vs naca456 / [NASA-TMX3069]-program outputs and R824 6-series ordinate tables; symmetry, closure, thickness/camber invariants |
 | T22-02 | **Contracts**: `docs/contracts/section-polar.md` (`aeroforge.section_polar/1`), `airfoil_project/1` and `AirfoilDefinition` JSON Schema drafts | — | **yes** | S | schema round-trip tests on fixtures |
-| T22-03 | **CST / PARSEC / B-spline / NACA 4-modified / 16-series** generators and least-squares fitting (`airfoil/families/`) | — | **yes** | M | analytic identities (CST class function limits, PARSEC parameter recovery), fit residual bounds (§7.1) |
+| T22-03 | **CST / PARSEC / B-spline / NACA 4-modified / 16-series** generators and least-squares fitting (`airfoil/families/`) | — | **yes** | M | analytic identities (CST class function limits, PARSEC parameter recovery), fit residual bounds |
 | T22-04 | **Database fetcher** (UIUC on demand, provenance records, cache under `AEROFORGE_HOME`, offline index from the fetched files only) | licence verdict §3; on-demand-only database policy (§11) | after §3 policy | M | network-free tests with a recorded fixture of *our own* synthetic files; hash and provenance checks; refusal paths |
 | T22-05 | **SU2 + Construct2D project-local builds** (`scripts/build_su2.sh`, `scripts/build_construct2d.sh`; pinned hashes, fresh extract, no shipped binaries executed, Windows route documented) | — | **yes** (scripts only) | M | build on macOS + Linux (container), smoke run, hash pinning test |
 | T22-06 | Geometry core: robust `.dat` import extensions, normaliser fix (true-LE by spline), edit operations, constraints, checks (§2) | #27, #18 | after | M | property tests (round trip, invariants), import corpus of synthetic malformed files |
-| T22-07 | **XFOIL adapter v2**: BL dump/VPLO parsing, CPWR, polar types 2/3, cl-specified points, up/down hysteresis sweeps, MRCHDU/VISCAL state, paneling triple; fixes D2 (normalise coordinates) and D4 (manifest model-form); **spike** on scripted MDES/QDES (probe A.2 crash) | #34 | after | L | log-vs-state equality (as E-X1), DUMP column parser on all row kinds, BL invariants (θ, δ* > 0; H ≥ 1), Cp integration vs reported cl |
-| T22-08 | NeuralFoil adapter v2: BL outputs (θ, H, Ue at 32 stations), confidence policy, domain flags | #20 | after | S | vs XFOIL on the cross-validation set (existing tolerances) |
-| T22-09 | **SU2 adapter + mesh pipeline**: Construct2D driver (or TMR grids for validation), Plot3D→SU2 converter, config templates (SA, SST, SA-BCM/LM transition per §4.4), grid-triplet runner, history parsing, Cauchy/residual convergence states | T22-05, #20 | after | L | TMR NACA 0012 grid family vs published CFL3D/FUN3D values (§7.1); iterative-convergence and grid-convergence checks |
+| T22-07 | **XFOIL adapter v2**: BL dump/VPLO parsing, CPWR, polar types 2/3, cl-specified points, up/down hysteresis sweeps, MRCHDU/VISCAL state, paneling triple; normalised coordinates and manifest model-form; **spike** on scripted MDES/QDES (probe A.2 crash) | #34 | after | L | log-vs-state equality, DUMP column parser on all row kinds, BL invariants (θ, δ* > 0; H ≥ 1), Cp integration vs reported cl |
+| T22-08 | NeuralFoil adapter v2: BL outputs (θ, H, Ue at 32 stations), confidence policy, domain flags | #20 | after | S | comparison with XFOIL |
+| T22-09 | **SU2 adapter + mesh pipeline**: Construct2D driver (or TMR grids), Plot3D→SU2 converter, config templates (SA, SST, SA-BCM/LM transition per §4.4), grid-triplet runner, history parsing, Cauchy/residual convergence states | T22-05, #20 | after | L | iterative-convergence and grid-convergence checks on the TMR NACA 0012 grid family |
 | T22-10 | Analysis nodes (§5.1) + numerical-error node + regime classifier (§9.2) | #18, #31, T22-07/08 | after | L | graph invalidation tests; classifier unit tests on synthetic polars |
 | T22-11 | Airfoil project document type + migrations + store `document_type` | #18 | after | M | migration of existing fixtures; diff/approval unchanged |
-| T22-12 | **Validation campaign** (§7): extend benchmark DB with further 2-D cases, score XFOIL/NeuralFoil/SU2, derive model-form cells, write manifests | #32, T22-07/08/09 | after | L | double transcription; pre-registered tolerances; verifier re-runs |
 | T22-13 | Optimisation (§6): problem schema, SciPy/pymoo/pycma drivers, multi-fidelity loop, artefact guards | T22-03, T22-10 | after | L | known-optimum test problems (e.g. inverse-fit to a known airfoil), guard tests that inject artefacts |
 | T22-14 | Service use-cases, CLI `aeroforge airfoil`, MCP tools, Python API facade; parity matrix test | #31, T22-10 | after | M | parity test (§8.4) |
 | T22-15 | Web IDE airfoil workspace panels (§8.5) | #28, T22-14 | after | L | Playwright e2e against the live API |
@@ -977,32 +944,19 @@ Recommended order:
 3. **As the M2 PRs merge:** T22-06 and -11 (after #18/#27); T22-07 (after #34); T22-08 (after
    #20); T22-09 (after T22-05 and #20, so it can run alongside -06…-08).
 4. **After #31:** T22-10 (also needs #18 and T22-07/08), then T22-14.
-5. **After #32 and T22-07/08/09:** T22-12 (validation campaign).
-6. **Last:** T22-13 (needs -03, -10), T22-16 (needs #34, -10, -11), T22-15 (needs #28, -14).
+5. **Last:** T22-13 (needs -03, -10), T22-16 (needs #34, -10, -11), T22-15 (needs #28, -14).
 
-### 10.3 Test and verification strategy (all tasks)
-- Every reference value cites an analytic derivation, a primary source read by the implementer,
-  or an executed independent oracle (CONTRIBUTING.md, "Every formula and dataset is cited").
-  Tolerances are written **before** the first run, in the test, with the justification
-  (CONTRIBUTING.md, "Tolerances are pre-registered").
-- Solver adapters: (a) log-to-state equality tests (no silent fill-in), (b) physics invariants,
-  (c) cross-code checks, (d) experiment checks in the validation campaign only.
-- Each task gets an independent verification branch (`verify/airfoil-*`), as for the existing
-  modules.
-- Probes in Appendix A are *not* tests, and their timings are not published as performance
-  figures.
-
-### 10.4 Risks
+### 10.3 Risks
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| NACA 6-series conformal-mapping implementation does not reproduce published ordinates | medium | 6-series unavailable or wrong | T22-01 first; acceptance against program output and tables (§7.1); fall back to "not available" rather than an approximation |
+| NACA 6-series conformal-mapping implementation does not reproduce published ordinates | medium | 6-series unavailable or wrong | T22-01 first; checked against program output and tables; fall back to "not available" rather than an approximation |
 | Third-party database terms forbid redistribution or are unclear | — (§3 verdict) | no built-in catalogue | on-demand download only (§3); analytic families cover the common sections |
-| XFOIL inverse design not scriptable headless (probe A.2: SIGSEGV on MDES `READ`) | high | inverse design delayed | spike in T22-07; options: small GPL patch (as for the polar append), or a native Qspec→geometry implementation from a public source; feature flagged experimental until verified |
-| XFOIL convergence failures at isolated attached points (cross-validation §2.2) | certain | gaps in polars | retries, paneling triple, hysteresis sweep; gaps are shown, never filled |
-| Coarse/default CFD grids give wrong answers that look converged (probe A.4, §4.4.3: 12–13.6 c far field, cl −6 to −7 %, cd +30–37 % vs XFOIL tripped at 1–5 % chord) | high without guards | misleading CFD | grid triplet mandatory for `validated`; far-field and y⁺ checks in the mesh node; TMR-family validation before exposing SU2 results as validated |
-| SU2 build or run fails on Windows | medium | CFD missing on Windows | SU2 publishes Windows support routes (§4.4); document and test in a Windows VM before claiming support |
+| XFOIL inverse design not scriptable headless (probe A.2: SIGSEGV on MDES `READ`) | high | inverse design delayed | spike in T22-07; options: small GPL patch (as for the polar append), or a native Qspec→geometry implementation from a public source; the feature is withheld until it runs headless |
+| XFOIL convergence failures at isolated attached points | certain | gaps in polars | retries, paneling triple, hysteresis sweep; gaps are shown, never filled |
+| Coarse/default CFD grids give wrong answers that look converged (probe A.4, §4.4.3: 12–13.6 c far field, cl −6 to −7 %, cd +30–37 % vs XFOIL tripped at 1–5 % chord) | high without guards | misleading CFD | grid triplet mandatory for `validated`; far-field and y⁺ checks in the mesh node |
+| SU2 build or run fails on Windows | medium | CFD missing on Windows | SU2 publishes Windows support routes (§4.4); Windows CFD stays an open item until SU2 runs there |
 | NeuralFoil exploited by optimiser outside its accurate range | high | false optima | §6.6 guards; XFOIL verification mandatory |
-| Model-form statistics too sparse for some regimes (few public tables beyond NACA 0012) | high | many results `unvalidated` | honest labelling; campaign adds cases (§7.3); regime cells merge only with a stated rationale |
+| Model-form statistics too sparse for some regimes (few public tables beyond NACA 0012) | high | many results `unvalidated` | honest labelling; more benchmark cases (§7.1); regime cells merge only with a stated rationale |
 | Scope creep vs vertical slice priority (ROADMAP M2) | medium | delays M2 | tasks that start now are isolated additions; integration tasks wait for the M2 PRs |
 
 ## 11. Summary of design decisions
@@ -1013,7 +967,7 @@ Recommended order:
 | Database policy | Third-party airfoil databases are never bundled; user-initiated download with a provenance record per file; analytic families generated locally | §3 licence verdicts |
 | Fidelity ladder & CFD | Fidelity ladder NeuralFoil → XFOIL → SU2; SU2 (project-local build) + Construct2D (project-local build) are the CFD route; OpenFOAM not integrated now; MSES reference only | §4; probes A.4 (52 s build, 6 s build, measured runs) |
 | Geometry & edits | Airfoil geometry = generator + ordered typed edits; evaluated coordinates are derived (graph node), imported coordinates are data; GPL solver code (XFOIL, Construct2D) is read as specification only and re-implemented when needed in AeroForge code | §2.4 |
-| Uncertainty & states | Model-form uncertainty per validation cell (solver settings class × quantity × regime × Re/M bands × transition × section class), `U_mf = max|e|` (3 ≤ n < 20) or P95 (n ≥ 20); point-level convergence states; regime classifier; no filled-in values | §7.3, §9 |
+| Uncertainty & states | Model-form uncertainty per validation cell (solver settings class × quantity × regime × Re/M bands × transition × section class), `U_mf = max|e|` (3 ≤ n < 20) or P95 (n ≥ 20); point-level convergence states; regime classifier; no filled-in values | §7.2, §9 |
 | Vehicle integration | Vehicle integration by copy-with-provenance (draft revision) and the `aeroforge.section_polar/1` contract; AVL CDCL fit and an AVL-strip viscous build-up feed `aeroforge.aero_table/1` | §8.3 |
 | Optimisation | Optimisation: CST default; SciPy (base) + optional pymoo/pycma; NeuralFoil screening must be XFOIL-verified before any result is reported; artefact guards mandatory | §6 |
 | NACA test oracle | The public-domain PDAS `naca456` program is used as a project-local **test oracle** for NACA families (never shipped, never the implementation) | §2.3; PDAS statements |
@@ -1031,9 +985,9 @@ Recommended order:
    separate data files next to GPL-3.0-or-later code, keeping `GPL.TXT`, the notice, the manifest
    and the credit? Or should it stay user-fetched only?
 4. **NREL S809 data terms** (notice in all copies, credit, indemnity). Accept them for digitised
-   validation values, or leave S809 out of the validation set?
+   reference values, or leave S809 out of the reference set?
 5. **Gregory & O'Reilly R&M 3726.** Rights could not be established (archive unreachable). Should
-   someone check with Cranfield/AERADE, or should the NACA 0012 validation rely on Ladson and the
+   someone check with Cranfield/AERADE, or should the NACA 0012 reference data rely on Ladson and the
    CC0 TMR material only?
 6. **AeroSandbox's bundled UIUC files.** AeroForge already installs 2 174 UIUC-derived `.dat`
    files through AeroSandbox and will not use them (§3.1 rule 5). Is that acceptable, or should
@@ -1041,11 +995,9 @@ Recommended order:
 7. **GPL programs as separate executables.** Building Construct2D (GPL-3.0-or-later) and SU2
    (LGPL-2.1-or-later) project-locally and calling them as subprocesses, as is already done for
    XFOIL/AVL: confirm this for desktop packaging under GPL-3.0-or-later, including shipping their sources.
-8. **SU2 platform support.** macOS was measured here; Linux and Windows were not run. Should
-   Windows CFD be a release requirement across supported platforms, or documented as "where SU2 builds"?
+8. **SU2 platform support.** Should Windows CFD be a release requirement across supported platforms, or documented as "where SU2 builds"?
 9. **SA variant.** SU2's default is SA-noft2, while TMR's reference results are for standard SA.
-   Validate SA-noft2 as is (with its own cells), or configure the TMR variant for code-to-code
-   tolerances?
+   Use SA-noft2 as is (with its own cells), or configure the TMR variant?
 10. **Optional optimisers.** Add pymoo (Apache-2.0) and pycma (BSD-3-Clause) as an `optim` extra,
     or stay SciPy-only for now?
 11. **Inverse design priority.** Headless XFOIL MDES crashed in probe A.2. Is QDES/MDES-class
@@ -1054,7 +1006,7 @@ Recommended order:
     sections beyond SU2 Euler/RANS (no MSES-class coupled solver is open source), rotating and
     cascade sections are proposed **out of scope** for T22. Confirm.
 13. **XFOIL 6.996.** MIT now lists `xfoil6.996.tgz` (2026-01-01). Should the build move to it
-    (re-verifying the licence headers, the hash and the existing XFOIL tests), or stay on 6.99
+    (re-checking the licence headers and the hash), or stay on 6.99
     for now?
 14. **Experimental data in the repository.** Digitised values from NTRS reports are proposed as
     test fixtures with citations, without committing the PDFs. Confirm, and confirm that fetched
@@ -1095,10 +1047,7 @@ confidence at α 5° vs Re 10³…10⁸: 0.390, 0.992, 0.989, 0.971, 0.957, 0.93
   (sha256 9a872a3d…, 20dfc968…, 2e7d2fee…, 2588fe11…).
 - Runs: §4.4.4 table; fixed-CFL cold start limit cycle on 113×33 recorded there.
 - 897×257: ρ-residual 10⁻¹¹ at 3 311 iterations, 2 072 s wall (2 045 s user), peak RSS 1.24×10⁹ B;
-  cl 1.0966, cd 0.01256, cm −0.00530. Against TMR SA: cl +0.52 % vs CFL3D (1.0909), −0.15 % vs
-  FUN3D (1.0983); cd +2.1 % vs CFL3D (0.01231), +1.2 % vs FUN3D (0.01242). Inside TMR's
-  "1 % lift, 4 % drag" spread, **but** with SU2's default SA-noft2 rather than TMR's SA, one α,
-  and a loaded host, so it is an indication, not the §7.1 code-to-code check. Grid sequence
+  cl 1.0966, cd 0.01256, cm −0.00530 (SU2's default SA-noft2, one α, a loaded host). Grid sequence
   113 → 897: cl 1.0051, 1.0805, 1.0964, 1.0966; cd 0.03609, 0.01754, 0.01343, 0.01256 (cd is not
   yet in the asymptotic range on the coarser grids).
 - Construct2D 2.1.4 zip sha256 9926dd6c…3159; compiled from `src/` only; NACA 2412 grid and

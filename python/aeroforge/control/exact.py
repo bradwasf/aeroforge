@@ -52,7 +52,7 @@ root remains), then octaves with two or more sign variations are bisected dyadic
 (Vincent-Collins-Akritas). Roots are refined by exact bisection; since every isolating interval
 lies within one octave ``[2^e, 2^(e+1)]``, a relative width ``rel`` takes at most
 ``log2(1/rel) + 2`` bisections, and a bracket not refined within that proven cap raises
-:class:`ExactBudgetExceeded` instead of being reported (R6-D1: a silent cap of 4000 bisections
+:class:`ExactBudgetExceeded` instead of being reported (a silent cap of 4000 bisections
 used to leave the bracket of a root isolated on ``(2^-k1, 2^k2)`` with ``k2 ~ 4140`` loose).
 Roots of even multiplicity of ``F`` (``|L|`` touching 1) or of ``H`` with ``R < 0``
 (``L`` touching the negative real axis), ``F = 0`` identically (all-pass ``|L| = 1``) and
@@ -92,8 +92,8 @@ proves ``U/V <= g`` on the whole boundary (``x = 0`` and ``x -> inf`` are compar
 The proof needs ``g V - U > 0`` at one known point, which holds because ``g > best`` and
 ``best`` is an attained sample; so ``best`` must be positive. The search starts from exact
 samples at ``x = 0``, ``x -> inf``, ``x = 4^k`` (``k = -12 ... 12``) and the boundary
-frequencies of the poles; if all are 0, from one of any ``deg U + 1`` positive integers (R4-D1:
-an integrator makes ``S(0) = 0`` and a pole at ``z = -1`` makes ``S(-1) = 0``).
+frequencies of the poles; if all are 0, from one of any ``deg U + 1`` positive integers
+(an integrator makes ``S(0) = 0`` and a pole at ``z = -1`` makes ``S(-1) = 0``).
 ``value = sqrt(best)`` rounded down is attained at an exact boundary point; ``upper =
 sqrt(g)`` rounded up is a proven upper bound, and ``upper >= value > 0`` is checked.
 
@@ -101,9 +101,9 @@ Rounding and range
 ------------------
 Rationals are converted to binary64 by directed rounding without any intermediate float
 (integer square roots for ``sqrt``): ``f_down`` of a value above ``DBL_MAX`` is ``DBL_MAX``,
-``f_up`` is ``inf``, so huge crossovers, margins and peaks are bounded correctly (R4-D4).
+``f_up`` is ``inf``, so huge crossovers, margins and peaks are bounded correctly.
 
-Budgets (R4-D3, R5-D5)
+Budgets
 ----------------------
 Exact arithmetic has no fixed cost. Every public call of :mod:`aeroforge.control.lti` and
 :mod:`aeroforge.control.frequency` that uses the exact path (``loop_margins``, ``crossovers``,
@@ -149,7 +149,7 @@ _PM_ROUND_DEG = 1e-12
 
 #: Wall-time budget (s) of one exact computation (the crossing set of a loop, or one peak).
 #: When it is exceeded, :class:`ExactBudgetExceeded` is raised and the caller falls back to
-#: the flagged floating-point path (R4-D3). The budget never changes a result that is returned.
+#: the flagged floating-point path. The budget never changes a result that is returned.
 EXACT_TIME_BUDGET = 20.0
 #: Size guard: largest coefficient bit length of the boundary polynomials handled exactly.
 EXACT_MAX_BITS = 60_000
@@ -412,7 +412,7 @@ def _divides(h: Poly, f: Poly) -> bool:
     <= 2^m ||f||_2``. A quotient coefficient above that bound proves ``h`` does not divide ``f``,
     so the trial stops there: a wrong candidate (tried before the modulus is large enough) can
     no longer grow the remainder to ``deg * bits(M)`` bits, and every row is budget-checked
-    (review of #70, B1: with ``gamma = 1`` such a trial ran 1.4 s without a check).
+    (with ``gamma = 1`` such a trial ran 1.4 s without a check).
     """
     m = len(f) - len(h)
     if m < 0:
@@ -446,7 +446,7 @@ def _modular_gcd(a: Poly, b: Poly) -> Poly:
     check and costs one reduction of the inputs and a Euclidean algorithm over ``GF(p)``. The
     trial division of a candidate is bounded by the quotient's Mignotte bound and checks the
     budget per row (:func:`_divides`), so its integers stay within about
-    ``bits(inputs) + bits(H) + deg`` (R6-D3: the primitive PRS it replaces spent up
+    ``bits(inputs) + bits(H) + deg`` (the primitive PRS it replaces spent up
     to 2.7 s in one ``math.gcd`` of million-bit pseudo-remainder coefficients without a check).
     """
     gam = math.gcd(a[-1], b[-1])
@@ -485,7 +485,7 @@ def _modular_gcd(a: Poly, b: Poly) -> Poly:
 
 
 def _gcd(f: Poly, g: Poly) -> Poly:
-    """Primitive gcd over Z (positive leading coefficient); modular method (R6-D3)."""
+    """Primitive gcd over Z (positive leading coefficient); modular method."""
     a, b = _prim(_trim(f)), _prim(_trim(g))
     if len(a) < len(b):
         a, b = b, a
@@ -697,7 +697,7 @@ class Root:
         """Bisect until ``hi - lo <= rel * lo`` (or the root is found exactly).
 
         Bisections are capped by :meth:`refine_cap`, which suffices for every root of
-        :func:`isolate_positive` (its isolating intervals are one octave wide, R6-D1); a
+        :func:`isolate_positive` (its isolating intervals are one octave wide); a
         bracket still too wide at the cap raises :class:`ExactBudgetExceeded`, so a loose
         bracket is never reported as an exact result.
         """
@@ -740,8 +740,8 @@ def isolate_positive(p: Poly) -> list[Root]:
 
     The positive roots lie in ``(2^-k1, 2^k2)`` (Cauchy bounds of ``p`` and of its reversal).
     That range is first split geometrically, at powers of two, with Descartes' rule on each
-    interval (so roots spread over thousands of binades cost a logarithmic number of steps,
-    R4-D3/E8); octaves ``[2^e, 2^(e+1)]`` with two or more sign variations are then bisected
+    interval (so roots spread over thousands of binades cost a logarithmic number of
+    steps); octaves ``[2^e, 2^(e+1)]`` with two or more sign variations are then bisected
     dyadically (Vincent-Collins-Akritas). A split point that is a root is recorded exactly and
     divided out.
     """
@@ -768,7 +768,7 @@ def isolate_positive(p: Poly) -> list[Root]:
             continue
         # v >= 1 on more than one octave: keep splitting geometrically, also for v == 1, so
         # that every isolating interval of this phase is one octave and refinement to a
-        # relative width needs a bounded number of bisections (R6-D1)
+        # relative width needs a bounded number of bisections
         mid = (lo + hi) // 2
         m = _pow2(mid)
         if _sign_at(cur, m) == 0:
@@ -839,7 +839,7 @@ def _ienc(p: Poly, a: Fraction, w: Fraction) -> tuple[Fraction, Fraction]:
     ``p(a + w y) = sum q_i y^i`` with ``y in [0, 1]``, so ``p in [q_0 + sum_{q_i < 0} q_i,
     q_0 + sum_{q_i > 0} q_i]``. The overestimation is of the order of ``w |p'|``, so the
     enclosure becomes tight as soon as the bracket is narrower than the distance to the
-    nearest root of ``p`` (unlike a monomial-basis evaluation, R4-D3).
+    nearest root of ``p`` (unlike a monomial-basis evaluation).
     """
     if not p:
         return Fraction(0), Fraction(0)
@@ -1236,7 +1236,7 @@ def _pm_enclosure(lp: RationalLoop, r: Root, R: Poly, H: Poly, f: Poly
 
     ``(-R, -v H)`` is enclosed exactly on the bracket (Taylor form, :func:`_ienc`); the bracket
     is bisected until the box excludes the origin and its corner angles agree to 1e-13 rad.
-    The number of bisections is capped by the root-separation bound (R4-D3); hitting the cap
+    The number of bisections is capped by the root-separation bound; hitting the cap
     raises :class:`ExactBudgetExceeded`.
     """
     cap = _sep_bits(f, R, H) + _width_bits(r) + 64
@@ -1284,7 +1284,7 @@ def _gm_enclosure(r: Root, R: Poly, V: Poly, f: Poly) -> tuple[float, float, flo
 
     ``V = |Dn|^2 > 0`` and ``R < 0`` are enclosed exactly on the bracket (Taylor form); the
     bracket is bisected until ``V / (-R)`` is enclosed to 2^-52 relative. The cap comes from
-    the root-separation bound; hitting it raises :class:`ExactBudgetExceeded` (R4-D3).
+    the root-separation bound; hitting it raises :class:`ExactBudgetExceeded`.
     """
     cap = _sep_bits(f, R, V) + _width_bits(r) + 64
     enc: tuple[Fraction, Fraction] | None = None
@@ -1308,7 +1308,7 @@ def _gm_enclosure(r: Root, R: Poly, V: Poly, f: Poly) -> tuple[float, float, flo
     lo_g, hi_g = f_down(glo), f_up(ghi)
     gm = to_float(-1 / Lm)
     # A GM above DBL_MAX is reported as DBL_MAX (bounds [DBL_MAX, inf]), never as inf, so
-    # that inf keeps meaning "no phase crossing" (R5 N3)
+    # that inf keeps meaning "no phase crossing"
     return min(max(gm, lo_g), hi_g, _MAXF), lo_g, hi_g, complex(to_float(Lm), 0.0)
 
 
@@ -1456,7 +1456,7 @@ def exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float = 1e-10,
         return _exact_peak(_trim(P), _trim(Q), dt, rtol, max_iter)
 
 
-#: Exact seed points ``x = v^2 = 4^k`` of the peak search (R4-D1), besides ``x = 0``, the
+#: Exact seed points ``x = v^2 = 4^k`` of the peak search, besides ``x = 0``, the
 #: ``x -> inf`` limit and the boundary frequencies of the poles.
 _PEAK_SEED_EXP = range(-12, 13)
 
@@ -1503,7 +1503,7 @@ def _exact_peak(P: Poly, Q: Poly, dt: float | None, rtol: float, max_iter: int) 
         if fx > best:
             best, bx = fx, x
 
-    # Exact samples at strictly positive frequencies (R4-D1): |S| or |T| at x = 1 and on a
+    # Exact samples at strictly positive frequencies: |S| or |T| at x = 1 and on a
     # power-of-4 grid. The level-set test below is a proof only from a level above a positive
     # attained sample, so the start must not rest on x = 0 / x -> inf alone (an integrator
     # gives S(0) = 0; a pole at z = -1 gives 0 at the Nyquist end).
@@ -1586,7 +1586,7 @@ def _between(r0: Root, r1: Root, f: Poly | None = None) -> Fraction:
     iteration even for resonances much narrower than the brackets). While the gap spans more
     than a binade (``r1.lo > 2 r0.hi``) the point is the geometric mean of the gap ends
     (rounded to a rational inside the gap), so a level set over many decades is split in
-    ``log``, not halved at its upper end (R5-D3). Any point strictly inside the gap is a
+    ``log``, not halved at its upper end. Any point strictly inside the gap is a
     valid sample: ``lev V - U < 0`` there.
     """
     cap = _between_cap(r0, r1, f)

@@ -99,7 +99,7 @@ def pack(obj: Any) -> Any:
             raise TypeError("checkpoint: dict keys must be str")
         # a list of [key, value] pairs, not a JSON object: JSON writers (the result store
         # writes sorted keys) need not keep an object's key order, and a resumed node must
-        # iterate its dict in the order it built it (review B3)
+        # iterate its dict in the order it built it
         return {"$d": [[k, pack(v)] for k, v in obj.items()]}
     raise TypeError(f"checkpoint: cannot encode {type(obj).__name__}")
 

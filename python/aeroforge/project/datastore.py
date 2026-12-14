@@ -29,9 +29,9 @@ the user's dotfiles) are followed: the backup copies the files they lead to (a d
 reached twice is copied once) and records every link with its target in the manifest's
 ``links``. Restore re-creates a link a step replaced, then writes the backed-up contents
 *through* the link, and verifies both the links and the contents; only then is the home
-reported as restored (DV-10).
+reported as restored.
 
-Interrupted migrations (DV-9): once the backup is verified, :func:`migrate` writes the journal
+Interrupted migrations: once the backup is verified, :func:`migrate` writes the journal
 ``<home>/.migration-in-progress.json`` naming it, and removes the journal only after the
 home is stamped and verified (or restored). A journal found on the next start means the
 previous migration was killed part-way: the home is first restored from the journaled
@@ -109,7 +109,7 @@ EXIT_HOME_IN_USE = 4  # another process holds the home's lock (aeroforge.service
 HOME_LOCK_WAIT_S = 20.0
 #: stderr line prefix while waiting for a holder that reports progress (read by the desktop)
 WAITING_PREFIX = "aeroforge-datastore: waiting: "
-#: Present in a home only while a migration runs (see the module docstring, DV-9).
+#: Present in a home only while a migration runs (see the module docstring).
 JOURNAL_NAME = ".migration-in-progress.json"
 JOURNAL_FORMAT = "aeroforge.home-migration"
 
@@ -516,7 +516,7 @@ def restore(home: Path, backup: Path, *, displaced_root: Path | None = None,
 
 
 # =========================================================================================
-# journal of a running migration (DV-9)
+# journal of a running migration
 # =========================================================================================
 def _write_journal(home: Path, backup: Path, start: int, target: int) -> None:
     doc = {"format": JOURNAL_FORMAT, "backup": str(backup), "from_version": start,
@@ -697,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     lock = None
     work: contextlib.AbstractContextManager[Any] = contextlib.nullcontext()
     try:
-        if args.cmd in ("migrate", "restore"):  # never under a live service (DV-20)
+        if args.cmd in ("migrate", "restore"):  # never under a live service
             try:
                 lock = HomeLock.acquire(
                     args.home, wait_s=HOME_LOCK_WAIT_S,
@@ -707,7 +707,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"{WAITING_PREFIX}{rec['progress']} (PID {rec['pid']})"))
                 # report progress while this works, so a second datastore or server waits for it
                 work = lock.activity("restore" if args.cmd == "restore" else "migration")
-            except HomeLockUnavailable as e:  # DV-26: as the server does, go on and say so
+            except HomeLockUnavailable as e:  # as the server does, go on and say so
                 print(f"aeroforge-datastore: warning: no lock can be taken on the home "
                       f"({e.strerror}); not checking for a running service", file=sys.stderr)
         if args.cmd == "status":

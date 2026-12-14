@@ -90,7 +90,7 @@ pub struct Validity {
     /// **An unsourced numerical safeguard**, not a validity statement (validity is
     /// [`Validity::nondim_rate_validated`]). It is needed for the low-speed limit: the α̇ term
     /// is `q̄S·CL_α̇·α̇̂`; with `α̇ ≈ g/V` as V → 0 (gravity turns the air-velocity vector) the
-    /// unclamped term tends to the V-independent `ρSc̄·CL_α̇·g/4` (defect D3), whereas with the
+    /// unclamped term tends to the V-independent `ρSc̄·CL_α̇·g/4`, whereas with the
     /// clamp every aero force is `q̄S` × a bounded coefficient and vanishes like V². The value
     /// 0.5 is twice the validated default and keeps the linear model unchanged in the whole
     /// validated range; a value large enough never to clamp reproduces the unclamped model.

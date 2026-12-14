@@ -3,7 +3,7 @@
 
 Input: a directory holding every target's files and ``artifacts-<target>.json`` (from
 ``package_updates.py``). Standard library only, so the release workflow runs it with a bare
-``python3`` (no project build, DV-1 fact).
+``python3`` (no project build).
 
 ``--unsigned`` (unsigned draft build before offline maintainer signing) writes
 

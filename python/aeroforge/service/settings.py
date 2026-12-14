@@ -189,7 +189,7 @@ MAX_UPLOAD_BYTES_LIMIT = 1024 * MiB
 #:
 #: * cost per produced triangle, end to end (peak RSS rise of ``import_reference``), after
 #:   #49: 289-293 B (face-heavy OBJ, 0.4-1.4 M triangles) and 460-486 B (torus OBJ, 0.2-1.4 M
-#:   triangles), validation/reports/geometry.md ("End to end"); 338 B for the glTF case of
+#:   triangles); 338 B for the glTF case of
 #:   ``tests/verify_geometry_import_r3_safety.py``; documented as 0.3-0.5 KB
 #:   (``aeroforge.io.safety.Limits.max_triangles``, docs/modules/geometry-import.md);
 #: * memory: the minimum supported machine has 8 GB RAM (docs/system-requirements.md,
@@ -204,7 +204,7 @@ MAX_TRIANGLES_LIMIT = 8_000_000
 #: Default and ceiling of ``imports.max_vertices``. Default: ``Limits.max_vertices`` (20 M).
 #: Ceiling: 3 x :data:`MAX_TRIANGLES_LIMIT`, the most distinct vertices a mesh within the
 #: triangle ceiling can reference (a triangle soup: three per triangle; the soups measured
-#: for #49, validation/reports/geometry.md, are within the per-triangle figures above), so the
+#: for #49 are within the per-triangle figures above), so the
 #: vertex limit never binds before the triangle limit at the ceiling.
 DEFAULT_MAX_VERTICES = 20_000_000
 MAX_VERTICES_LIMIT = 3 * MAX_TRIANGLES_LIMIT

@@ -55,8 +55,8 @@ class AgentProcess:
 
     Both pipes are read by threads, so nothing here ever blocks on EOF: a background process
     the agent left behind (a daemon holding stdout/stderr open) cannot keep a turn alive after
-    the agent exited or was killed (AI-D9), and stderr is fully read before it is used to
-    decide anything (AI-D13).
+    the agent exited or was killed, and stderr is fully read before it is used to
+    decide anything.
     """
 
     #: After the agent was killed / exited on its own, how long :meth:`lines` waits for more

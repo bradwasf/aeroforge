@@ -249,7 +249,7 @@ def tauri_build(version: str, features: str, pubkey: str, out: Path) -> Path:
 
 
 def harden_modes(*roots: Path) -> None:
-    """``chmod -R go-w``: bundled files no more writable than the shell itself (MH-3)."""
+    """``chmod -R go-w``: bundled files no more writable than the shell itself."""
     if IS_WIN:
         return
     for root in roots:
@@ -270,7 +270,7 @@ def build_all(work: Path, pubkey: str, key_file: Path, wrong_key: Path) -> dict[
          "--extra-package", str(whl), "--allow-licence-blockers"])
     run([sys.executable, str(HERE / "build_solvers.py"), "--runtime", str(RUNTIME_DIR)])
     run(["npm", "run", "build"], cwd=REPO / "web")  # always: the bundle must match this checkout
-    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as the release workflow does (MH-3)
+    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as the release workflow does
     builds = work / "builds"
     app_n = tauri_build(N, "throwaway-test-key", pubkey, builds)
     app_n1 = tauri_build(N1, "throwaway-test-key,test-settings-v2", pubkey, builds)
@@ -733,14 +733,14 @@ def scenario_update_chain(work: Path, b: dict[str, Path], srv: Served, ca: Path)
 
 
 def scenario_install_location(work: Path, b: dict[str, Path], ca: Path) -> None:
-    """L12 (verification report MH-1, MH-3), macOS: the app in an ``Applications`` folder of
+    """L12, macOS: the app in an ``Applications`` folder of
     mode 0775, as ``/Applications`` is (``drwxrwxr-x root:admin``). The service must start
     with the bundled UI (``--ui-dir`` inside the bundle) and the IDE must sign in; no bundled
     UI or runtime file may be group/other-writable.
 
     MERGE ORDER: on feat/desktop alone this passes (the explicit ``--ui-dir`` has no ancestor
-    check here). #28 (feat/web) adds ``pin_ui_dir``, which as verified refuses a 0775 ancestor:
-    merged before its MH-1 fix, L12a FAILS. Merge #28 only once it carries that fix, then run
+    check here). #28 (feat/web) adds ``pin_ui_dir``, which refuses a 0775 ancestor:
+    merged before its fix for that, L12a FAILS. Merge #28 only once it carries that fix, then run
     this again; L12a passing on the merged tree is the acceptance check for the contract
     "the UI tree must be no more writable than the server's own code in the same bundle".
     """
@@ -771,14 +771,14 @@ def scenario_install_location(work: Path, b: dict[str, Path], ca: Path) -> None:
     errors = [e for e in env.log.events()[mark:] if e["event"] == "service_error"]
     record("L12a", "installed in a mode-0775 Applications folder (as /Applications): service "
                    "starts with the bundled UI and the IDE signs in [MERGE ORDER: requires #28's "
-                   "MH-1 fix once #28 is merged]",
+                   "ancestor-mode fix once #28 is merged]",
            ready is not None and served is True and signed_in,
            {"apps_mode": oct(apps.stat().st_mode & 0o777), "service_ready": ready is not None,
             "ui_served": served, "exchange_200": signed_in,
-            "service_error": errors[-1]["data"] if errors else None, "depends_on": "#28 MH-1 fix"})
+            "service_error": errors[-1]["data"] if errors else None, "depends_on": "#28 ancestor-mode fix"})
     res = env.drv.app / "Contents" / "Resources"
     writable = group_or_world_writable(res / "runtime", res / "web")
-    record("L12b", "no bundled UI or runtime file is group- or world-writable (MH-3)",
+    record("L12b", "no bundled UI or runtime file is group- or world-writable",
            writable == [], {"writable": writable})
 
 
@@ -825,8 +825,8 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path, ids: set[str] | N
     nothing and the service must notice on its own (``--exit-with-parent-pipe``: end-of-file
     on the pipe the shell held, or its parent watchdog). Pass: the service process is gone and
     the port free within STOP_GRACE + margin, and none of its token, launch-link, origin or
-    redirect files is left behind. The shell states its PID to the service (``--parent-pid``,
-    DV-13). ``ids`` limits the cases (e.g. ``{"L13a"}``); ``repeat`` runs each that often
+    redirect files is left behind. The shell states its PID to the service (``--parent-pid``).
+    ``ids`` limits the cases (e.g. ``{"L13a"}``); ``repeat`` runs each that often
     (``--repeat``; results ``L13a#1`` …)."""
     env = Env(work, "orphans", b["n"], ca)
     limit = STOP_GRACE_S + ORPHAN_MARGIN_S
@@ -903,7 +903,7 @@ def scenario_orphans(work: Path, b: dict[str, Path], ca: Path, ids: set[str] | N
 
 
 def scenario_kill_during_job(env: Env, sid: str, k: int, limit: float) -> None:
-    """L13d (DV-20): the app is SIGKILLed while an analysis job runs (the test plugin's hold
+    """L13d: the app is SIGKILLed while an analysis job runs (the test plugin's hold
     node). The service cancels the job, cleans up and exits within the bound; the app started
     again at once runs exactly one service (the home lock: a second service on the same home
     never runs while the first is alive)."""

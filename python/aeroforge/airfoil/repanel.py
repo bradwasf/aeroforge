@@ -22,8 +22,7 @@ code was not used):
 Preserved quantities (``RepanelResult.preserved``): leading-edge radius, maximum thickness
 and camber with their positions, enclosed area and trailing-edge gap, each measured on the
 spline before and after (:func:`aeroforge.airfoil.checks.geometry_properties`). Tolerances and
-the measured convergence are in ``docs/modules/airfoil-import.md`` and
-``validation/reports/airfoil-import.md``.
+the measured convergence are in ``docs/modules/airfoil-import.md``.
 """
 
 from __future__ import annotations
@@ -55,14 +54,14 @@ PRESERVED_TOLERANCES: dict[str, float] = {
 
 #: The LE-radius comparison is claimed only where both point sets resolve the nose. With h the
 #: longest of the six panels of the estimator's 7-node stencil (nodes j−3 … j+3 around the LE
-#: node j; VB-2) and r the LE radius (:func:`~aeroforge.airfoil.checks.le_radius_fit`), the
+#: node j) and r the LE radius (:func:`~aeroforge.airfoil.checks.le_radius_fit`), the
 #: radius error has two parts (derivation in docs/modules/airfoil-import.md, "LE radius"):
 #:
 #: * the |y|³ kink of a nose y = a√x + b·x + …, E_k = G·|b/a|·h/a with a = √(2r) and G ≤
 #:   20791/11520 = 1.8048, the supremum over every 7-node stencil whose longest gap is h with
 #:   the LE within half a gap of node j (attained at uniform spacing with the LE half-way
-#:   between nodes; 6/5 with the LE on a node; VB-1). Its sign is that of b (an underestimate
-#:   of the radius for b < 0, NACA-type noses; an overestimate for b > 0; VC-4) and the same
+#:   between nodes; 6/5 with the LE on a node). Its sign is that of b (an underestimate
+#:   of the radius for b < 0, NACA-type noses; an overestimate for b > 0) and the same
 #:   for input and output, so it cancels partly and adds at most max(E_k,in, E_k,out) to the
 #:   change;
 #: * the smooth-nose error E_s of the 7-node interpolant, worst case a circle, uniform
@@ -70,12 +69,12 @@ PRESERVED_TOLERANCES: dict[str, float] = {
 #:   h/r = 0.2 (2.2e-4 at 0.15), for each point set.
 #:
 #: The derivation covers noses with |b/a| ≤ :data:`LE_KINK_RATIO_MAX` = 0.45 (NACA 4/5-digit:
-#: 0.4244), checked at run time by :func:`~aeroforge.airfoil.checks.le_kink_ratio` (VB-3).
+#: 0.4244), checked at run time by :func:`~aeroforge.airfoil.checks.le_kink_ratio`.
 #: Then E_k ≤ 1.8048·0.45·h/√(2r) = 0.812·h/√(2r), and |Δr/r| ≤ max(E_k) + E_s,in + E_s,out
 #: ≤ 0.0172 + 2·0.0014 ≤ 2 % needs h/r ≤ 0.2 and h ≤ 0.0172/0.812·√(2r) =
 #: :data:`LE_KINK_RESOLUTION`·√(2r), for both point sets; the accuracy against the exact
-#: radius is then E_k + E_s ≤ 1.86 %. (Fix round 1, VA-11, assumed G = 6/5, the mean of the
-#: two LE panels for h and any |b/a|; round 2 found all three wrong: VB-1, VB-2, VB-3.)
+#: radius is then E_k + E_s ≤ 1.86 %. (An earlier version assumed G = 6/5, the mean of the
+#: two LE panels for h and any |b/a|; all three assumptions were wrong.)
 LE_RESOLUTION = 0.2
 LE_KINK_RESOLUTION = 0.0211
 LE_KINK_RATIO_MAX = 0.45

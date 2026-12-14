@@ -38,7 +38,7 @@
     "184 ft^2 (Suit Table I; Teper Fig. X-1)",
     "180 ft^2 (Teper Table X-A; Shivers TN D-5857)"
    ],
-   "resolution": "Resolved for Teper (verifier, 2026-12-10): all 14 nonzero dimensional derivatives in Teper Tables X-D/X-E are reproduced within 0.03 % from Tables X-A/X-B/X-C only with S = 184 ft^2 (Fig. X-1); with the 180 ft^2 printed in Table X-A every one is 2.16-2.20 % low (validation/navion_independent_check.py; validation/reports/navion-data-verification.md). Teper's nondimensional derivatives are therefore normalised by S = 184 ft^2; the Table X-A entry is the outlier. Suit -> 184 ft^2 (Table I). Shivers tunnel coefficients -> 180 ft^2 (its own symbols list p.3)."
+   "resolution": "Resolved for Teper (verifier, 2026-12-10): all 14 nonzero dimensional derivatives in Teper Tables X-D/X-E are reproduced within 0.03 % from Tables X-A/X-B/X-C only with S = 184 ft^2 (Fig. X-1); with the 180 ft^2 printed in Table X-A every one is 2.16-2.20 % low (validation/navion_independent_check.py). Teper's nondimensional derivatives are therefore normalised by S = 184 ft^2; the Table X-A entry is the outlier. Suit -> 184 ft^2 (Table I). Shivers tunnel coefficients -> 180 ft^2 (its own symbols list p.3)."
   },
   {
    "quantity": "aircraft configuration",
@@ -64,7 +64,7 @@
     "II.Cn_r: XIII -0.12 vs XI -0.108",
     "II.Cn_dr: XIII -0.075 vs XI -0.067"
    ],
-   "resolution": "unresolved (source-internal; found by verifier 2026-12-10, image and text layer agree for both tables). Suit printed p.15 says the best-fit lateral set 'are given in table XI'; Table XIII repeats it for comparison but differs in these four entries (Cl_dr by a factor of 10). Flap-0 entries agree. Values in this file stay as transcribed from Table XIII; do not use the four flap-20 entries as validation targets without recording which table was chosen. See validation/reports/navion-data-verification.md."
+   "resolution": "unresolved (source-internal; found by verifier 2026-12-10, image and text layer agree for both tables). Suit printed p.15 says the best-fit lateral set 'are given in table XI'; Table XIII repeats it for comparison but differs in these four entries (Cl_dr by a factor of 10). Flap-0 entries agree. Values in this file stay as transcribed from Table XIII; do not use the four flap-20 entries as validation targets without recording which table was chosen."
   },
   {
    "quantity": "Suit test CG vs Table I CG",
@@ -1141,7 +1141,7 @@
    "location": "Table X-A, printed p.101 (PDF p.107)",
    "nature": "specification",
    "transcription_confidence": "high: read from rendered page image and from PDF text layer; both agree",
-   "note": "Figure X-1 on the facing page states S = 184 ft^2: internal inconsistency in source. Verifier: Teper's own dimensional derivatives (Tables X-D/X-E) are consistent only with S = 184 ft^2; use 184 to normalise Teper coefficients (see conflicts, validation/reports/navion-data-verification.md)."
+   "note": "Figure X-1 on the facing page states S = 184 ft^2: internal inconsistency in source. Verifier: Teper's own dimensional derivatives (Tables X-D/X-E) are consistent only with S = 184 ft^2; use 184 to normalise Teper coefficients (see conflicts)."
   },
   {
    "id": "teper.S_fig",
@@ -1741,7 +1741,7 @@
    "location": "Table X-F/X-G, printed p.103 (PDF p.109) Table X-F",
    "nature": "modal characteristics computed by Teper from the estimated derivatives (NOT flight-measured)",
    "transcription_confidence": "medium: 4th digit legible as 7 and 3rd as 5 in a 220-dpi crop; text layer garbled",
-   "note": "Verifier: eigenvalues of the Table X-D derivatives give 0.69574 (validation/reports/navion-data-verification.md), supporting 0.6957."
+   "note": "Verifier: eigenvalues of the Table X-D derivatives give 0.69574, supporting 0.6957."
   },
   {
    "id": "modes.teper.short_period.omega_n",

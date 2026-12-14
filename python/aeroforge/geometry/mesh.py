@@ -102,8 +102,7 @@ class SectionSet:
     whether a smooth curve through the ring points represents the section (False for
     rectangles, whose corners are sharp). ``steps``: indices ``j`` such that rings ``j`` and
     ``j + 1`` are the two crossings C₁, C₂ of a trimmed wing joint, whose step face the mesh
-    builds as the exposed area D₁ △ D₂ (verification R4-G2); the B-rep does the same
-    (R5-G3).
+    builds as the exposed area D₁ △ D₂; the B-rep does the same.
     """
 
     component: str

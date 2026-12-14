@@ -265,7 +265,7 @@ class NeuralFoilAdapter:
                       "n_crit": case.n_crit, "xtr_upper": case.xtr_upper,
                       "xtr_lower": case.xtr_lower, "flap_deflection_rad": case.flap_deflection,
                       "include_360_deg_effects": case.include_360_deg_effects,
-                      # round-4 Q3: the NeuralFoil distribution (version and installed files,
+                      # the NeuralFoil distribution (version and installed files,
                       # weights included) is part of the fingerprint
                       "adapter_version": ADAPTER_VERSION,
                       "implementation": implementation_fingerprint(self),

@@ -87,75 +87,70 @@ KEY_SCHEMA = "aeroforge.graph.key/12"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
-(2026-12-10, re-check finding C1) recomputes ``impl`` when keys are computed, from the
-methods actually resolved across the MRO (code objects, defaults and closure values hashed
-canonically) plus the defining modules' source, and gives *uncacheable* nodes a one-off
-nonce. ``/2`` keys could be shared by factory-made classes with different closure values,
-by ``type()``-built classes differing only in ``run``, and by a class whose ``run`` was
-replaced after creation, so no ``/2`` result may be reused. ``/4`` (2026-12-10, round-4
-findings R4-1 to R4-3) changes what ``impl.code`` hashes: classes and modules reached from a
-node are hashed by content (project code) or by origin (stdlib: interpreter version;
-installed distributions: name, version and ``RECORD`` hash; AeroForge itself: a digest of
-its package tree) instead of by name; enum and pydantic classes include their methods,
-validators and core schema; values are tagged by exact type (subclasses of builtins and of
+(2026-12-10) recomputes ``impl`` when keys are computed, from the methods actually resolved
+across the MRO (code objects, defaults and closure values hashed canonically) plus the defining
+modules' source, and gives *uncacheable* nodes a one-off nonce. ``/2`` keys could be shared by
+factory-made classes with different closure values, by ``type()``-built classes differing only
+in ``run``, and by a class whose ``run`` was replaced after creation, so no ``/2`` result may
+be reused. ``/4`` (2026-12-10) changes what ``impl.code`` hashes: classes and modules reached
+from a node are hashed by content (project code) or by origin (stdlib: interpreter version;
+installed distributions: name, version and ``RECORD`` hash; AeroForge itself: a digest of its
+package tree) instead of by name; enum and pydantic classes include their methods, validators
+and core schema; values are tagged by exact type (subclasses of builtins and of
 ``numpy.ndarray`` carry their class and state); dicts keep insertion order. ``/3`` keys could
 be shared by code that behaves differently, so no ``/3`` result may be reused. ``/5``
-(2026-12-10, finding O-R4-d) changes no key field but how outputs are produced: under ``/4``
-a returned ``produces`` instance was validated a second time before it was stored, and every
-stored output again when it was loaded, so a value-transforming validator could be applied
-two or three times. Outputs are now validated exactly once; ``/4`` records may hold values
-transformed twice, so no ``/4`` result may be reused. ``/6`` (2026-12-10, round-5 findings R5-1,
-R5-2, R5-5, R5-6) changes what ``impl.code`` hashes: a module counts as installed only when
-its file is listed in its distribution's ``RECORD`` with a matching hash (a stale
-``*.egg-info`` made project code look installed); C functions, numpy ufuncs and extension
-heap types are keyed by the digest of the extension binary that defines them (they were keyed
-by name); ``set``/``frozenset``, ``dict``/``mappingproxy`` and the sign of NaN get distinct
-tags; frozen pydantic models and ``PrivateAttr`` default factories no longer make a node
-uncacheable. ``/5`` keys could be shared by code that behaves differently, and ``/5`` records
-may hold dict outputs in sorted instead of produced key order and ``-0.0`` stored as ``0.0``
-(R5-3), so no ``/5`` result may be reused. ``/7`` (2026-12-10, round-6 findings R6-1 to
-R6-3) changes what ``impl.code`` hashes: compiled code is keyed by the binaries that hold its
-code, read from the object (its ``PyMethodDef``, slot and getset functions, or the address of
-a static type), never by the module it names (``/6`` keyed a type named ``builtins.X``, which
-is PyO3's default, by the interpreter version); every distribution whose ``RECORD`` lists a
-file enters the key; a NaN is keyed by its exact bit pattern. ``/6`` keys could be shared by
-code that behaves differently, so no ``/6`` result may be reused. ``/8`` (2026-12-10,
-round-7 findings R7-1 to R7-5) changes what ``impl.code`` hashes: a heap type is never keyed
-by the interpreter's generic code in it (``/7`` keyed every ``type()``-made class of an
-extension, hence every Cython-compiled Python class, by the Python version alone) but by the
-binaries holding its slots, methods and members, the modules of its Cython methods and the
-extension module that exposes it; a C type's bases enter its key; the non-system shared
-libraries an extension links enter its key; a complex number is keyed by the bits of its two
-parts. ``/7`` keys could be shared by code that behaves differently, so no ``/7`` result may
-be reused. ``/9`` (2026-12-10, round-8 findings R8-1 to R8-3) changes what ``impl.code``
-hashes: compiled code of a project extension module carries the Python code its module
-namespace holds (functions, classes, modules: Cython's ``from helper import h``), and a
-compiled class the Python functions in its own namespace; every class reached carries its
-metaclass (``/8`` keyed only the node class's own); a linked library matched both by file
-name and by ``DT_SONAME`` to two files is ambiguous. ``/8`` keys could be shared by code that
-behaves differently, so no ``/8`` result may be reused. ``/10`` (2026-12-10, round-9
-findings R9-1 to R9-4) changes what ``impl.code`` hashes: a project extension's namespace and
-a project compiled class's namespace are keyed by value (``/9`` kept only plain functions,
+(2026-12-10) changes no key field but how outputs are produced: under ``/4`` a returned
+``produces`` instance was validated a second time before it was stored, and every stored output
+again when it was loaded, so a value-transforming validator could be applied two or three
+times. Outputs are now validated exactly once; ``/4`` records may hold values transformed
+twice, so no ``/4`` result may be reused. ``/6`` (2026-12-10) changes what ``impl.code``
+hashes: a module counts as installed only when its file is listed in its distribution's
+``RECORD`` with a matching hash (a stale ``*.egg-info`` made project code look installed); C
+functions, numpy ufuncs and extension heap types are keyed by the digest of the extension
+binary that defines them (they were keyed by name); ``set``/``frozenset``,
+``dict``/``mappingproxy`` and the sign of NaN get distinct tags; frozen pydantic models and
+``PrivateAttr`` default factories no longer make a node uncacheable. ``/5`` keys could be
+shared by code that behaves differently, and ``/5`` records may hold dict outputs in sorted
+instead of produced key order and ``-0.0`` stored as ``0.0``, so no ``/5`` result may be
+reused. ``/7`` (2026-12-10) changes what ``impl.code`` hashes: compiled code is keyed by the
+binaries that hold its code, read from the object (its ``PyMethodDef``, slot and getset
+functions, or the address of a static type), never by the module it names (``/6`` keyed a type
+named ``builtins.X``, which is PyO3's default, by the interpreter version); every distribution
+whose ``RECORD`` lists a file enters the key; a NaN is keyed by its exact bit pattern. ``/6``
+keys could be shared by code that behaves differently, so no ``/6`` result may be reused.
+``/8`` (2026-12-10) changes what ``impl.code`` hashes: a heap type is never keyed by the
+interpreter's generic code in it (``/7`` keyed every ``type()``-made class of an extension,
+hence every Cython-compiled Python class, by the Python version alone) but by the binaries
+holding its slots, methods and members, the modules of its Cython methods and the extension
+module that exposes it; a C type's bases enter its key; the non-system shared libraries an
+extension links enter its key; a complex number is keyed by the bits of its two parts. ``/7``
+keys could be shared by code that behaves differently, so no ``/7`` result may be reused.
+``/9`` (2026-12-10) changes what ``impl.code`` hashes: compiled code of a project extension
+module carries the Python code its module namespace holds (functions, classes, modules:
+Cython's ``from helper import h``), and a compiled class the Python functions in its own
+namespace; every class reached carries its metaclass (``/8`` keyed only the node class's own);
+a linked library matched both by file name and by ``DT_SONAME`` to two files is ambiguous.
+``/8`` keys could be shared by code that behaves differently, so no ``/8`` result may be
+reused. ``/10`` (2026-12-10) changes what ``impl.code`` hashes: a project extension's namespace
+and a project compiled class's namespace are keyed by value (``/9`` kept only plain functions,
 classes and modules, so an ``lru_cache`` helper, a ``partial``, imported data or another
 extension's compiled function was left out); a node reaching compiled code of any project
 extension carries every loaded project extension (binary and namespace), because a Cython
 ``cimport`` calls another module's code through a capsule that no namespace shows; the node
 class's metaclass carries its own metaclass. ``/9`` keys could be shared by code that behaves
-differently, so no ``/9`` result may be reused. ``/11`` (2026-12-10, round-10 findings
-R10-1 to R10-4) changes what ``project_extensions`` holds: a loaded project extension that
-the walk did not reach and that exports no capsule is keyed by its binary only (``/10`` read
-its namespace, so a ``Path`` or a logger there made unrelated nodes uncacheable); a project
-extension image whose module left ``sys.modules`` is keyed by its image id; ``ModuleType``
-subclasses are listed; below a project extension's namespace a function inside a container
-carries the globals it reads; paths, compiled patterns and bare ``object()`` sentinels have
-canonical forms. ``/10`` keys could be shared by code that behaves differently (R10-3,
-R10-4), so no ``/10`` result may be reused. ``/12`` (round-11 findings, issue #50):
-numpy's array-function dispatchers (``np.sum``, ``np.interp``, ...) have a canonical form
-(R11-5); every loaded project extension is keyed by binary and namespace, also when the walk
-did not reach it (R11-1); a bare ``object()`` sentinel is keyed by the order in which the
-walk met it (R11-3); a project extension image whose module left ``sys.modules`` makes the
-node uncacheable (R11-4). ``/11`` keys could be shared by code that behaves differently
-(R11-1, R11-3, R11-4), so no ``/11`` result may be reused.
+differently, so no ``/9`` result may be reused. ``/11`` (2026-12-10) changes what
+``project_extensions`` holds: a loaded project extension that the walk did not reach and that
+exports no capsule is keyed by its binary only (``/10`` read its namespace, so a ``Path`` or a
+logger there made unrelated nodes uncacheable); a project extension image whose module left
+``sys.modules`` is keyed by its image id; ``ModuleType`` subclasses are listed; below a project
+extension's namespace a function inside a container carries the globals it reads; paths,
+compiled patterns and bare ``object()`` sentinels have canonical forms. ``/10`` keys could be
+shared by code that behaves differently, so no ``/10`` result may be reused. ``/12`` (issue
+#50): numpy's array-function dispatchers (``np.sum``, ``np.interp``, ...) have a canonical
+form; every loaded project extension is keyed by binary and namespace, also when the walk did
+not reach it; a bare ``object()`` sentinel is keyed by the order in which the walk met it; a
+project extension image whose module left ``sys.modules`` makes the node uncacheable. ``/11``
+keys could be shared by code that behaves differently, so no ``/11`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -486,10 +481,10 @@ class _Payload:
     """Implementation digest the key was computed with (checked in spawned children)."""
     extensions: list[tuple[str, str | None]] = field(default_factory=list)
     """Project extension modules loaded in the engine's process, ``(name, file)``: a spawned
-    child loads them before checking the identity, which covers them (R10-1)."""
+    child loads them before checking the identity, which covers them."""
     orphans: list[str] = field(default_factory=list)
     """Project extension binaries loaded in the engine's process whose module left
-    ``sys.modules`` and that the node reaches: a child cannot load them (R11-2, R11-4)."""
+    ``sys.modules`` and that the node reaches: a child cannot load them."""
     key: str | None = None
     """Cache key, for checkpoints; ``None`` for an uncacheable node (no checkpoint)."""
     resume: tuple[int, Any] | None = None
@@ -644,7 +639,7 @@ def restore_outputs(cls: type[BaseModel], data: Mapping[str, Any]) -> BaseModel:
     otherwise this raises pydantic's ``ValidationError`` or :class:`OutputRoundTripError`
     (both ``ValueError``).
 
-    The comparison is exact (R5-3): object key order and float bit patterns (``-0.0``) must
+    The comparison is exact: object key order and float bit patterns (``-0.0``) must
     match too, so a stored dict is served in the order it was produced."""
     want = normalize(dict(data), keep_negative_zero=True)
     inst = _restorer(cls).validate_python(want, by_alias=True, by_name=True)
@@ -673,7 +668,7 @@ def _same_tz(a: Any, b: Any) -> bool:
 def _same(a: Any, b: Any) -> bool:
     """Deep equality that also requires identical types at every level, float bit patterns
     (``-0.0`` is not ``0.0``), dict key order, and for datetimes and times the same wall
-    fields, ``fold`` and time-zone object (R5-3)."""
+    fields, ``fold`` and time-zone object."""
     if type(a) is not type(b):
         return False
     if isinstance(a, float):
@@ -722,7 +717,7 @@ def _validate_outputs(node: type[AnalysisNode], result: Any) -> dict[str, Any]:
         inst = result  # validated when the node constructed it: not validated again
     else:
         inst = produces.model_validate(dict(result))
-    # exact form: key order and -0.0 kept (R5-3); rejects non-finite values
+    # exact form: key order and -0.0 kept; rejects non-finite values
     out = normalize(inst.model_dump(mode="json"), keep_negative_zero=True)
     # the stored form must rebuild exactly this instance without re-running validators (this
     # also type-checks an instance the node built with ``model_construct``); a failure here
@@ -791,8 +786,8 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
         # a spawned child re-imports the node class from disk: refuse to run code that
         # differs from what the cache key describes (source edited after the parent imported)
         if p.impl_code is not None:
-            # the key covers the project extensions loaded in the engine's process (R9-3):
-            # load the same ones here, or fail (never run under a key for other code; R10-1)
+            # the key covers the project extensions loaded in the engine's process:
+            # load the same ones here, or fail (never run under a key for other code)
             load_project_extensions(p.extensions)
             now = implementation_identity(p.node)
             if now.get("code") != p.impl_code:
@@ -822,8 +817,8 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
 
 
 def _arm_job_cpu_backstop(job: Any, cpu_seconds: float, notes: list[str]) -> None:
-    """Windows counterpart of the node's ``RLIMIT_CPU`` backstop (issue #25; tested on Windows
-    x64 and arm64, ``test_job_cpu_backstop_when_sampling_is_too_slow``): the job-wide user-time
+    """Windows counterpart of the node's ``RLIMIT_CPU`` backstop (issue #25;
+    ``test_job_cpu_backstop_when_sampling_is_too_slow``): the job-wide user-time
     limit, set when ``start`` arrives, counts from then (the system adds the time already used)
     and allows the same 1 s grace."""
     try:
@@ -854,7 +849,7 @@ def _report_reaped_cpu(send: Callable[[Any], None], stop: threading.Event,
 def _identity_mismatch_cause(
     parent: list[tuple[str, str | None]], now: dict[str, Any]
 ) -> str:  # pragma: no cover - runs in the node process
-    """Why a node process computed another identity than the engine's process (R11-2): the
+    """Why a node process computed another identity than the engine's process: the
     project extensions loaded here that the engine's process did not have, or had from
     another file; otherwise an uncacheable reason here, or an edit of the source."""
     mine = dict(loaded_project_extension_files())
@@ -999,8 +994,7 @@ def _run_in_process(r: _Running) -> _Outcome:
         return RuntimeError(f"node process exited with code {proc.exitcode}")
 
     try:
-        # Windows (issues #25/#90/#120; tested on Windows x64 and arm64, except the end of the
-        # tree when the service itself is killed, docs/platforms.md): every node process
+        # Windows (issues #25/#90/#120; docs/platforms.md): every node process
         # runs in a kill-on-close Job Object. Closing it below ends the node's whole tree, and
         # so does the end of the service, however it ends: the system closes the service's
         # handles. With limits, its accounting also counts every descendant, short-lived ones
@@ -1083,7 +1077,7 @@ def _run_in_process(r: _Running) -> _Outcome:
         elif monitor is not None:
             # is_alive() has reaped the node process: its PID may already be reused, so only
             # the process the monitor holds (identity-checked) and the descendants it has
-            # seen are killed, never the tree of whatever has that PID now (review B4)
+            # seen are killed, never the tree of whatever has that PID now
             monitor.kill(include_root=False)
         proc.join()
         process_ended(proc.pid)
@@ -1319,7 +1313,7 @@ class Engine:
         self, model: BaseModel | Mapping[str, Any]
     ) -> tuple[dict[str, NodeInputs], dict[str, str]]:
         """Cache keys for every node, and ``{name: reason}`` for unavailable/blocked nodes."""
-        with _identity_pass():  # loaded project extensions listed once per pass (R9-3)
+        with _identity_pass():  # loaded project extensions listed once per pass
             return self._compute_inputs(model)
 
     def _compute_inputs(
@@ -1424,8 +1418,8 @@ class Engine:
         return record
 
     def _stored(self, name: str, key: str) -> dict[str, Any] | None:
-        """The successful record stored for ``key``, which must be that key's record (R5-4:
-        checked here for every store, not only by ``ResultStore``)."""
+        """The successful record stored for ``key``, which must be that key's record
+        (checked here for every store, not only by ``ResultStore``)."""
         rec = self.store.get(key)
         if rec is not None and rec.get("key") != key:
             raise CorruptResultError(
@@ -1435,7 +1429,7 @@ class Engine:
 
     def _restore(self, name: str, record: ResultRecord, key: str) -> BaseModel:
         """``produces`` instance of a stored successful record (validators not re-run). The
-        record must be the one stored for ``key`` (R5-4: any store, not only ``ResultStore``)."""
+        record must be the one stored for ``key`` (any store, not only ``ResultStore``)."""
         produces = self.graph.specs[name].node.produces
         if record.key != key:
             raise CorruptResultError(

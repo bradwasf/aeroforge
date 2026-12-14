@@ -243,7 +243,7 @@ def _te_gap(p: np.ndarray, gap: float, blend: float) -> np.ndarray:
     dg = gap - g
     # The end points sit at x̄ = 1 ± δ, so they move by ½Δg·W with W = w₀ − w_N ≠ 2 (the TGAP
     # miss, docs). Closing to a gap smaller than the miss would carry them past each other
-    # (VB-5: a crossed TE that the importer refuses). Then shorten the step so they stop the
+    # (a crossed TE that the importer refuses). Then shorten the step so they stop the
     # same distance short instead: the gap reached keeps the miss's size, on the open side.
     big_w = float(w[0] - w[-1])
     s = g + 0.5 * dg * big_w

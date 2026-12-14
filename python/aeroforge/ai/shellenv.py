@@ -133,7 +133,7 @@ def extract_env_values(output: str, names: Sequence[str]) -> dict[str, str]:
 def _read_login_shell(shell: str, names: Sequence[str], timeout: float) -> dict[str, str]:
     """Run ``shell -ilc <capture>`` detached (no controlling TTY), stdout only.
 
-    ``timeout`` is a hard bound (AI-D7): stdout is read by a thread and this never waits for
+    ``timeout`` is a hard bound: stdout is read by a thread and this never waits for
     EOF, so a background process the user's profile starts (in its own session, holding
     stdout open) cannot stall detection. On timeout the shell's process group is killed and
     :class:`subprocess.TimeoutExpired` raised."""

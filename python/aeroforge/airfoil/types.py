@@ -46,7 +46,7 @@ class NumericalError:
     method: str
 
     def __post_init__(self) -> None:
-        # VD-19: an estimate is a finite size >= 0, stored as a float.
+        # an estimate is a finite size >= 0, stored as a float.
         value = finite_scalar("value", self.value)
         if value < 0.0:
             raise ValueError(f"value is the size of an estimate and must be >= 0 (got {value!r})")
@@ -86,7 +86,7 @@ class SectionCoordinates:
     warnings: tuple[str, ...] = field(default=())
 
     def __post_init__(self) -> None:
-        # VD-19: finite float arrays of matching shapes, stored as validated.
+        # finite float arrays of matching shapes, stored as validated.
         x, up, lo = _section_arrays(self.stations, self.upper, self.lower)
         object.__setattr__(self, "stations", x)
         object.__setattr__(self, "upper", up)
@@ -109,7 +109,7 @@ MAX_STATIONS = 10_000_000
 def _section_arrays(
     stations: object, upper: object, lower: object
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """``stations`` (n,) and ``upper``, ``lower`` (n, 2) as finite float arrays (VD-19)."""
+    """``stations`` (n,) and ``upper``, ``lower`` (n, 2) as finite float arrays."""
     x = finite_array("stations", stations)
     if x.ndim != 1 or x.size < 2:
         raise ValueError(f"stations must be a sequence of at least 2 values (got shape {x.shape})")
@@ -163,7 +163,7 @@ def _real_array(name: str, value: object) -> np.ndarray:
 
 
 def finite_array(name: str, value: object) -> np.ndarray:
-    """Validate one numeric input and return it as a float array (the shared check, VD-13/VD-16).
+    """Validate one numeric input and return it as a float array (the shared check).
 
     This is the single validation routine behind :func:`require_finite`,
     :func:`require_scalar` and :func:`finite_cache`. It raises ``ValueError`` naming ``name``,
@@ -181,7 +181,7 @@ def finite_array(name: str, value: object) -> np.ndarray:
     scalars) are accepted. Every value is converted to the nearest double (``float(value)``,
     correctly rounded for ``Decimal`` and ``Fraction``) and all later arithmetic is in double
     precision: a ``Decimal`` or ``Fraction`` input gives exactly the result of its ``float``,
-    never extra precision (VD-21).
+    never extra precision.
     """
     arr = _real_array(name, value)
     if not np.all(np.isfinite(arr)):
@@ -190,7 +190,7 @@ def finite_array(name: str, value: object) -> np.ndarray:
 
 
 def finite_scalar(name: str, value: object) -> float:
-    """:func:`require_scalar` for one value, returning it as a ``float`` (VD-21).
+    """:func:`require_scalar` for one value, returning it as a ``float``.
 
     Records and functions store and compute with this float, never with the raw input, so
     ``Decimal`` and ``Fraction`` inputs behave exactly like their ``float`` everywhere.
@@ -206,7 +206,7 @@ def require_finite(**values: float | Iterable[float]) -> None:
 
     Used for array-valued inputs (stations, ordinates, weight vectors). Every generator entry
     point validates its numeric inputs with this or :func:`require_scalar` before any other use
-    of them and before any cache lookup (verification VD-03, VD-13, VD-16). ``None`` is rejected;
+    of them and before any cache lookup. ``None`` is rejected;
     pass optional parameters through :func:`given`.
     """
     for name, value in values.items():
@@ -214,7 +214,7 @@ def require_finite(**values: float | Iterable[float]) -> None:
 
 
 def require_scalar(**values: float) -> None:
-    """Raise ``ValueError`` unless every value is one finite real number (VD-16).
+    """Raise ``ValueError`` unless every value is one finite real number.
 
     As :func:`finite_array`, and the value must be a scalar: a list, tuple or array (even of one
     element) in a scalar slot is rejected rather than broadcast. Use :func:`finite_scalar` where
@@ -254,7 +254,7 @@ def given(**values: object) -> dict[str, object]:
 def finite_cache(
     maxsize: int | None = 128, *, scalars: tuple[str, ...] = ()
 ) -> Callable[[Callable[..., T]], Callable[..., T]]:
-    """``functools.lru_cache`` that validates the numeric arguments first (VD-13, VD-16).
+    """``functools.lru_cache`` that validates the numeric arguments first.
 
     ``lru_cache`` hashes its arguments before the function body runs, so a value such as
     ``Decimal('sNaN')`` would raise ``TypeError`` from the hash instead of the function's own
@@ -327,7 +327,7 @@ def monotonicity_warnings(
     (stations >= :data:`NOSE_REGION`). Normal combination of thickness and camber can violate
     this for extreme parameters ([NASA-TM4741] p. 9: such profiles "are geometrically
     discontinuous and aerodynamically useless"); the geometry is returned as defined, with a
-    warning that states the largest reversal (verification VD-06).
+    warning that states the largest reversal.
     """
     stations, upper, lower = _section_arrays(stations, upper, lower)
     sel = stations >= NOSE_REGION
@@ -370,7 +370,7 @@ def combine_normal(
 
     ``x``, ``yt`` and ``yc`` must be finite. ``dyc`` may be ``±inf``: the a-series mean lines
     have a vertical tangent at x = 0 (and at x = 1 for a = 1), where δ = ±π/2 exactly; NaN is
-    rejected (VD-19). All four are 1-D arrays of the same length.
+    rejected. All four are 1-D arrays of the same length.
 
     Returns
     -------

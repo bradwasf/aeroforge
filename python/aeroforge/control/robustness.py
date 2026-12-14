@@ -62,7 +62,7 @@ class UncertaintyResult:
     flags : list of dict
         Every accuracy/conditioning flag of every sample's :func:`~aeroforge.control.analysis.analyse` (trim
         flags and margin flags such as ``unverified`` or ``crossing_unresolved``), each with
-        the key ``sample`` (its index) added; none is dropped (R4-D2).
+        the key ``sample`` (its index) added; none is dropped.
     sample_status : numpy.ndarray
         ``"ok"`` / ``"unvalidated"`` per sample (``analyse(...).status``).
     """
@@ -128,7 +128,7 @@ def monte_carlo(plant_fn: Callable[[Mapping[str, float]], LinearModel],
     flags of every sample are kept (:attr:`UncertaintyResult.flags`, ``status``).
 
     Each sample's :func:`aeroforge.control.analysis.analyse` has its own exact-arithmetic
-    budget (N10), so the exact work of the whole call is bounded by
+    budget, so the exact work of the whole call is bounded by
     ``n * (EXACT_TIME_BUDGET + 1 s)``, not by one budget; a shared budget would make whether a
     sample is computed exactly depend on the samples before it and on the host load.
     """

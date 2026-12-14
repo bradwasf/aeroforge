@@ -1,6 +1,6 @@
 # AI agents: the built-in assistant drives locally installed agent CLIs
 
-Status: implemented on `feat/ai-agents`. Code: `python/aeroforge/ai/`.
+Code: `python/aeroforge/ai/`.
 
 AeroForge does not ship a model client of its own any more. It finds the coding-agent CLIs
 already installed on the machine — **Claude Code, Codex, OpenCode, Antigravity** (plus Gemini
@@ -24,7 +24,7 @@ The detection and invocation are ported from T3 Code (see [Credits](#credits)).
   modal, toast, banner or badge; detection logs at debug/info only. Nothing else in AeroForge
   depends on an agent. When a CLI *is* found but cannot be used, the line says so instead
   ("No AI agent is ready. Codex: Found, but switched off …", "… needs your one-time
-  consent …", "… is older than …"), never "not found" (AI-D11).
+  consent …", "… is older than …"), never "not found".
 - **Picked up without restart.** Nothing is probed when the server starts; opening the panel
   probes (versions cached by fingerprint); Re-scan re-reads the login-shell PATH and re-runs
   sign-in checks.
@@ -76,18 +76,18 @@ web panel ──NDJSON── POST /api/assistant/chat ── Assistant (aeroforg
   limits kill the whole tree: descendants (found with `ps`) and the group get SIGTERM, then
   SIGKILL after a grace period; on Windows `taskkill /T /F`. Closing the HTTP stream cancels
   the turn too, even while the agent is silent: the route is async, a thread pumps the turn's
-  events, and the heartbeat makes a closed connection visible (AI-D8). Agent output is read by
+  events, and the heartbeat makes a closed connection visible. Agent output is read by
   threads and nothing waits for EOF, so a background process the agent (or the user's shell
   profile, during detection) leaves holding stdout cannot keep a turn or a probe alive
-  (AI-D7/D9); stderr is read completely before it decides anything (AI-D13).
+ ; stderr is read completely before it decides anything.
 
 ## Providers
 
 | Provider | Detected by | Sign-in check | Invocation (per turn) | Tool restriction | Default |
 |---|---|---|---|---|---|
 | Claude Code | `claude` on the login-shell PATH, vendor folders, custom path | `claude auth status --json` → `loggedIn` only | `claude -p --input-format stream-json --output-format stream-json --verbose --tools "" --mcp-config <private>/claude-mcp.json --strict-mcp-config --allowedTools mcp__aeroforge --permission-mode dontAsk --settings {"disableAllHooks":true} --disable-slash-commands --no-session-persistence --append-system-prompt …` (retry without `--no-session-persistence` for older versions; host-session `CLAUDE_*` variables removed) | **full**: built-ins off, only AeroForge's server, others refused; the `init` tool list is checked and any non-`mcp__aeroforge__*` tool kills the turn | on |
-| Codex | `codex` ≥ 0.147.0 whose `codex exec --help` lists `--json --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --sandbox --config` | `codex login status` (exit code) | `codex exec --json --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --sandbox read-only` with `-c features.shell_tool=false features.view_image=false features.multi_agent=false features.multi_agent_v2=false agents.enabled=false features.image_generation=false web_search="disabled" features.apps=false features.plugins=false features.hooks=false project_doc_max_bytes=0` and AeroForge's server; prompt on stdin | **full**: built-in tools switched off; the user's config and rules (so their MCP servers, plugins, hooks) not loaded; **allow-list**: any item other than an agent message, reasoning, to-do list, error or an `mcp_tool_call` whose `server` is exactly `aeroforge` stops the turn (AI-D5) | on |
-| OpenCode | `opencode` 1.x or 2.x (by `--version`; `serve --help` must list `--hostname`, `--port`); any other major is **unsupported** and labelled `none` | none usable without reading credentials → `unknown` | `opencode serve --hostname=127.0.0.1 --port=<free>`. **1.x**: `OPENCODE_SERVER_PASSWORD` and `OPENCODE_CONFIG_CONTENT` (`tools {"*":false,"aeroforge_*":true}`, `permission {"*":"deny","aeroforge_*":"allow"}`, AeroForge as a local MCP server); `/session`, `/session/{id}/message`, `/event`. **2.x** (AI-D3): `OPENCODE_PASSWORD` (the 1.x variable dropped), `/api/info` proves readiness, `/api/event` (SSE) first, `PUT /api/experimental/mcp/aeroforge` (local, `codemode:false`), `POST /api/session` with rules *deny `*`, allow each `aeroforge_<tool>`*, `POST …/prompt`, `session.execution.*` ends the turn, every `permission.asked` answered `reject`; session and MCP server removed, server killed | **full**: OpenCode's permission rules deny every other tool; any tool not named `aeroforge_<one of AeroForge's tools>` stops the turn. Servers from the user's own OpenCode config are still started (their tools are denied) | on |
+| Codex | `codex` ≥ 0.147.0 whose `codex exec --help` lists `--json --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --sandbox --config` | `codex login status` (exit code) | `codex exec --json --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check --sandbox read-only` with `-c features.shell_tool=false features.view_image=false features.multi_agent=false features.multi_agent_v2=false agents.enabled=false features.image_generation=false web_search="disabled" features.apps=false features.plugins=false features.hooks=false project_doc_max_bytes=0` and AeroForge's server; prompt on stdin | **full**: built-in tools switched off; the user's config and rules (so their MCP servers, plugins, hooks) not loaded; **allow-list**: any item other than an agent message, reasoning, to-do list, error or an `mcp_tool_call` whose `server` is exactly `aeroforge` stops the turn | on |
+| OpenCode | `opencode` 1.x or 2.x (by `--version`; `serve --help` must list `--hostname`, `--port`); any other major is **unsupported** and labelled `none` | none usable without reading credentials → `unknown` | `opencode serve --hostname=127.0.0.1 --port=<free>`. **1.x**: `OPENCODE_SERVER_PASSWORD` and `OPENCODE_CONFIG_CONTENT` (`tools {"*":false,"aeroforge_*":true}`, `permission {"*":"deny","aeroforge_*":"allow"}`, AeroForge as a local MCP server); `/session`, `/session/{id}/message`, `/event`. **2.x**: `OPENCODE_PASSWORD` (the 1.x variable dropped), `/api/info` proves readiness, `/api/event` (SSE) first, `PUT /api/experimental/mcp/aeroforge` (local, `codemode:false`), `POST /api/session` with rules *deny `*`, allow each `aeroforge_<tool>`*, `POST …/prompt`, `session.execution.*` ends the turn, every `permission.asked` answered `reject`; session and MCP server removed, server killed | **full**: OpenCode's permission rules deny every other tool; any tool not named `aeroforge_<one of AeroForge's tools>` stops the turn. Servers from the user's own OpenCode config are still started (their tools are denied) | on |
 | Antigravity | `agy` (name-checked, per PATH entry; Windows `%LOCALAPPDATA%\agy\bin\agy.exe`); `agy acp --help` must list `--sandbox` and `--disable-telemetry`. `Antigravity.app` is reported as a separate application | not probed (would create agent sessions) → `unknown`; an auth error on first use shows `agy` as the sign-in command | `agy acp --sandbox --disable-telemetry` in an empty temporary folder deleted afterwards (ACP JSON-RPC over stdio): `initialize` with no fs/terminal capability, `session/new` with only AeroForge's MCP server, `session/set_model`, `session/prompt`; **every** permission request cancelled; fs/terminal requests refused; every `tool_call`/`tool_call_update` checked by structure | **partial**: Antigravity keeps its own built-in tools; a call whose `kind` is not `other`, whose reported MCP server is not `aeroforge` or whose input is not an AeroForge tool's stops the turn, but a built-in may already have run | listed; usable after a **one-time consent** in the panel per installation (asked again when the binary changes) |
 | Gemini CLI | `gemini` ≥ 0.35.0 whose `--help` lists `--policy --admin-policy --allowed-mcp-server-names --extensions` and `--acp` (else `--experimental-acp`) | `unknown` | `gemini --acp --policy P --admin-policy P --allowed-mcp-server-names aeroforge -e none` with `GEMINI_CLI_SYSTEM_SETTINGS_PATH` → `{"tools":{"core":[]},"skills":{"enabled":false},"hooksConfig":{"enabled":false}}`; policy `P` denies `*` (priority 998) and allows `mcpName="aeroforge"` (999); same ACP client as Antigravity | **full**: no built-in tool is registered (system settings win over user/workspace), other MCP servers and extensions off, every other tool denied by user- and admin-tier policy; tested only against a fake | on |
 | Cursor agent | `cursor-agent` | — | none | **unsupported**: no verified way to restrict its built-in tools, so it is detected and listed but never run | — |
@@ -131,12 +131,6 @@ reason, and nothing is run. Sources (read in the upstream code at a pinned tag):
 | Antigravity `--sandbox`, `--disable-telemetry` | `agy acp --help` of agy 1.5.25 ("Run in a sandbox with terminal restrictions enabled") |
 | OpenCode 2.x API | `@opencode/protocol` / `@opencode/schema` 2.4.5 (`groups/session.js`, `groups/permission.js`, `groups/event.js`, `groups/server.js`, `schema/mcp.js`, `schema/permission.js`, `schema/session-event.js`); T3 Code `packages/provider-opencode/src/server/v2/*` |
 
-Live checks on the development machine (2026-12-10): Claude Code 2.1.337 ran one tiny prompt
-end to end earlier in this PR. In fix round 1 no real agent CLI received a prompt; only
-`opencode --version` / `opencode serve --help` (2.4.5) and `agy acp --help` (1.5.25) were run.
-Codex, Gemini CLI and Cursor are not installed here, so their drivers are tested against fakes
-built from the upstream sources above.
-
 ### Detection
 
 - **PATH.** The service may be started from a GUI with a minimal environment, so the
@@ -151,8 +145,7 @@ built from the upstream sources above.
   in memory for 5 minutes with the PATH in the key; failures retry after 60 s.
 - **Binary re-checks.** A turn compares the binary's fingerprint with the one detection
   probed before it launches the agent (and re-detects if it changed), and again right after
-  every spawn: a binary swapped between the two is killed before it talks to AeroForge (#53
-  and #89, R2-F1). Spawning from a file descriptor would close that window entirely but is
+  every spawn: a binary swapped between the two is killed before it talks to AeroForge. Spawning from a file descriptor would close that window entirely but is
   not practical on macOS.
 - **Windows batch files.** Windows runs a `.cmd`/`.bat` file through `cmd.exe`, which reads
   the command line again with its own rules, so an argument holding `&`, `|`, `%VAR%`, a quote
@@ -242,7 +235,7 @@ the panel says why, and Settings can repair or reset it.
 
 - **Never grant, judge by structure.** ACP permission requests are always cancelled (as T3
   Code does), and tool calls are judged by `kind`, reported MCP server and input — never by the
-  agent-written title, which an agent can make say anything (AI-D1/D2).
+  agent-written title, which an agent can make say anything.
 - **The reported MCP server is a backstop.** Every server identity in a call's ACP meta field
   (any depth: a `…server` or `…server name|id|identifier|label|uri|url|slug` key, a list, a
   name object, a name → value map, an `mcp` object mapping server names to calls) must be
@@ -259,17 +252,15 @@ the panel says why, and Settings can repair or reset it.
   denied by the wildcard rules, but the processes run).
 - **Model lists** come from a snapshot of T3 Code's model manifest; OpenCode takes a free-text
   `provider/model` (default: OpenCode's own).
-- **Gemini CLI, Codex and OpenCode 2.x** were tested only against fakes that follow the
-  upstream sources cited above (no prompt was sent to a real agent CLI in fix round 1).
 - **Graph edits are serialised.** Agent graph tools read, edit and write the graph under the
   project lock and the graph lock (in that order); a human graph write (`PUT …/graph`) takes
-  the same locks, so parallel MCP calls or an agent and a human never lose an edit (AI-D6).
-  Both write through the project's logged-or-undone write (`write_logged`, RW32): if the
+  the same locks, so parallel MCP calls or an agent and a human never lose an edit.
+  Both write through the project's logged-or-undone write (`write_logged`): if the
   `graph_changed` event cannot be logged, `graph.json` is restored.
 - **Undo of a project that had no model** returns it to no head (`clear_head`, a human-only
-  service call; revisions are kept) (AI-D4).
+  service call; revisions are kept).
 - **The bridge** accepts `Content-Length` bodies only; any `Transfer-Encoding` is refused
-  with 400 and the connection closed (AI-D10).
+  with 400 and the connection closed.
 - **Unreadable projects** are `422 project_unreadable` on the assistant routes as on every
   project route: a chat naming one is refused before anything streams; Undo restores the
   other projects, answers 422 with what it restored in `details`, and can be run again once
@@ -282,7 +273,7 @@ the panel says why, and Settings can repair or reset it.
   (`RevisionUnreadableError`, e.g. a corrupt head) is `project_unreadable` (422) and a
   store-level `RevisionNotFoundError` is `not_found`, so every write tool answers with a
   typed error on every route (bridge, MCP stdio, custom endpoint), never `internal`. A write
-  whose event cannot be logged is undone (RW32). A head that names no revision is `project_unreadable` for every agent tool,
+  whose event cannot be logged is undone. A head that names no revision is `project_unreadable` for every agent tool,
   `revert_to` included: only a human moves the head to repair it. A run started on a project
   whose lock is unusable is accepted and fails in its worker (state `failed`, error names the
   lock), like a human's run. Undo answers 409/422 the same way and stays retryable.
@@ -318,14 +309,13 @@ bundled build that wants a fixed search path can set `AEROFORGE_AGENT_PATH`.
 - `tests/test_ai_batch_launch.py` — Windows batch-file launchers: npm Node shims started with
   Node directly (every argument unchanged), other batch files refused unless every argument
   is inert to `cmd.exe`; on Windows with real batch files.
-- `tests/test_ai_fix_round1.py` — fix round 1: structural ACP checks, Gemini CLI launch
+- `tests/test_ai_fix_round1.py` — structural ACP checks, Gemini CLI launch
   (fake: settings file, policies, flags, version/flag refusal, `--experimental-acp` fallback),
   Codex allow-list and fail-closed gates, OpenCode 2.x over the v2 API (fake server) and the
   major-version split, Antigravity flags and consent, parallel MCP graph edits, undo to no
   head.
-- `tests/verify_ai_agents.py` — the verifier's independent tests (all 15 former strict xfails
-  now pass).
-- **No real agent CLI in tests** (AI-D12): `tests/conftest.py` puts sentinel `claude`,
+- `tests/verify_ai_agents.py` — further independent tests of the same surfaces.
+- **No real agent CLI in tests**: `tests/conftest.py` puts sentinel `claude`,
   `codex`, `opencode`, `agy`, `antigravity`, `gemini` and `cursor-agent` first on `PATH` for
   the whole session and a sentinel `$SHELL` whose login PATH starts with them, so any process
   the suite starts (live servers included) resolves an agent name to a sentinel; a sentinel

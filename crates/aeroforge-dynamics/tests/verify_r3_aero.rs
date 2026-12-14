@@ -1,5 +1,5 @@
 //! Round-3 re-check of the nondimensional-rate flag (D3 recommendation, fix 129986c) and of
-//! the optional new model fields. validation/reports/dynamics-verification.md §12.
+//! the optional new model fields.
 //!
 //! EXPECTATIONS AND TOLERANCES: copied from §12.1 (written before the first run).
 //! * R3-F1 rate flag: p̂, q̂, r̂, α̇̂ each at 0.25·(1 ± 1e-9): `nondim_rate_unvalidated` iff the

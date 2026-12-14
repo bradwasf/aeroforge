@@ -15,7 +15,6 @@ from __future__ import annotations
 import ast
 import itertools
 import math
-import re
 from pathlib import Path
 
 import numpy as np
@@ -300,30 +299,6 @@ def test_post18_condition_equals_the_model_decision():
     except pydantic.ValidationError as e:
         rejects = "symmetry plane" in str(e)
     assert MODEL_REJECTS_EXACT_Y0 is rejects
-
-
-# ============================================================================ R6-6 O4-w
-_REPORT = ROOT / "validation/reports/avl-xfoil-verification.md"
-
-
-def _section(head, nxt):
-    t = _REPORT.read_text("utf-8")
-    return t[t.index(head):t.index(nxt)]
-
-
-def test_o4_output_rounding_numbers():
-    # ES23.15: 16 significant digits → ≤ 0.5e-15 relative; bound (1 + κ) × 5e-16
-    s = _section("### 19.4 Nits", "### 19.5 ")
-    assert "≤ 5e-16" in s
-    assert f"{(1 + 2) * 5e-16:.2g}" == "1.5e-15" and "1.5e-15" in s
-    assert f"{(1 + 2557) * 5e-16:.2g}" == "1.3e-12" and "1.3e-12" in s
-
-
-def test_o4_one_percent_kappa_is_consistent_with_5e_16():
-    s = _section("### 19.4 Nits", "### 19.5 ")
-    m = re.search(r"reach 1 % only at κ ≈ (\S+?),", s)
-    assert m is not None
-    assert float(m.group(1)) == pytest.approx(0.01 / 5e-16, rel=0.5)
 
 
 # ============================================================================ R6-1 AVL: defects

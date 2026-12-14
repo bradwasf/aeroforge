@@ -1,5 +1,5 @@
-"""Optimisation drivers over an evaluation callback (status: implemented; see
-``docs/modules/mc-optimisation.md`` and ``validation/reports/mc-optimisation.md``).
+"""Optimisation drivers over an evaluation callback (see
+``docs/modules/mc-optimisation.md``).
 
 The service (:mod:`aeroforge.service.optimisations`) supplies ``evaluate(x)``, which runs the
 analysis graph on the base model with the design variables set to ``x`` (SI) and returns the
@@ -460,7 +460,7 @@ def optimise(problem: Problem, opts: DriverOptions) -> dict[str, Any]:
     if res is not None and opts.method == "trust-constr" and nc:
         # SciPy's interior-point method can stop on gtol with this barrier parameter still
         # well above barrier_tol: the point is then interior by about that much, and the
-        # KKT check may not see the constraints as active (validation O2)
+        # KKT check may not see the constraints as active
         term["barrier_parameter"] = float(getattr(res, "barrier_parameter", float("nan")))
     if res is not None and getattr(res, "multipliers", None) is not None and opts.method == "SLSQP":
         # SciPy's SLSQP multipliers, for the scaled problem in normalised variables

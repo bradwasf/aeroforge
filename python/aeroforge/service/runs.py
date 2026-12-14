@@ -164,7 +164,7 @@ class JobManager:
         job.done.wait(timeout)
         return job
 
-    # -- shutdown (DV-20) -------------------------------------------------------------------
+    # -- shutdown -------------------------------------------------------------------
     def cancel_all(self) -> list[Job]:
         """Refuse new jobs from now on and ask every running job to stop (its cancel event;
         graph runs pass it to their nodes, and process nodes are killed). Returns the jobs that
@@ -188,7 +188,7 @@ class JobManager:
 
 def _job_error(e: BaseException) -> str:
     """``"<type>: <message>"``. A store error or a refused write carries the same message as
-    the API's typed answer, which names no path (RW44)."""
+    the API's typed answer, which names no path."""
     from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error
     from aeroforge.service.errors import from_store_error
 
@@ -199,7 +199,7 @@ def _job_error(e: BaseException) -> str:
         return f"{type(e).__name__}: {typed.message}"
     if isinstance(e, OSError):
         # any other errno (ENOENT, ENOTDIR, EIO, ...): its str() holds the absolute filename,
-        # so only the errno's text is kept (RW50)
+        # so only the errno's text is kept
         why = e.strerror or (os.strerror(e.errno) if e.errno else "error")
         return f"{type(e).__name__}: {why}"
     return f"{type(e).__name__}: {e}"

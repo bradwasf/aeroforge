@@ -8,27 +8,27 @@ shutdown. The token itself is never printed or logged.
 
 The launch URL is printed only when stdout is a terminal. Otherwise (a log file, a pipe, a
 supervisor) it goes to the owner-only file ``<state dir>/server/launch-url-<port>`` and only
-that path is printed, because a log may be readable by other users (RW2).
+that path is printed, because a log may be readable by other users.
 
 The web UI: with ``--ui-dir`` the server serves a built UI from its own origin, which then is
 the launch origin. Without ``--ui-dir`` and without ``--ui-origin``, a built UI in the source
 checkout (``<repo>/web/dist``, see :func:`default_ui_dir`) is served the same way, so the
-launch link targets a port this server holds (RW3). ``--ui-origin`` without ``--ui-dir`` (or
+launch link targets a port this server holds. ``--ui-origin`` without ``--ui-dir`` (or
 ``--no-serve-ui``) is the dev mode: the link targets a separate UI server (Vite). A served UI
-is checked and pinned (:mod:`aeroforge.server.uitree`, RW8), and without ``--ui-origin`` the
-server then accepts only its own origin as a UI origin, not the dev defaults on 47611 (RW7).
+is checked and pinned (:mod:`aeroforge.server.uitree`), and without ``--ui-origin`` the
+server then accepts only its own origin as a UI origin, not the dev defaults on 47611.
 
 Shutdown: uvicorn closes the listener first and then waits for open requests, at most
-:data:`SHUTDOWN_GRACE_S` seconds (RW7: an unauthenticated client could otherwise hold the
+:data:`SHUTDOWN_GRACE_S` seconds (an unauthenticated client could otherwise hold the
 exit open indefinitely). Analysis, experiment and report jobs are not requests (they run on
 the service's job threads and answer 202 at once); the shutdown cancels them first and waits
 for them within the same limit, and a node that ignores cancellation does not keep the
-process alive (DV-20). Cancelling a job kills the process trees of its process nodes and
+process alive. Cancelling a job kills the process trees of its process nodes and
 solver subprocesses; in supervised mode the reaper kills any still running if this process is
 killed instead (#120, :func:`aeroforge.server.parent_watch.start_reaper`). One service per
 home: the server holds ``<home>.lock`` until it exits. At the end the server removes only the
 state files it wrote that are still its own, so a newer server on the same port keeps its
-files (RW7).
+files.
 
 Binding: on POSIX the socket gets ``SO_REUSEADDR`` (as uvicorn's own binding does), so
 connections left in TIME_WAIT by a previous server do not block a restart, while a socket
@@ -43,7 +43,7 @@ port succeeded, and a real listener was still refused
 Shutdown is bounded: uvicorn waits at most :data:`SHUTDOWN_GRACE_S` seconds for open
 connections and tasks (``timeout_graceful_shutdown``), then cancels them; the cleanup of the
 token, launch-link and launch-origin files runs either way, and removes only the files this
-server wrote (a newer server may already have replaced them, DV-14).
+server wrote (a newer server may already have replaced them).
 """
 
 from __future__ import annotations
@@ -70,12 +70,12 @@ __all__ = ["SHUTDOWN_GRACE_S", "PortInUseError", "bind_listener", "choose_ui_dir
 #: Longest wait for open HTTP requests and WebSockets at shutdown (uvicorn
 #: ``timeout_graceful_shutdown``), in seconds. Every API request is short: long work runs as
 #: a background job (202), and the event WebSocket is closed by uvicorn at shutdown. A second
-#: Ctrl+C still forces an immediate exit. Also the bound for the cancelled jobs (DV-20) and
+#: Ctrl+C still forces an immediate exit. Also the bound for the cancelled jobs and
 #: after the parent is gone (``--exit-with-parent-pipe``). The desktop shell's ``STOP_GRACE``
 #: is this + 5 s.
 SHUTDOWN_GRACE_S = 10
 
-#: How long a server waits for the lock of its home (one service per home, DV-20) before it
+#: How long a server waits for the lock of its home (one service per home) before it
 #: refuses to start: an orphaned service that is still shutting down gets its whole bound
 #: (``SHUTDOWN_GRACE_S`` after the parent watchdog's poll) to finish. A holder that reports
 #: progress (a ``datastore restore`` or ``migrate``) is waited for as long as it makes progress
@@ -91,7 +91,7 @@ EXIT_HOME_IN_USE = 4
 EXIT_PORT_IN_USE = 5
 
 #: Supervised mode (POSIX): when the parent is gone and the service still runs this long after
-#: it, the reaper process kills it (DV-28: a node holding the GIL). Just above the service's own
+#: it, the reaper process kills it (a node holding the GIL). Just above the service's own
 #: bound, so it acts only when the service cannot run at all.
 #: Whenever the service is gone (killed by the reaper or otherwise), the reaper kills the node
 #: processes and solver subprocesses it reported running at once (#120).
@@ -152,7 +152,7 @@ def default_ui_dir(root: Path | None = None) -> Path | None:
     root must belong to the user running the server and must not be group- or world-writable,
     and the ancestors above the root must belong to the user or root and not be writable by
     others (unless sticky), so another user can neither plant the UI that receives the launch
-    code nor swap it (RW8; :func:`aeroforge.server.uitree.pin_ui_dir`).
+    code nor swap it (:func:`aeroforge.server.uitree.pin_ui_dir`).
     """
     return _pin_default(root)[0]
 
@@ -195,7 +195,7 @@ def _server_class() -> type:
 
         async def shutdown(self, sockets: Any = None) -> None:
             # first thing, while uvicorn waits for connections: cancel the running jobs, so
-            # they wind down within the same bound (DV-20)
+            # they wind down within the same bound
             if self._on_shutdown is not None:
                 self._on_shutdown()
             await super().shutdown(sockets=sockets)
@@ -218,7 +218,7 @@ def _Server(config: Any, *, cleanup: Callable[[], None],
 
 def ready_line(token: str) -> str:
     """``aeroforge-server: ready pid=<pid> token-sha256=<first 16 hex digits>``: printed on
-    stdout in supervised mode once the token file is written (DV-31)."""
+    stdout in supervised mode once the token file is written."""
     import hashlib
 
     digest = hashlib.sha256(token.encode("ascii")).hexdigest()[:16]
@@ -243,7 +243,7 @@ def _lingering_node_threads(deadline: float) -> list[str]:
 
 def _escape_server_logs(*, handlers: bool = True) -> None:
     """Escape control characters in everything uvicorn logs, tracebacks of unhandled errors
-    included (RW21; ``aeroforge.textsafe.PrintableLogFilter``).
+    included (``aeroforge.textsafe.PrintableLogFilter``).
 
     The filter goes on uvicorn's loggers themselves and, with ``handlers``, on their
     handlers. A logger's filters see every record logged on it whatever handles it:
@@ -281,7 +281,7 @@ def _escape_server_logs(*, handlers: bool = True) -> None:
 
 class _UvicornRecordsOnly:
     """A filter for ``logging.lastResort``, which every logger without a handler shares: it
-    escapes the records of ``uvicorn`` and its child loggers (``PrintableLogFilter``, RW21) and
+    escapes the records of ``uvicorn`` and its child loggers (``PrintableLogFilter``) and
     passes every other record unchanged (issue #92)."""
 
     def __init__(self) -> None:
@@ -356,14 +356,14 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if args.parent_pid is not None and not args.exit_with_parent_pipe:
         ap.error("--parent-pid needs --exit-with-parent-pipe")
-    _escape_server_logs(handlers=False)  # on the loggers, before anything logs (RW21)
+    _escape_server_logs(handlers=False)  # on the loggers, before anything logs
     parent_watch = None
-    if args.exit_with_parent_pipe:  # armed before anything slow (DV-13)
+    if args.exit_with_parent_pipe:  # armed before anything slow
         from aeroforge.server.parent_watch import ParentWatch, start_reaper
 
         parent_watch = ParentWatch(grace_s=SHUTDOWN_GRACE_S, parent_pid=args.parent_pid)
         # a watcher outside this interpreter's lock: the bound holds even while a node blocks
-        # every Python thread in a C call (DV-28; POSIX)
+        # every Python thread in a C call (POSIX)
         start_reaper(REAPER_BOUND_S)
     if args.no_serve_ui and args.ui_dir is not None:
         ap.error("--no-serve-ui and --ui-dir exclude each other")
@@ -392,10 +392,10 @@ def main(argv: list[str] | None = None) -> None:
             ap.error(f"--ui-dir: {printable(e)}")
         ui_dir = args.ui_dir
     elif not args.no_serve_ui and args.ui_origin is None:  # as choose_ui_dir
-        # The check and the pin are one step: the inode served is the one checked (RW8).
+        # The check and the pin are one step: the inode served is the one checked.
         ui_dir, pinned, refused = _pin_default()
     # A served UI and no --ui-origin: accept only this server's own origin. The dev defaults
-    # on 47611 would let whoever holds that port redeem a code meant for this server (RW7).
+    # on 47611 would let whoever holds that port redeem a code meant for this server.
     ui_origins = args.ui_origin if args.ui_origin is not None or pinned is None else []
     from aeroforge.project.authority import in_agent_context
 
@@ -419,7 +419,7 @@ def main(argv: list[str] | None = None) -> None:
             print(f"aeroforge-server: still waiting: another AeroForge process (PID "
                   f"{rec['pid']}) is {rec['progress']}", file=sys.stderr, flush=True)
 
-    try:  # one service per home, held until this process exits (DV-20)
+    try:  # one service per home, held until this process exits
         home_lock = HomeLock.acquire(
             home, wait_s=max(0.0, args.home_lock_wait),
             on_wait=lambda holder: print(f"aeroforge-server: waiting up to {args.home_lock_wait:g} s "
@@ -431,7 +431,7 @@ def main(argv: list[str] | None = None) -> None:
     except HomeInUseError as e:
         print(f"aeroforge-server: {e}", file=sys.stderr, flush=True)
         sys.exit(EXIT_HOME_IN_USE)
-    except HomeLockUnavailable as e:  # DV-26: serve as before the lock existed, and say so
+    except HomeLockUnavailable as e:  # serve as before the lock existed, and say so
         home_lock = None
         print(f"aeroforge-server: warning: no lock can be taken on the AeroForge home "
               f"({e.strerror}); serving without the one-service-per-home check",
@@ -474,7 +474,7 @@ def main(argv: list[str] | None = None) -> None:
     tfile = token_file(args.port, args.state_dir)
     codes = LaunchCodes(token)
     # What this server wrote (path -> stamp, text): the shutdown cleanup removes a file only
-    # while it is still this one, so a newer server on the same port keeps its files (RW7).
+    # while it is still this one, so a newer server on the same port keeps its files.
     written: dict[Path, tuple[FileStamp, str]] = {}
     service: AeroForgeService | None = None
     shutdown_started: list[float] = []
@@ -491,7 +491,7 @@ def main(argv: list[str] | None = None) -> None:
     def cleanup() -> None:
         """Remove this server's files, then let the cancelled jobs end, within
         ``SHUTDOWN_GRACE_S`` of the start of the shutdown; a job or node that does not stop
-        by then does not keep the process alive (DV-20)."""
+        by then does not keep the process alive."""
         remove_token_file(tfile, token, written)
         begin_shutdown()
         if service is None:
@@ -507,9 +507,9 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         service = AeroForgeService(home, max_workers=args.workers, host_app=args.host_app)
-        # RW10: opening each project repairs a crash between log append and head update; a log
+        # opening each project repairs a crash between log append and head update; a log
         # that still fails its integrity check is reported here (and in /projects summaries).
-        for pid, problem in service.log_problems():  # project text: control chars escaped (O15)
+        for pid, problem in service.log_problems():  # project text: control chars escaped
             print(f"WARNING: project '{printable(pid)}': event log integrity check failed: "
                   f"{printable(problem)}", file=sys.stderr, flush=True)
         # Installing, updating or removing components over the API needs a confirmation
@@ -541,7 +541,7 @@ def main(argv: list[str] | None = None) -> None:
         if _is_terminal(sys.stdout):
             lines += [f"Open the web IDE with this link ({life}):", f"  {url}"]
         else:
-            # Never a live code in a log: it may be readable by other users (RW2).
+            # Never a live code in a log: it may be readable by other users.
             lfile = launch_link_file(tfile)
             written[lfile] = (write_token_file(lfile, url), url)
             lines += ["Output is not a terminal, so the launch link is not printed. It is in "
@@ -553,7 +553,7 @@ def main(argv: list[str] | None = None) -> None:
                   f"Token file for scripts (owner-only): {tfile}"]
         print("\n".join(lines), flush=True)
         if args.exit_with_parent_pipe:
-            # The supervising parent's handshake (DV-31): this line reaches only the parent,
+            # The supervising parent's handshake: this line reaches only the parent,
             # through this process's own stdout pipe, so a token file another server wrote
             # can never be taken for this server's. It names the token by a digest only.
             print(ready_line(token), flush=True)

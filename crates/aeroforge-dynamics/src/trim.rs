@@ -28,7 +28,7 @@
 //! **not** clamped during the solve; a solution outside a control's position limits is reported
 //! in `saturated` and is an error unless `allow_saturation` is set.
 //!
-//! Robustness to the initial guess (verification report O3): the solvers are local. If the
+//! Robustness to the initial guess: the solvers are local. If the
 //! solve fails from the requested α seed it is repeated from each of
 //! [`FALLBACK_ALPHA_SEEDS`]; the seed that converged, the number of attempts and a warning are
 //! reported in the result. If every seed fails, the error lists the seeds and the flags at the
@@ -36,7 +36,7 @@
 //! cause the failure. A converged trim is an equilibrium; with several equilibria, a fallback
 //! seed may find a different one than the requested seed would have.
 //!
-//! Spec handling (D4): fixed values always win. A control may not be both listed in
+//! Spec handling: fixed values always win. A control may not be both listed in
 //! `free_controls` and fixed in `fixed_controls` (error), and an `initial_controls` guess for a
 //! control that is not free is ignored with a warning in [`TrimResult::warnings`].
 use crate::environment::Environment;
@@ -191,7 +191,7 @@ impl TrimSpec {
 
 /// Fallback α seeds (rad) tried, in order, when the solve fails from the requested seed
 /// (duplicates of seeds already tried are skipped). A local solver can fail from a poor seed
-/// even when the condition is feasible (verification report O3).
+/// even when the condition is feasible.
 pub const FALLBACK_ALPHA_SEEDS: [f64; 5] = [0.05, 0.0, 0.1, -0.05, 0.2];
 
 /// Trim result.
@@ -249,7 +249,7 @@ pub struct TrimResult {
     /// Non-fatal notes (ignored initial guesses, fallback seeds used).
     #[serde(default)]
     pub warnings: Vec<String>,
-    /// [`crate::PHYSICS_REVISION`] of the code that produced this result (R3-2), so a saved
+    /// [`crate::PHYSICS_REVISION`] of the code that produced this result, so a saved
     /// result carries the revision it is valid for. 0 when read from a result saved before the
     /// field existed (revision unknown).
     #[serde(default)]
@@ -429,7 +429,7 @@ pub fn trim(
         }
     }
     let mut warnings = Vec::new();
-    // D4: initial guesses only seed free controls; fixed/default values always win.
+    // Initial guesses only seed free controls; fixed/default values always win.
     for (k, v) in &spec.initial_controls {
         let i = model.control_index(k)?;
         if !v.is_finite() {

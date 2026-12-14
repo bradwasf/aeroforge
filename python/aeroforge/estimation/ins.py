@@ -20,7 +20,7 @@ Each line is a second-order (trapezoidal / midpoint-exponential) rule, so the gl
 O(Δt²); the tests confirm the observed order against an analytic trajectory, with random-walk
 and with Gauss–Markov biases. The bias is evaluated at both ends of the step (trapezoid), not
 held at its start-of-step value: holding it would make the scheme first order whenever
-``τ < ∞`` (defect D1 of the verification report).
+``τ < ∞``.
 
 Error state (15): ``δx = [δp, δv, δθ, δb_g, δb_a]`` with the attitude error defined locally,
 ``q_true = q ⊗ Exp(δθ)``. Continuous error dynamics (Solà 2017, eq. 238, without the gravity
@@ -295,8 +295,7 @@ def error_dynamics(
 #
 # Every measurement validates its inputs on construction (finite values; covariance square,
 # symmetric and positive semi-definite to ``NOISE_COV_RTOL``) and stores its own float64 copies,
-# so a NaN or an indefinite ``R`` is rejected with a clear error before it can reach the filter
-# (defects D3, D9 of the verification report).
+# so a NaN or an indefinite ``R`` is rejected with a clear error before it can reach the filter.
 
 
 def _vec3(obj: object, name: str, value: ArrayLike) -> None:

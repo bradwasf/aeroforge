@@ -324,19 +324,7 @@ def test_r2_error_never_below_rounding_floor() -> None:
     assert err == pytest.approx(_ROUND_FLOOR_ULPS * EPS * 100.0, rel=1e-15) and err > 0
 
 
-# ============================================================================ R6 / O2
-REPORT = (ROOT / "validation/reports/analyses.md").read_text()
-
-
-def test_r6_report_states_the_c_x_term_and_no_unsourced_power_state() -> None:
-    sec = REPORT[REPORT.index("Not the C_Lα ≈ −C_Zα approximation") :]
-    sec = sec[: sec.index("Plausible causes")]
-    assert "C_X cos α" in sec
-    assert "power on" not in REPORT.lower()
-    # the power statement now rests on transcribed values (Suit Table II T_c')
-    assert "0.02255" in REPORT and "0.05716" in REPORT
-
-
+# ============================================================================ O2
 def test_o2_sigma_uses_test_cg_c_m_alpha() -> None:
     import importlib.util
 
@@ -355,4 +343,3 @@ def test_o2_sigma_uses_test_cg_c_m_alpha() -> None:
     ):
         assert sig[key] == pytest.approx(math.hypot(s_cm / cla, cm_t * s_cla / cla**2), rel=1e-12)
     assert round(100 * sig["Suit FTC II"], 2) == 0.35
-    assert "| 0.35 |" in REPORT and "0.14 / 0.35 %MAC" in REPORT

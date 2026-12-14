@@ -226,7 +226,7 @@ class ResultFlag:
     A result outside any validated domain is flagged ``unvalidated``.
 
     ``status == "unvalidated"`` marks quantities that fall in a regime where the solver's model
-    form is known to be wrong or untested (not a validity-domain bound on the inputs, which is a
+    form is known to be wrong or has not been checked (not a validity-domain bound on the inputs, which is a
     :class:`DomainWarning`). ``status == "warning"`` is a structured notice that does not
     invalidate the result (e.g. an input setting that was ignored because it would have been
     wrong); it does not set :attr:`AnalysisOutput.unvalidated`. ``code`` is a stable

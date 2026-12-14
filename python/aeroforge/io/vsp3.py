@@ -735,7 +735,7 @@ def _wing_local(g: VspGeom, rep: ImportReport, loc: str) -> list[_WingSection]:
         # is first rotated by d about x (normal a), then twisted about a. Flag 0: the airfoil
         # stays in the x–z plane and that plane is twisted about a (Rodrigues rotation by the
         # twist angle). The chord direction is the same either way; only the airfoil's up
-        # vector differs (verification GI-R2-C2: OpenVSP 3.51.2 tail with twist −2°, dihedral
+        # vector differs (OpenVSP 3.51.2 tail with twist −2°, dihedral
         # 6°, flag 0 — LE and up vector reproduced exactly).
         d = math.radians(dihedrals[k]) if k > 0 else 0.0
         zp = np.array([0.0, -math.sin(d), math.cos(d)])
@@ -830,8 +830,7 @@ def _symmetric_root_te_deviation(
     generator is TE(t) = LE(t) + c(t) (cos θ(t) x̂ − sin θ(t) û₀); its crossing with y = 0 is
     found by Newton's method from t = 0 (the nominal root). The source TE is LE₀ + c⃗₀. The
     airfoil interpolation is ignored: the TE mid-point lies on the chord line of both end
-    airfoils (ordinate 0 up to the loft's LE normalisation), so it does not move the cut;
-    verification GI-V4.
+    airfoils (ordinate 0 up to the loft's LE normalisation), so it does not move the cut.
     """
     from aeroforge.geometry.loft import _up_sign
 
@@ -1225,7 +1224,7 @@ def import_vsp3(path: Path, opts: ImportOptions) -> ImportResult:
                         )
                 chords, twists, devs, cups = _canonical_twist(hles, hcvs)
                 if symmetric and _root_on_plane(hles, k):
-                    # the canonical root is cut by y = 0, not the nominal section (GI-V4)
+                    # the canonical root is cut by y = 0, not the nominal section
                     d0 = _symmetric_root_te_deviation(hles, hcvs, chords, twists)
                     if d0 is not None:
                         devs[0] = (
@@ -1242,7 +1241,7 @@ def import_vsp3(path: Path, opts: ImportOptions) -> ImportResult:
                     sloc = xml.where(s.xsec.el)
                     aid = aids[j]
                     if vertical_af:
-                        # GI-R2-C2: the airfoil plane is not the canonical one; a point at
+                        # the airfoil plane is not the canonical one; a point at
                         # (x, y)·c moves by at most x·|Δĉ|·c (the TE deviation) + |y|·|Δû|·c
                         sgn = 1.0 if float(huvs[j] @ cups[j]) >= 0.0 else -1.0
                         du = float(

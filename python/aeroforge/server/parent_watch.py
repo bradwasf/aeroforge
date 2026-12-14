@@ -16,7 +16,7 @@ the token. With ``--exit-with-parent-pipe`` the server watches its parent in two
   keeps the process ID from being reused).
 
 The watch is armed first thing in ``main()`` (:class:`ParentWatch`), before the slow imports
-and before any file is written, and the server is attached once it exists (DV-13). The parent
+and before any file is written, and the server is attached once it exists. The parent
 may already be gone by then: the spawner passes its own PID (``--parent-pid``, the desktop
 shell does) and a different ``getppid()`` means gone; without it, a parent PID of 1 (re-parented
 to launchd/init) at arming means gone. A parent that died before the server exists stops the
@@ -189,7 +189,7 @@ PARENT_GONE_GRACE_S = 10.0
 
 
 class ParentWatch:
-    """``--exit-with-parent-pipe``: watch the parent from start-up on (DV-13) and, once the
+    """``--exit-with-parent-pipe``: watch the parent from start-up on and, once the
     parent is gone, ask the attached uvicorn server for a graceful shutdown (the same path as
     SIGTERM, cleanup included), forced after ``grace_s``. If the parent is gone before a
     server is attached, the server is stopped as soon as it is attached. Logs to stderr only:
@@ -231,7 +231,7 @@ class ParentWatch:
         force.start()
 
 
-#: The reaper (DV-28, #120): a separate, minimal Python process with its own interpreter lock.
+#: The reaper (#120): a separate, minimal Python process with its own interpreter lock.
 #: It reads the same stdin pipe as the server (end-of-file: the parent is gone) and its own
 #: stdin, a pipe whose write end only the server holds. On that pipe the server reports the
 #: processes that run analysis work, ``+<pid>`` when one starts and ``-<pid>`` once it is dead
@@ -370,7 +370,7 @@ if os.getppid() == server:
 
 
 def start_reaper(bound_s: float, *, pipe_fd: int = 0) -> object | None:
-    """POSIX: start the reaper (:data:`_REAPER`, DV-28, #120) for this process and return its
+    """POSIX: start the reaper (:data:`_REAPER`, #120) for this process and return its
     ``Popen``; None on Windows, where the bound holds only for nodes that release the GIL (and
     node processes and solvers run in kill-on-close Job Objects, which the system closes with
     the service).

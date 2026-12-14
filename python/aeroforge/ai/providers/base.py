@@ -100,7 +100,7 @@ class ProviderStatus:
     """Long flags the CLI's ``--help`` lists (hardening checks; internal)."""
     binary_fp: str | None = None
     """Fingerprint of the binary detection probed (real path, size, mtime, inode; internal):
-    a turn re-checks it before launch and re-detects if it changed (#53, R2-F1)."""
+    a turn re-checks it before launch and re-detects if it changed (#53)."""
     api: str | None = None
     """Which of the provider's wire protocols the driver speaks to this version (OpenCode:
     ``"1"`` or ``"2"``)."""
@@ -204,8 +204,8 @@ class TurnContext:
         """Earlier messages of the chat (role/content); CLI drivers get them folded into
         ``prompt``, the custom endpoint sends them as messages."""
         self.binary_changed = binary_changed
-        """Whether the provider's binary is no longer the one detection probed (#89,
-        R2-F1): checked again right after every spawn, which kills the agent if it is."""
+        """Whether the provider's binary is no longer the one detection probed (#89):
+        checked again right after every spawn, which kills the agent if it is."""
         self.processes: list[AgentProcess] = []
         self._lock = threading.Lock()
 
@@ -233,7 +233,7 @@ class TurnContext:
         if self.cancelled.is_set():
             p.kill_tree()
         if self.binary_changed is not None and self.binary_changed():
-            # R2-F1 (#89): the turn re-checked the binary's fingerprint before launch; one
+            # (#89) the turn re-checked the binary's fingerprint before launch; one
             # swapped in between that check and the spawn is caught here, right after it,
             # and never talks to AeroForge. Spawning from a file descriptor would close the
             # window entirely, but is not practical on macOS.

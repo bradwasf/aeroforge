@@ -413,7 +413,7 @@ class _AsbAdapterBase:
         return []
 
     def _result_flags(self, recs: list[dict[str, Any]]) -> list[ResultFlag]:
-        """Flags found while solving (none by default; VLM: lattice clearance, D12)."""
+        """Flags found while solving (none by default; VLM: lattice clearance and conditioning)."""
         return []
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
@@ -489,44 +489,43 @@ class _AsbAdapterBase:
 
 
 # --------------------------------------------------------------------------------------------
-# Model-form flags for control deflections (results outside a validated regime are flagged;
-# verification defects D4, D5)
+# Model-form flags for control deflections (results outside a validated regime are flagged)
 # --------------------------------------------------------------------------------------------
 
-#: D5. AeroSandbox 4.2.10 models a deflected surface only as an effective-angle shift of the
+#: AeroSandbox 4.2.10 models a deflected surface only as an effective-angle shift of the
 #: section (kulfan_airfoil.py: ``alpha + deflection·effectiveness``; CM is NeuralFoil's CM at
 #: that angle), so the section pitching-moment increment of the flap camber change is absent.
 FLAG_SECTION_MOMENT = "asb.control_section_moment_missing"
-#: D4/R4. LiftingLine trailing legs run along +x from every strip edge with a 1e-8 m core; a
+#: LiftingLine trailing legs run along +x from every strip edge with a 1e-8 m core; a
 #: lifting line downstream close to the edge legs of a deflected surface sits in a steep
 #: induced-velocity field (singular at zero distance) and the control cross-coupling depends on
 #: the discretisation. Band: distance (y–z plane) < ``COPLANAR_WAKE_BAND_CHORD`` × the local
 #: chord of the deflected surface at the leg's origin section. Length scale: the edge leg's
 #: strength is ΔΓ = ½ V c Δc_l, so the induced angle it causes at distance d is
 #: ≈ c Δc_l / (4π d): a function of d / c, independent of the declared reference chord and of the
-#: strip spacing. Value (round-3 N6) from a convergence study of nine unswept geometries — the
+#: strip spacing. Value from a convergence study of nine unswept geometries — the
 #: seven of validation/scripts/aero_coplanar_wake_sweep.py (wing chord 1–2 m, tail chord
-#: 0.4–1.6 m, leg under or inside the tail) and the round-3 reviewer's independent tapered,
+#: 0.4–1.6 m, leg under or inside the tail) and an independently built tapered,
 #: cambered, twisted wing K and L (α 2°/6°, flap 5°/10°) — with the agreed criterion: the error
 #: of flap ΔCm against resolution 128 at every unflagged offset is ≤ 2× the error at one chord,
 #: at resolutions 8, 16 and 32. The seven meet it from 0.5 c; L needs 0.75 c_e and K
 #: 0.80–0.85 c_e, i.e. 0.63 and 0.67–0.71 of the inboard leg's own chord (validation/scripts/
 #: aero_r3_band_study.py; data in validation/reports/aero-r3-band-study.json); 0.75 leaves the
-#: first unflagged offset of K at 0.89 c_e, ratio ≤ 1.48. Round 2 had 0.5 from the seven
-#: geometries alone. The decision does not follow the strip spacing.
-#: Round-4 Q7: the length is ``max(c_e, c_d)`` with ``c_d`` the downstream surface's local chord
+#: first unflagged offset of K at 0.89 c_e, ratio ≤ 1.48. The seven geometries alone
+#: would give 0.5. The decision does not follow the strip spacing.
+#: The length is ``max(c_e, c_d)`` with ``c_d`` the downstream surface's local chord
 #: at the closest point (was ``c_e`` alone). A canard flap (c_e 0.4 m) ahead of a wing (c_d
 #: 1.5 m): the excess ΔCL error decays over ≈ 0.8 m ≈ 0.5 c_d, not over c_e; with ``c_e`` the
 #: first unflagged offset (0.3 m) had 4.0× the error at one length (27.5 % vs 6.8 % at
 #: resolution 8), with ``max(c_e, c_d)`` it is 1.12 m and 1.54 / 1.50 / 1.58× at resolution
-#: 8 / 16 / 32 (criterion ≤ 2×). Where c_e ≥ c_d (all round-3 geometries) the band is unchanged.
+#: 8 / 16 / 32 (criterion ≤ 2×). Where c_e ≥ c_d (all nine geometries above) the band is unchanged.
 FLAG_COPLANAR_WAKE = "asb.liftingline_coplanar_control_wake"
 COPLANAR_WAKE_BAND_CHORD = 0.75
 
 _MIXED_CHANNEL_LIMITATION = (
     "mixed-channel commands (elevon/ruddervator with both channels deflected) multiply the "
     "co-located surfaces' profile-drag factors (kulfan_airfoil.py): ΔCn 14–19 % off vs the "
-    "same deflection on explicit halves (re-check R2); such runs are flagged unvalidated on CD "
+    "same deflection on explicit halves; such runs are flagged unvalidated on CD "
     "and the moments the drag error reaches (asb.control_mixed_channel_drag)"
 )
 
@@ -540,10 +539,10 @@ _SECTION_MOMENT_LIMITATION = (
 
 _AXIS_MOMENT = ("Cl", "Cm", "Cn")  # body moment about a hinge axis component x, y, z
 
-#: R5. Smallest component of the parity-projected section-moment axis (per half, unit section
+#: Smallest component of the parity-projected section-moment axis (per half, unit section
 #: moment) for which a body moment counts as reached: 1 % of the missing section moment.
 #: Components below it are zero by symmetry up to geometric round-off or come from sub-degree
-#: misalignment (dihedral or twist under 0.6°); the re-check's analytic estimate puts the missing
+#: misalignment (dihedral or twist under 0.6°); an analytic estimate puts the missing
 #: aileron yaw at ≈ 25 % of the solver's aileron ΔCn at 10° dihedral (component 0.17), scaling
 #: with sin Γ, so 1 % of the section moment is ≈ 1.5 % of that ΔCn.
 SECTION_MOMENT_REACH_MIN = 0.01
@@ -586,11 +585,11 @@ def section_moment_reach(wing: Any, panel: int, symmetric_parity: bool) -> np.nd
 
 
 def section_moment_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
-    """D5 flag: body moments reached by the missing section moments of deflected surfaces.
+    """Flag for body moments reached by the missing section moments of deflected surfaces.
 
     For every deflected AeroSandbox surface, :func:`section_moment_reach` projects the strip
     axis through the surface's parity on mirrored wings; every body moment with a component
-    ``≥ SECTION_MOMENT_REACH_MIN`` is flagged (re-check defect R5: an aileron on a dihedral
+    ``≥ SECTION_MOMENT_REACH_MIN`` is flagged (an aileron on a dihedral
     wing reaches Cn, not Cm).
     """
     qs: set[str] = set()
@@ -614,12 +613,12 @@ def section_moment_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
     )
 
 
-#: R2. Mixed-channel command: two co-located AeroSandbox surfaces deflected on one section.
+#: Mixed-channel command: two co-located AeroSandbox surfaces deflected on one section.
 FLAG_MIXED_CHANNEL = "asb.control_mixed_channel_drag"
 
 
 def mixed_channel_flag(ap: Any, ref: Reference, adapter_id: str) -> ResultFlag | None:
-    """R2 flag: profile drag of sections with several deflected co-located surfaces.
+    """Flag for profile drag of sections with several deflected co-located surfaces.
 
     AeroSandbox 4.2.10 (kulfan_airfoil.py) adds the surfaces' effective-α shifts, which is the
     exact superposition of the deflections, but **multiplies** their drag factors
@@ -663,7 +662,7 @@ def mixed_channel_flag(ap: Any, ref: Reference, adapter_id: str) -> ResultFlag |
         f"{adapter_id}: sections {', '.join(hits)} carry two deflected co-located control "
         "surfaces (mixed elevon/ruddervator command); AeroSandbox multiplies their profile-drag "
         "factors instead of evaluating the combined deflection, so profile drag and the "
-        "moments it causes are approximate (re-check: ΔCn 14–19 % off for δe 4°, δa 2° on a "
+        "moments it causes are approximate (ΔCn 14–19 % off for δe 4°, δa 2° on a "
         "rectangular elevon wing). Command one channel per run, or enter the halves "
         "explicitly with one surface each, for validated values.",
         tuple(c for c in ("CD", "Cm", "Cn") if c in qs),
@@ -681,9 +680,9 @@ def _mirror(p: np.ndarray) -> np.ndarray:
 
 
 def coplanar_wake_flag(ap: Any) -> ResultFlag | None:
-    """D4/R4 flag: a deflected surface's edge trailing legs pass within
+    """Flag for a deflected surface's edge trailing legs pass within
     ``COPLANAR_WAKE_BAND_CHORD`` × max(its local chord, the downstream surface's local chord)
-    of a lifting line downstream (LiftingLine only; round-4 Q7 added the downstream chord).
+    of a lifting line downstream (LiftingLine only).
 
     Legs are taken where the deflection changes between neighbouring panels (surface edges),
     as straight lines along +x from the quarter-chord point (AeroSandbox default,
@@ -753,17 +752,17 @@ def coplanar_wake_flag(ap: Any) -> ResultFlag | None:
 
 
 # --------------------------------------------------------------------------------------------
-# Solver input of the vortex methods for canonical models (round-3 defects N3, N5)
+# Solver input of the vortex methods for canonical models
 # --------------------------------------------------------------------------------------------
 
 #: The geometry module's tolerance for "the root LE of a symmetric surface lies on y = 0"
 #: (``loft._WELD``, 1e-9 m): such a root is joined to its mirror image in the plane y = 0.
-#: Round-4 Q5: it is the floor of :func:`root_round_off`, not the whole criterion.
+#: It is the floor of :func:`root_round_off`, not the whole criterion.
 ROOT_ON_PLANE_TOL = 1e-9
-#: N3. A mirrored wing whose root lies on y = 0 with dihedral, and with camber or root twist:
+#: A mirrored wing whose root lies on y = 0 with dihedral, and with camber or root twist:
 #: each half's root section crosses y = 0 into the other half (VLM/LiftingLine near-singular).
 #: Structured caveat (status ``unverified``): a surface lies over itself (#46, the AVL path's
-#: N1g/N1h rule) and the user accepted the result with ``options["allow_uncored_overlap"]``.
+#: rule) and the user accepted the result with ``options["allow_uncored_overlap"]``.
 FLAG_FOLDED_UNVERIFIED = "asb.folded_surface_unverified"
 
 
@@ -788,7 +787,7 @@ def check_folded(folded: Sequence[str], options: Mapping[str, Any], flags: list[
 
 
 FLAG_MIRRORED_ROOT = "asb.mirrored_root_overlap"
-#: Round-4 Q5: a canonical mirrored root off y = 0 by less than its root section's crossing
+#: A canonical mirrored root off y = 0 by less than its root section's crossing
 #: (:func:`root_crossing`) is moved onto y = 0 and unfolded (a "warning": the geometry changes
 #: by at most that crossing, which is where the two halves' sections overlap anyway).
 FLAG_ROOT_MOVED = "asb.mirrored_root_moved_to_plane"
@@ -804,7 +803,7 @@ def root_round_off(w: Any) -> float:
 
 
 def root_crossing(w: Any) -> float:
-    """Round-4 Q5: how far [m] a mirrored wing's root section leaves the plane y = y_LE, as
+    """How far [m] a mirrored wing's root section leaves the plane y = y_LE, as
     AeroSandbox meshes it (panel-normal root frame, twist, mean line), on either side:
     ``max_X c |X x̂_y + y_c(X) ẑ_y|``, with dihedral Γ and twist θ about
     ``c |y_c cos θ − X sin θ| sin Γ``. A root LE closer to y = 0 than this makes the two halves'
@@ -818,7 +817,7 @@ def root_crossing(w: Any) -> float:
 
 def root_on_plane(w: Any) -> bool:
     """Mirrored wing whose first panel runs toward +y and whose root LE is within
-    :func:`root_crossing` + :func:`root_round_off` of y = 0 (round-4 Q5; formerly a fixed
+    :func:`root_crossing` + :func:`root_round_off` of y = 0 (formerly a fixed
     1e-9 m): the root is the geometry module's joint in the plane y = 0, or its two halves'
     root sections overlap there."""
     if not w.symmetric or len(w.xsecs) < 2:
@@ -831,7 +830,7 @@ def root_on_plane(w: Any) -> bool:
 
 
 def root_moved_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
-    """Q5: "warning" for canonical mirrored roots moved onto y = 0 by more than round-off."""
+    """A "warning" for canonical mirrored roots moved onto y = 0 by more than round-off."""
     moved = {}
     for w in ap.wings:
         y0 = float(np.asarray(w.xsecs[0].xyz_le, dtype=float)[1]) if w.xsecs else 0.0
@@ -847,7 +846,7 @@ def root_moved_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
         + " lies off y = 0 by less than its root section's own crossing of the plane, so the "
         "two halves' sections overlap. The root was moved onto y = 0 and the wing re-meshed "
         "tip to tip with the geometry module's joint (as for a root on the plane); the "
-        "geometry changes by that offset (verification round 4, Q5).",
+        "geometry changes by that offset.",
         (), status="warning")
 
 
@@ -857,10 +856,10 @@ def _root_tan_dihedral(w: Any) -> float:
 
 
 def mirrored_root_overlaps(w: Any) -> bool:
-    """N3: mirrored root with dihedral whose camber line or twisted chord crosses y = 0 into the
+    """Mirrored root with dihedral whose camber line or twisted chord crosses y = 0 into the
     mirror half (AeroSandbox keeps the root section normal to the panel; it reaches
     ``c (y_c cos θ − X sin θ) sin Γ`` past the root LE): the root LE is within
-    :func:`root_crossing` (+ round-off) of y = 0 (round-4 Q5) and that crossing exceeds
+    :func:`root_crossing` (+ round-off) of y = 0 and that crossing exceeds
     round-off."""
     if not root_on_plane(w) or _root_tan_dihedral(w) <= 1e-12:
         return False
@@ -883,13 +882,12 @@ def _mirror_controls(cs_list: list[Any]) -> list[Any]:
 
 def unfold_mirrored_root(w: Any, panel_values: list[tuple[float, float]]
                          ) -> tuple[Any, list[tuple[float, float]]]:
-    """N3: the unmirrored wing (left tip → right tip) equivalent to a mirrored wing whose root
+    """The unmirrored wing (left tip → right tip) equivalent to a mirrored wing whose root
     is on y = 0, with the root as the geometry module's joint in the plane y = 0.
 
     AeroSandbox's mirrored wing keeps each half's root section normal to the root panel, so
     with dihedral Γ and camber or root twist the two root sections cross y = 0 into each other
-    (VortexLatticeMethod collocation points then sit next to the other half's vortex legs:
-    re-check N3). Entered tip to tip, the root becomes an interior xsec in the bisector frame
+    (VortexLatticeMethod collocation points then sit next to the other half's vortex legs). Entered tip to tip, the root becomes an interior xsec in the bisector frame
     ŷ with the normal stretched by ``1/cos Γ`` — the plane y = 0 of the geometry module's
     joint (``loft.py``) — and its section is set to the mitre of the root section
     (:func:`mitre_section`, κ = 2Γ), so its LE and TE are the geometry's. Port-half xsecs are
@@ -935,7 +933,7 @@ def kink_trim_length(chord: float, twist_deg: float, s: float, airfoil: Any | No
                  * math.sqrt(max(s * s - 1.0, 0.0)))
 
 
-#: Q6 (round 4; mechanism identified in round 5). AeroSandbox's horseshoes leave each bound leg
+#: AeroSandbox's horseshoes leave each bound leg
 #: (¼ of the panel) straight along +x, while the panel's collocation point (¾) follows the
 #: twisted, cambered surface, so it sits a distance δ off its own trailing legs. A strip much
 #: narrower than δ barely sees its own horseshoe (two opposite legs at δ ≫ w act like a dipole)
@@ -945,7 +943,7 @@ def kink_trim_length(chord: float, twist_deg: float, s: float, airfoil: Any | No
 #: chordwise, sign change at 160; the near-null vector of the influence matrix lies on the tip
 #: strips) and cambered roots (winglet, planar mirrored root: −33 % at 128). The adapter's strip
 #: floor is this multiple of δ (a soft floor: every strip is at least half of it wide; study:
-#: docs/modules/aero-adapters.md, "Round-5 fixes", Q6).
+#: docs/modules/aero-adapters.md).
 STRIP_OFFSET_RATIO_MIN = 1.0
 
 
@@ -1058,25 +1056,25 @@ def _wedge_fraction(kink_wing: Any, k: int, toward: int, x_a: Any, x_b: Any, len
 def presubdivided_wing(w: Any, ratio: int, panel_values: list[tuple[float, float]],
                        camber: bool, chordwise: int | None = None,
                        ratios: list[int] | None = None) -> Any:
-    """N5/Q6: the spanwise stations of VortexLatticeMethod and LiftingLine for a canonical wing.
+    """The spanwise stations of VortexLatticeMethod and LiftingLine for a canonical wing.
 
     * Count and spacing are AeroSandbox's own (``ratio`` strips per panel, cosine spacing,
       ``Wing.subdivide_sections``) wherever nothing below applies.
     * Every station inside a panel is interpolated from the **panel-frame** sections, as the
       geometry module lofts each panel in its own frame, and the xsec's own (mitre) section is
-      kept at every kink (round-3 N5; AeroSandbox's own subdivision would over-twist the
+      kept at every kink (AeroSandbox's own subdivision would over-twist the
       adjacent panels by up to ``θ' − θ``: winglet κ 75°, θ −2°, CL −4.5 to −5 %).
     * At a twisted or cambered kink the mitre section leans against the panel-normal stations
       (:func:`kink_trim_length`); the first strip is a wedge reaching to where a panel-frame
-      station leaves a strip at least ``need`` wide at every chord point (round-3: stations in
-      the lean were dropped, which left slivers of arbitrary width; round-4 Q6).
+      station leaves a strip at least ``need`` wide at every chord point (earlier, stations in
+      the lean were dropped, which left slivers of arbitrary width).
     * For the VLM (``chordwise`` given) no strip is narrower than
       :data:`STRIP_OFFSET_RATIO_MIN` times the collocation offset :func:`leg_offset` of the
       panel's sections: the cosine spacing is blended toward uniform at fine resolution, and
-      the count saturates (:func:`_panel_fractions`; round-4 Q6). At default resolutions the
+      the count saturates (:func:`_panel_fractions`). At default resolutions the
       spacing is AeroSandbox's cosine spacing, unchanged.
 
-    ``ratios`` (R5-6) gives the strips of each panel instead of ``ratio`` for all.
+    ``ratios`` gives the strips of each panel instead of ``ratio`` for all.
 
     Solve the result with spanwise resolution 1.
     """
@@ -1137,7 +1135,7 @@ def canonical_panel_values(w: Any) -> list[tuple[float, float]]:
 
 
 _VORTEX_MESH_LIMITATION = (
-    "canonical models are re-meshed by the adapter (round-3 N3, N5): a mirrored wing rooted on "
+    "canonical models are re-meshed by the adapter: a mirrored wing rooted on "
     "y = 0 with dihedral is solved tip to tip with the geometry module's joint in the plane "
     "y = 0 (AeroSandbox's own mirrored root sections cross into each other when the root is "
     "cambered or twisted: VLM CL +7.8 % at 40 strips, erratic), and the spanwise stations are "
@@ -1151,7 +1149,7 @@ _VORTEX_MESH_LIMITATION = (
 
 
 class _VortexSolverInput:
-    """Solver input of VortexLatticeMethod and LiftingLine (round-3 N3, N5).
+    """Solver input of VortexLatticeMethod and LiftingLine.
 
     For a canonical model (``case.translation_version`` set) every wing is re-meshed by the
     adapter: a mirrored wing whose root lies on y = 0 with dihedral is unfolded tip to tip with
@@ -1159,7 +1157,7 @@ class _VortexSolverInput:
     subdivided from the panel-frame sections with mitre sections at the kinks
     (:func:`presubdivided_wing`); the solver then runs at spanwise resolution 1 on these
     stations, which are AeroSandbox's own (same count and cosine spacing). Native AeroSandbox
-    input is AeroSandbox's geometry definition and is solved as given; the N3 overlap is then
+    input is AeroSandbox's geometry definition and is solved as given; the root-section overlap is then
     flagged (:data:`FLAG_MIRRORED_ROOT`).
     """
 
@@ -1173,7 +1171,7 @@ class _VortexSolverInput:
         if case.translation_version is None:
             return ap, opts
         ratio = max(int(opts["spanwise_resolution"]), 1)
-        hosts = junction_points(ap)  # R5-6: stations where other surfaces rest
+        hosts = junction_points(ap)  # stations where other surfaces rest
         wings = []
         for w in ap.wings:
             vals = canonical_panel_values(w)
@@ -1191,7 +1189,7 @@ class _VortexSolverInput:
 
 
 def mirrored_root_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
-    """N3 flag for native AeroSandbox input (canonical models are unfolded instead)."""
+    """Flag for native AeroSandbox input (canonical models are unfolded instead)."""
     bad = [w.name for w in ap.wings if mirrored_root_overlaps(w)]
     if not bad:
         return None
@@ -1200,7 +1198,7 @@ def mirrored_root_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
         f"{adapter_id}: mirrored wing(s) {bad} are rooted on y = 0 with dihedral and a cambered "
         "or twisted root section; AeroSandbox keeps each half's root section normal to the "
         "panel, so the two root sections cross y = 0 into each other and the solution is "
-        "near-singular there (round-3 re-check N3: cambered AR-10 wing, 4° dihedral, VLM CL "
+        "near-singular there (e.g. cambered AR-10 wing, 4° dihedral, VLM CL "
         "+0.4 % / +1.1 % / +7.8 % at 10 / 20 / 40 strips; −2° V-tail +19 % VLM, +26 % "
         "LiftingLine against the regular form). Canonical AeroForge models are re-meshed tip to "
         "tip with the geometry module's joint and are not affected; for AeroSandbox input, "
@@ -1213,22 +1211,22 @@ def mirrored_root_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
 # Vortex-lattice method
 # --------------------------------------------------------------------------------------------
 
-#: D12 (AVL/XFOIL round-2 verification). A collocation point next to another horseshoe's
+#: A collocation point next to another horseshoe's
 #: trailing leg (1e-8 m core) makes the influence matrix near-singular: measured on a mirrored,
-#: cambered wing whose root sections overlap (re-check N3), CL 629 / 896 / 223 / 8844 at 26 /
+#: cambered wing whose root sections overlap, CL 629 / 896 / 223 / 8844 at 26 /
 #: 28 / 30 / 32 panels per direction, with 1-norm condition numbers κ₁ 4.3e5 – 4.6e7. Regular
 #: lattices measured κ₁ ≤ 5.65e4 (N 16 – 15 296 panels: wing + tail + fin, the example
-#: aircraft, winglets, V-tails, swept and coplanar-tail wings; docs/modules/aero-adapters.md,
-#: D12), so results with κ₁ > ``LATTICE_COND_MAX`` are flagged unvalidated.
+#: aircraft, winglets, V-tails, swept and coplanar-tail wings; docs/modules/aero-adapters.md),
+#: so results with κ₁ > ``LATTICE_COND_MAX`` are flagged unvalidated.
 FLAG_LATTICE = "asb.vlm_lattice_ill_conditioned"
 LATTICE_COND_MAX = 3.0e5
-#: Round-4 Q6: the onset of the near-singularity is not visible in κ₁ (CL −1.1 % against 48
+#: The onset of the near-singularity is not visible in κ₁ (CL −1.1 % against 48
 #: strips at κ₁ 5.3e3 while regular lattices reach 5.65e4), so κ₁ cannot be thresholded by
 #: error; it only detects
 #: the gross cases. The onset is geometric: a horseshoe's bound leg narrower than its own
 #: collocation point's offset from the trailing-leg plane (:data:`STRIP_OFFSET_RATIO_MIN`).
 #: Measured on native AeroSandbox lattices (cosine spacing; NACA 0012 θ −2°/−4°, NACA 2412
-#: θ 0°/−2°, chordwise 4 and 10, 8–256 strips; docs/modules/aero-adapters.md, Q6): CL departs
+#: θ 0°/−2°, chordwise 4 and 10, 8–256 strips; docs/modules/aero-adapters.md): CL departs
 #: from the smooth refinement trend by 0.05–0.8 % once min(bound-leg width / offset) ≤ 0.14,
 #: and by ≥ 0.2 % to sign changes below 0.10; no departure was measurable (< 0.01 %) at
 #: ratios ≥ 0.217. The threshold lies above every ratio with a measurable departure (margin
@@ -1237,10 +1235,10 @@ LATTICE_COND_MAX = 3.0e5
 #: surfaces (a native mirrored root on y = 0) is not measured by this ratio; it is covered by
 #: κ₁ and :data:`FLAG_MIRRORED_ROOT`.
 LATTICE_STRIP_RATIO_MIN = 0.25
-#: D12: force coefficients beyond this multiple of (panel area / S_ref) cannot come from a
+#: Force coefficients beyond this multiple of (panel area / S_ref) cannot come from a
 #: potential-flow lattice (a flat plate's sectional cl is at most 2π); raise instead.
 NONPHYSICAL_CF_FACTOR = 4.0 * math.pi
-#: D12 (root cause of the slow chordwise convergence on cambered surfaces). AeroSandbox takes
+#: AeroSandbox takes
 #: each panel's normal from its diagonals, i.e. from the mean camber slope over the panel, but
 #: applies it at the ¾-chord collocation point, an O(h) error on curved camber lines (none on
 #: flat ones). ``lattice_diagnostics`` estimates the resulting coefficient errors per run; above
@@ -1290,7 +1288,7 @@ def _camber_bc_angles(vlm: Any) -> np.ndarray:
 #: kernel temporaries are a few × rows × N floats).
 _KERNEL_BLOCK_ELEMENTS = 2_000_000
 
-#: R5-1 (round-5 re-check). AeroSandbox's horseshoe kernel regularises every reciprocal with
+#: AeroSandbox's horseshoe kernel regularises every reciprocal with
 #: ``x / (x² + r_c²)`` (Kaufmann core, ``vortex_core_radius`` r_c = 1e-8 m). For the trailing
 #: legs it applies this to ``|a| − a·u``, which is ≈ d² / 2L for a point a distance d beside the
 #: leg and L downstream of its start, so the leg's induction is cut off within d ≈ √(2 L r_c) of
@@ -1309,7 +1307,7 @@ CORE_RADIUS_FRACTION = 1e-2
 
 
 def core_radius_for(w_min: float, extent: float, default: float = 1e-8) -> float:
-    """R5-1: the Kaufmann core radius the lean VLM uses (see :data:`CORE_RADIUS_FRACTION`)."""
+    """The Kaufmann core radius the lean VLM uses (see :data:`CORE_RADIUS_FRACTION`)."""
     if not (w_min > 0.0 and extent > 0.0):
         return default
     return min(default, CORE_RADIUS_FRACTION * (0.5 * w_min) ** 2 / (2.0 * extent))
@@ -1356,7 +1354,7 @@ def _blocked_kernel(vlm: Any, field: np.ndarray, gamma: Any, reduce: bool):
 
 def lean_vortex_lattice_class() -> Any:
     """:class:`aerosandbox.VortexLatticeMethod` with ``run()`` re-implemented to hold one dense
-    matrix (round-4 proposal, item 9 of the round-5 fix list).
+    matrix.
 
     AeroSandbox's ``run()`` (4.2.10) builds the influence matrix and the induced velocities at
     the vortex centres as full ``N × N`` kernels (about 30 ``N²`` float64 temporaries: 16.7 GiB
@@ -1412,7 +1410,7 @@ def lean_vortex_lattice_class() -> Any:
             self.vortex_centers, self.vortex_bound_leg = centers, legs
             self.collocation_points = colloc
             allv = np.concatenate([fl, bl, br, fr])
-            self.vortex_core_radius = core_radius_for(  # R5-1
+            self.vortex_core_radius = core_radius_for(
                 float(np.min(np.linalg.norm(legs, axis=1))),
                 float(np.linalg.norm(np.ptp(allv, axis=0))), float(self.vortex_core_radius))
 
@@ -1468,7 +1466,7 @@ def lean_vortex_lattice_class() -> Any:
 
 
 def strip_offset_ratio(vlm: Any) -> float:
-    """Q6 onset metric of a solved lattice: the smallest ratio, over panels, of the bound-leg
+    """Onset metric of a solved lattice: the smallest ratio, over panels, of the bound-leg
     length to the distance of the panel's own collocation point from the bound leg's centre
     measured normal to the trailing legs (``inf`` when every offset is zero)."""
     lv = np.asarray(vlm.left_vortex_vertices, dtype=float)
@@ -1485,12 +1483,12 @@ def strip_offset_ratio(vlm: Any) -> float:
 
 
 def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float]:
-    """D12 diagnostics of a solved ``VortexLatticeMethod`` (no change to its result).
+    """Lattice diagnostics of a solved ``VortexLatticeMethod`` (no change to its result).
 
     * ``cond``: 1-norm condition number estimate (LAPACK ``dgecon`` on the LU factors) of the
       influence matrix, rebuilt with AeroSandbox's own horseshoe kernel, trailing direction and
       core radius (vortex_lattice_method.py ``run``);
-    * ``strip_ratio``: :func:`strip_offset_ratio` (round-4 Q6 onset metric);
+    * ``strip_ratio``: :func:`strip_offset_ratio`;
     * ``dCL``, ``dCm``: first-order estimate of the change if every panel normal were taken
       from the camber slope at its collocation point (the ¾-point rule) instead of the panel
       mean: δΓ = A⁻¹(−V·δn − (A_δn) Γ) with the same LU factors, forces by Kutta–Joukowski
@@ -1557,7 +1555,7 @@ def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float
 
 
 def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list[ResultFlag]:
-    """D12 flags from :func:`lattice_diagnostics` (worst condition over the run)."""
+    """Flags from :func:`lattice_diagnostics` (worst condition over the run)."""
     flags = []
     six = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
     ratio = diag.get("strip_ratio", math.inf)
@@ -1569,8 +1567,8 @@ def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list
             f"offset {ratio:.3g}, flagged below {LATTICE_STRIP_RATIO_MIN:g}; "
             f"{int(diag['n_panels'])} panels): a collocation point lies next to a trailing leg "
             "and the result depends erratically on the lattice. Measured: CL off the refinement "
-            "trend by 0.05–0.8 % at ratio 0.12–0.14 and by sign changes below 0.08 (verification "
-            "Q6), CL 223–8844 at κ₁ 4e5–5e7 (D12). Usual causes: native AeroSandbox input with "
+            "trend by 0.05–0.8 % at ratio 0.12–0.14 and by sign changes below 0.08, "
+            "CL 223–8844 at κ₁ 4e5–5e7. Usual causes: native AeroSandbox input with "
             "fine spanwise resolution on twisted or cambered surfaces, overlapping surfaces, a "
             "lifting surface in another's trailing-leg plane. Reduce the spanwise resolution, "
             "pass AeroForge geometry, or change the geometry.", six))
@@ -1582,27 +1580,27 @@ def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list
             f"ΔCL {dcl:+.4f} ({dcl / cl * 100 if cl else math.inf:+.2f} %), ΔCm {dcm:+.4f} "
             f"(tolerance {CAMBER_BC_TOL_CL_REL * 100:g} % of CL, {CAMBER_BC_TOL_CM:g} in Cm). "
             "AeroSandbox applies each panel's mean camber slope at its ¾-chord collocation "
-            "point, a first-order error in the chordwise panel size (verification D12; "
-            "uncambered surfaces converge at second order). The error halves when "
+            "point, a first-order error in the chordwise panel size (uncambered "
+            "surfaces converge at second order). The error halves when "
             "chordwise_resolution doubles" + _camber_refinement_hint(dcl, dcm, cl) + ".", six))
     return flags
 
 
 def _camber_refinement_hint(dcl: float, dcm: float, cl: float) -> str:
-    """#62: the chordwise refinement factor that the first-order estimate predicts meets the D12
+    """#62: the chordwise refinement factor that the first-order estimate predicts meets the
     tolerance (the default stays 10 panels: 64 costs ~11× the time and ~41× the matrix memory;
-    docs/modules/aero-adapters.md, "D12 panel-convergence study")."""
+    docs/modules/aero-adapters.md)."""
     f = max(abs(dcl) / (CAMBER_BC_TOL_CL_REL * abs(cl)) if cl else math.inf,
             abs(dcm) / CAMBER_BC_TOL_CM)
     if not math.isfinite(f):
         return ""
     return (f"; to meet the tolerance, raise chordwise_resolution about {f:.2g}× (first-order "
-            "estimate; on the D12 wings 64 panels met it, #62)")
+            "estimate; on the study wings 64 panels met it, #62)")
 
 
 def check_physical(coeffs: Mapping[str, float], panel_area: float, s_ref: float,
                    adapter_id: str) -> None:
-    """D12: raise ``SolverError`` for a non-finite or non-physical force coefficient."""
+    """Raise ``SolverError`` for a non-finite or non-physical force coefficient."""
     bound = NONPHYSICAL_CF_FACTOR * panel_area / s_ref
     bad = {k: coeffs[k] for k in ("CL", "CD", "CY")
            if not math.isfinite(coeffs[k]) or abs(coeffs[k]) > bound}
@@ -1610,8 +1608,8 @@ def check_physical(coeffs: Mapping[str, float], panel_area: float, s_ref: float,
     if bad:
         raise SolverError(
             f"{adapter_id}: non-physical result {bad}: force coefficients beyond 4π × lifting "
-            f"area / S_ref = {bound:.3g} (or non-finite) mean a near-singular vortex lattice "
-            "(verification D12); not returned")
+            f"area / S_ref = {bound:.3g} (or non-finite) mean a near-singular vortex "
+            "lattice; not returned")
 
 
 _VLM_DOMAIN = (
@@ -1655,18 +1653,18 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             "control-surface deflections are not modelled (rejected with an error)",
             "trailing legs fixed along +x (geometry) unless align_trailing_vortices_with_wind",
             "dense O(N²) influence matrix built every call (memory ≈ N² float64: 0.5 GiB at "
-            "N 8192, built in row blocks and factorised once; the D12 diagnostics reuse the "
+            "N 8192, built in row blocks and factorised once; the lattice diagnostics reuse the "
             "factorisation: +25 % of the solve time at N 8192)",
             "cambered surfaces converge at first order in the chordwise panel size: AeroSandbox "
             "takes each panel normal from the mean camber slope over the panel but applies it "
-            "at the ¾-chord collocation point (D12; NACA 2412, AR 10: CL 5.0 % low at the default "
+            "at the ¾-chord collocation point (NACA 2412, AR 10: CL 5.0 % low at the default "
             "10 cosine-spaced chordwise panels, 16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
             f"({FLAG_CAMBER_BC}) above {CAMBER_BC_TOL_CL_REL * 100:g} % of CL or "
             f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected",
             "AeroSandbox's VLM has no lattice-convergence option or check; the adapter flags an "
             f"ill-conditioned influence matrix ({FLAG_LATTICE}, κ₁ > {LATTICE_COND_MAX:.0e}) and "
             "raises SolverError for non-finite coefficients or |CL|, |CD|, |CY| > 4π × lifting "
-            "area / S_ref (D12)",
+            "area / S_ref",
             _VORTEX_MESH_LIMITATION,
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
@@ -1678,9 +1676,9 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
                 "align_trailing_vortices_with_wind": False}
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
-        if case.translation_version is not None:  # unfolded tip to tip (N3, Q5)
+        if case.translation_version is not None:  # unfolded tip to tip
             f, j = root_moved_flag(deflected, self.manifest.id), None
-        else:  # native input: solved as given (R5-6 stations not added)
+        else:  # native input: solved as given (stations not added)
             f = mirrored_root_flag(deflected, self.manifest.id)
             j = junction_station_flag(deflected, self.manifest.id)
         return [g for g in (f, j, mirrored_pair_flag(deflected, self.manifest.id),
@@ -1784,7 +1782,7 @@ _BUILDUP_DOMAIN = (
 )
 
 
-#: R3. An unmirrored wing crossing y = 0 that AeroBuildup sees with the wrong wing-level
+#: An unmirrored wing crossing y = 0 that AeroBuildup sees with the wrong wing-level
 #: planform parameters (see :func:`as_mirrored_wing`).
 FLAG_AB_CROSSING_WING = "asb.aerobuildup_unmirrored_wing_planform"
 #: Relative tolerance (of the wing's size) for "the two halves are mirror images": far above the
@@ -1830,11 +1828,11 @@ def _mirror_pairs(right: list[Any], left: list[Any]) -> list[Any] | None:
 
 def as_mirrored_wing(w: Any) -> Any | None:
     """The mirrored ``asb.Wing`` equivalent to an unmirrored, explicitly two-sided wing, or
-    ``None`` when there is none (re-check defect R3).
+    ``None`` when there is none.
 
     AeroBuildup (aero_buildup.py ``wing_aero``) computes the wing-level MAC, taper, mean sweep
     and mean dihedral from the first to the last cross-section, so a swept or tapered wing
-    entered tip to tip is treated as unswept and untapered (re-check: +2.6 % CL, +3.8 % CD at
+    entered tip to tip is treated as unswept and untapered (+2.6 % CL, +3.8 % CD at
     20.6° sweep, taper 0.4). When the cross-sections, read left tip → right tip, are pairwise
     mirror images (LE reflected, chord, twist and airfoil equal, to
     :data:`MIRROR_IMAGE_TOL_REL`) and every deflected surface has a mirror partner with equal
@@ -1893,7 +1891,7 @@ def as_mirrored_wing(w: Any) -> Any | None:
             pt[1] = 0.0
             # the middle xsec is a kink in the bisector frame ŷ (dihedral at the root); as the
             # root of a mirrored wing it is in the panel frame: take the panel section whose
-            # mitre it is (round-3 N5; exact for translated canonical models)
+            # mitre it is
             s_mid = kink_stretch(list(le))[m]
             if s_mid > 1.0 + KINK_TOL:
                 tc = panel_section(float(xs[i].twist), float(xs[i].chord), s_mid)
@@ -1916,13 +1914,13 @@ def _crosses_plane(w: Any) -> bool:
     return (not w.symmetric) and bool(y.min() < 0.0 < y.max())
 
 
-#: N3 (AeroBuildup). A mirrored wing rooted on y = 0 with dihedral Γ and root twist θ: the
+#: A mirrored wing rooted on y = 0 with dihedral Γ and root twist θ: the
 #: root section stays normal to the panel, while the geometry module joins the halves in the
 #: plane y = 0, so the root quarter-chord point — and AeroBuildup's sectional span and area
 #: measured from it — differ by ``¼ c |sin θ| tan Γ`` from the joint's.
 FLAG_AB_ROOT_SLIVER = "asb.aerobuildup_mirrored_root_area"
 #: Relative area of a surface below which the root sliver is not flagged: 0.1 %, five times
-#: below the residual criterion of the round-3 re-check (0.5 % of CL) — the estimate is
+#: below a 0.5 %-of-CL residual criterion — the estimate is
 #: first order and the surface may carry a whole coefficient (a V-tail: CY, Cn).
 AB_ROOT_SLIVER_REL = 1e-3
 
@@ -1943,7 +1941,7 @@ def root_sliver_estimate(w: Any) -> float:
 
 
 def root_sliver_flag(ap: Any) -> ResultFlag | None:
-    """N3 for AeroBuildup: :func:`root_sliver_estimate` ≥ :data:`AB_ROOT_SLIVER_REL`."""
+    """For AeroBuildup: :func:`root_sliver_estimate` ≥ :data:`AB_ROOT_SLIVER_REL`."""
     est = {w.name: root_sliver_estimate(w) for w in ap.wings}
     bad = {k: v for k, v in est.items() if v >= AB_ROOT_SLIVER_REL}
     if not bad:
@@ -1962,17 +1960,16 @@ def root_sliver_flag(ap: Any) -> ResultFlag | None:
 
 
 # --------------------------------------------------------------------------------------------
-# Mirrored surfaces close to their own mirror image (round-4 Q4)
+# Mirrored surfaces close to their own mirror image
 # --------------------------------------------------------------------------------------------
 
-#: Round-4 Q4. A mirrored surface whose two halves are close to each other relative to their
+#: A mirrored surface whose two halves are close to each other relative to their
 #: height (a V-tail, twin fins a short distance apart) interferes with its own mirror image.
 #: AeroBuildup analyses each half without that interference, LiftingLine resolves it with one
 #: vortex per strip, and VLM at its default resolution loses the small lift of a near-vertical
-#: V-tail. Error against converged VLM (80 × 20 spanwise × chordwise, the re-check's reference
-#: rule), default settings, criterion 25 % (the re-check's Q4 requirement), measured by
-#: validation/scripts/aero_r5_near_plane_study.py (validation/reports/
-#: aero-r5-near-plane-study.json) on V-tails (halves joined at y = 0, by dihedral Γ), parallel
+#: V-tail. Error against converged VLM (80 × 20 spanwise × chordwise), default
+#: settings, criterion 25 %, measured by validation/scripts/aero_r5_near_plane_study.py
+#: (validation/reports/aero-r5-near-plane-study.json) on V-tails (halves joined at y = 0, by dihedral Γ), parallel
 #: fin pairs (by gap / height) and low-aspect-ratio flat wings; the region of each solver is where
 #: the error crosses 25 % (linear interpolation between the measured points). Parameters:
 #: :func:`mirrored_pair_metrics`. The near-plane *rejection* (``translate.NEAR_PLANE_REL``,
@@ -1984,7 +1981,7 @@ FLAG_MIRROR_PAIR = {"asb.aerobuildup": "asb.aerobuildup_mirrored_pair_interferen
 #: Gap / height below which the halves interfere, per solver. AeroBuildup's CY error on parallel
 #: fins crosses 25 % at gap/height 0.58 (0.56 unswept); LiftingLine uses the same bound (its
 #: parallel-fin error beyond it, ≈ +35 %, is that of an isolated low-aspect-ratio fin, reported
-#: separately, round 5: :data:`FLAG_LL_LOW_AR`); VLM is within 8.1 % on parallel fins down to
+#: separately: :data:`FLAG_LL_LOW_AR`); VLM is within 8.1 % on parallel fins down to
 #: 0.068, the smallest gap measured,
 #: so only V-tails (halves joined) count for it.
 MIRROR_PAIR_GAP_REL = {"asb.aerobuildup": 0.6, "asb.liftingline": 0.6, "asb.vlm": 0.068}
@@ -2021,7 +2018,7 @@ MIRROR_PAIR_ERRORS: dict[str, dict[str, list[tuple[float, float, float]]]] = {
 
 
 def mirrored_pair_metrics(w: Any) -> tuple[float, float]:
-    """Round-4 Q4 parameters of a mirrored wing: (|Γ| [deg], gap / height). Γ is the
+    """Mirror-pair parameters of a mirrored wing: (|Γ| [deg], gap / height). Γ is the
     length-weighted dihedral of the half's leading-edge trace in the y–z plane
     (``asin(Σ|Δz| / Σ ℓ)``), the height its y–z length ``Σ ℓ``, the gap ``2 min y_LE`` (the
     smallest distance between the half's leading edge and its mirror image's)."""
@@ -2029,7 +2026,7 @@ def mirrored_pair_metrics(w: Any) -> tuple[float, float]:
     seg = np.diff(p[:, 1:], axis=0)
     ell = np.linalg.norm(seg, axis=1)
     h = float(np.sum(ell))
-    crossing = _crosses_plane(w)  # R5-3: entered tip to tip, the halves joined at y = 0
+    crossing = _crosses_plane(w)  # entered tip to tip, the halves joined at y = 0
     if not (w.symmetric or crossing) or h <= 0.0:
         return 0.0, math.inf
     gamma = math.degrees(math.asin(min(1.0, float(np.sum(np.abs(seg[:, 1]))) / h)))
@@ -2059,16 +2056,16 @@ def _pair_error_estimate(solver: str, gamma: float, gap_rel: float) -> tuple[flo
 
 
 def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
-    """Q4 flag :data:`FLAG_MIRROR_PAIR` of ``solver``: some mirrored wing has gap / height below
+    """Flag :data:`FLAG_MIRROR_PAIR` of ``solver``: some mirrored wing has gap / height below
     the solver's :data:`MIRROR_PAIR_GAP_REL` and |Γ| ≥ its :data:`MIRROR_PAIR_DIHEDRAL_MIN`."""
     hits = []
-    for w in lifting_surfaces(ap):  # R5-3: however the surface is entered
+    for w in lifting_surfaces(ap):  # however the surface is entered
         gamma, gap = mirrored_pair_metrics(w)
         if gap < MIRROR_PAIR_GAP_REL[solver] and gamma >= MIRROR_PAIR_DIHEDRAL_MIN[solver]:
             cy, cl, fam = _pair_error_estimate(solver, gamma, gap)
             ar = surface_metrics(w)[0]
             if fam.startswith("V-tail") and gamma <= VTAIL_GAMMA[-1]:
-                cy = vtail_cy_cell(solver, ar, gamma)[0]  # round 5: by aspect ratio too
+                cy = vtail_cy_cell(solver, ar, gamma)[0]  # by aspect ratio too
                 fam = f"V-surface, aspect ratio {ar:.1f}"
             est = f"CY {cy * 100:+.0f} %" + ("" if math.isnan(cl) else f", CL {cl * 100:+.0f} %")
             hits.append(f"{w.name} (Γ {gamma:.1f}°, gap/height {gap:.2f}: estimated error {est} "
@@ -2085,8 +2082,8 @@ def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
         f"{solver}: mirrored surface(s) " + "; ".join(hits) + " have halves close to each other "
         f"relative to their height (gap/height < {MIRROR_PAIR_GAP_REL[solver]:g}, dihedral ≥ "
         f"{MIRROR_PAIR_DIHEDRAL_MIN[solver]:g}°). {solver} {why}: against converged VLM its "
-        "error exceeds 25 % there (verification round 4, Q4; "
-        "validation/reports/aero-r5-near-plane-study.json; estimates interpolated from it). "
+        "error exceeds 25 % there (validation/reports/aero-r5-near-plane-study.json; estimates "
+        "interpolated from it). "
         + ("Use asb.vlm for such surfaces." if solver != "asb.vlm" else
            "Refine the spanwise resolution and check convergence."),
         ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
@@ -2094,21 +2091,21 @@ def mirrored_pair_flag(ap: Any, solver: str) -> ResultFlag | None:
 
 
 # --------------------------------------------------------------------------------------------
-# Round-5 findings F-R5-1 … F-R5-3: aspect ratio, shallow V-surfaces, surface junctions
+# Aspect ratio, shallow V-surfaces, surface junctions
 # --------------------------------------------------------------------------------------------
 
 #: Error against converged VLM (80 × 20, accepted within 1 % of 40 × 20 or re-checked at
-#: 160 × 20), default settings, criterion 25 % (fixed before the run, as for Q4), measured by
+#: 160 × 20), default settings, criterion 25 % (fixed before the run), measured by
 #: validation/scripts/aero_r5_low_ar_study.py (validation/reports/aero-r5-low-ar-study.json),
 #: NACA 0012, quarter-chord unswept (outside LiftingLine's sweep flag), α 4°, β 4°.
 #: Parameters: :func:`surface_metrics` (aspect ratio of the lifting surface, dihedral) and
 #: :func:`surface_junctions` (a free end of one surface lying on another surface).
 #:
-#: F-R5-1. LiftingLine over-predicts the normal force of a low-aspect-ratio surface, by about the
+#: LiftingLine over-predicts the normal force of a low-aspect-ratio surface, by about the
 #: same amount for a vertical fin (CY), a flat mirrored wing (CL), a 45° surface and twin fins:
 #: one bound vortex per strip on the quarter-chord line has no low-aspect-ratio correction. The
 #: families differ by 3.2 … 6.0 pp at each aspect ratio 1 … 12 (flat wings lowest; the
-#: round-5 re-check's families up to 16 pp at AR ≤ 0.6, R5-5); the table takes the largest
+#: earlier study families up to 16 pp at AR ≤ 0.6); the table takes the largest
 #: (fins), so flat wings, whose own error crosses 25 % at AR ≈ 2.3, are flagged up to 2.77.
 #: Largest measured error per aspect ratio:
 FLAG_LL_LOW_AR = "asb.liftingline_low_aspect_ratio"
@@ -2117,15 +2114,15 @@ LL_LOW_AR_ERRORS: tuple[tuple[float, float], ...] = (
     (3.0, 0.232), (4.0, 0.181), (6.0, 0.128), (8.0, 0.1), (12.0, 0.073))
 #: Where the free-surface error crosses 25 % (linear interpolation: AR 2.77).
 LL_LOW_AR_MAX = 2.77
-#: A mirrored surface whose halves are this close (gap / height, the Q4 interference bound)
+#: A mirrored surface whose halves are this close (gap / height, the mirror-pair interference bound)
 #: is one lifting surface of span 2ℓ; otherwise each half is a surface of span ℓ.
 SURFACE_JOINED_GAP_REL = 0.6
 
-#: F-R5-3. A fin whose root (or tip) lies on another surface (a tailplane, a T-tail) is
+#: A fin whose root (or tip) lies on another surface (a tailplane, a T-tail) is
 #: end-plated by it. AeroBuildup analyses every wing alone and misses the end plate (CY too
 #: small); LiftingLine's low-aspect-ratio excess shrinks. CY errors by fin aspect ratio (chord
 #: 1, rectangular) and plate size q = plate semispan / fin height; rows: (AR, ((q, error), …)).
-#: Fix round 6 (R5-4): rows AR 0.5, 4 and 6 added (AR 0.5 only at q 1.5 and 3: on larger
+#: Rows AR 0.5, 4 and 6 (AR 0.5 only at q 1.5 and 3: on larger
 #: plates the 80 × 20 reference misses the reference rule, validation/reports/aero-r6-study.json
 #: "unaccepted").
 FLAG_AB_JUNCTION = "asb.aerobuildup_surface_junction"
@@ -2161,7 +2158,7 @@ JUNCTION_ERRORS: dict[str, dict[str, tuple[tuple[float, tuple[tuple[float, float
                   (4.0, ((0.1875, 0.088), (0.375, 0.066), (0.75, 0.057), (1.5, 0.055))),
                   (6.0, ((0.125, 0.069), (0.25, 0.055), (0.5, 0.049), (1, 0.047))))},
 }
-#: R5-4: the measured domain of :data:`JUNCTION_ERRORS`. Fins rooted on (or, T-tail, tipped by)
+#: The measured domain of :data:`JUNCTION_ERRORS`. Fins rooted on (or, T-tail, tipped by)
 #: a flat mirrored plate at its plane of symmetry; rectangular in the table, and in
 #: validation/reports/aero-r6-study.json (families JS / JC, rule fixed before the run: the
 #: table's estimate within 5 pp of the measured error) also tapered λ 0.5 with quarter-chord
@@ -2176,18 +2173,18 @@ JUNCTION_DOMAIN_TAPER_MIN = {"asb.aerobuildup": 0.5, "asb.liftingline": 1.0}
 #: Smallest fin dihedral [deg] inside the junction domain (JC: 80° and 85° measured).
 JUNCTION_DOMAIN_FIN_GAMMA_MIN = 80.0
 #: Largest host (plate) dihedral [deg] inside the junction and tip-plate domains: the measured
-#: plates are flat; 1° moves a flat surface's own CL by < 0.03 % (F-R5-2 V rows, AR 2 … 64).
+#: plates are flat; 1° moves a flat surface's own CL by < 0.03 % (V rows, AR 2 … 64).
 DOMAIN_HOST_GAMMA_MAX = 1.0
-#: Largest quarter-chord sweep [deg] inside the free-surface and V-surface domains: every F-R5
-#: family is unswept; 1.5° is LiftingLine's own sweep bound (N4), the flag above it.
+#: Largest quarter-chord sweep [deg] inside the free-surface and V-surface domains: every study
+#: family is unswept; 1.5° is LiftingLine's own sweep bound, the flag above it.
 DOMAIN_SWEEP_MAX_DEG = 1.5
 #: Smallest taper inside the free-surface and V-surface domains (measured: λ 0.5 and 1).
 DOMAIN_TAPER_MIN = 0.5
 
-#: R5-7 (fix round 6). A flat surface whose *tip* rests on a vertical plate — an H-tail (plate
+#: A flat surface whose *tip* rests on a vertical plate — an H-tail (plate
 #: through the tip, z −h/2 … h/2), a U-tail or 90° winglet (plate above it, z 0 … h) — is
-#: end-plated at its tip; AeroBuildup misses the plate as for a fin (round 5 used the T-tail fin
-#: table here: the re-check's H-tail tailplane, CL −28 %, was unflagged). CL error of the
+#: end-plated at its tip; AeroBuildup misses the plate as for a fin (the T-tail fin
+#: table would leave an H-tail tailplane, CL −28 %, unflagged). CL error of the
 #: surface (flat mirrored tailplane, chord 1, AR 2 … 8, NACA 0012; plates chord 1) by aspect
 #: ratio and q = plate height / surface semispan; rows (AR, ((q, error), …)), keyed "H" / "U";
 #: validation/scripts/aero_r6_study.py (validation/reports/aero-r6-study.json), VLM 80 × 20
@@ -2231,13 +2228,13 @@ JUNCTION_SHAPE_MARGIN = 0.05
 #: A section point is on another surface when within this fraction of its chord of it.
 JUNCTION_TOL_CHORD = 0.05
 
-#: F-R5-2. CY of a mirrored V-surface (halves joined, :data:`SURFACE_JOINED_GAP_REL`) by aspect
+#: CY of a mirrored V-surface (halves joined, :data:`SURFACE_JOINED_GAP_REL`) by aspect
 #: ratio (rows) and dihedral Γ (columns), λ 0.5 (AR 8: the larger of λ 0.5 and 1). The
 #: surface's CY vanishes as Γ → 0 while AeroBuildup and LiftingLine keep a finite side force on
 #: a flat wing (AR 8, λ 0.5, α 4°, β 4°: CY +0.0038 and −0.0019 for S = 4.5 m², S_ref 1 m²; VLM
 #: 0), so the relative error grows without bound there; Γ = 0 is not flagged (no CY contribution to be wrong about in relative
 #: terms; the absolute spurious CY is in the study). Above :data:`MIRROR_PAIR_DIHEDRAL_MIN` the
-#: Q4 flag applies instead (and takes its estimate from this table up to 75°).
+#: mirror-pair flag applies instead (and takes its estimate from this table up to 75°).
 FLAG_VTAIL_CY = {"asb.aerobuildup": "asb.aerobuildup_vtail_cy",
                  "asb.liftingline": "asb.liftingline_vtail_cy",
                  "asb.vlm": "asb.vlm_vtail_cy"}
@@ -2285,7 +2282,7 @@ VTAIL_CY_ERRORS: dict[str, tuple[tuple[float, ...], ...]] = {
         (0.018, 0.016, 0.016, 0.016, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015,
          0.015, 0.015, 0.016, 0.017)),
 }
-#: R5-2 (fix round 6). The same surfaces' rolling (Cl) and yawing (Cn) moment errors, about the
+#: The same surfaces' rolling (Cl) and yawing (Cn) moment errors, about the
 #: study's moment reference (x = 0.25 m on the root chord, i.e. the surface's own moments; on an
 #: aircraft the side-force error adds CY × arm to Cn, which the CY table covers), same grid and
 #: rule (re-merged validation/reports/aero-r5-low-ar-study.json; Γ = 0 not judged: its reference
@@ -2385,7 +2382,7 @@ def surface_metrics(w: Any) -> tuple[float, float, bool]:
     length of the leading-edge trace, S = Σ ℓᵢ (cᵢ + cᵢ₊₁)/2; a mirrored wing with gap / height
     < :data:`SURFACE_JOINED_GAP_REL` is one surface (span 2ℓ, area 2S: AR = 2ℓ²/S), any other
     wing or half is AR = ℓ²/S. Γ as in :func:`mirrored_pair_metrics` (also for unmirrored
-    wings). R5-3 (fix round 6): an unmirrored wing whose trace crosses y = 0 (a surface entered
+    wings). An unmirrored wing whose trace crosses y = 0 (a surface entered
     tip to tip) is joined as well; its trace is already the whole span."""
     p = np.array([np.asarray(x.xyz_le, dtype=float) for x in w.xsecs])
     c = np.array([float(x.chord) for x in w.xsecs])
@@ -2408,7 +2405,7 @@ def _ordered_from_root(w: Any) -> list[Any]:
 
 
 def _mirror_halves(a: Any, b: Any) -> bool:
-    """R5-3: unmirrored ``a`` and ``b`` are each other's mirror image (sections pairwise, to
+    """Unmirrored ``a`` and ``b`` are each other's mirror image (sections pairwise, to
     :data:`MIRROR_IMAGE_TOL_REL`) and meet at y = 0 (a surface entered as two halves)."""
     if a.symmetric or b.symmetric or len(a.xsecs) != len(b.xsecs):
         return False
@@ -2423,7 +2420,7 @@ def _mirror_halves(a: Any, b: Any) -> bool:
 
 
 def lifting_surfaces(ap: Any) -> list[Any]:
-    """R5-3: the wings of ``ap`` as the flags see them. Two unmirrored wings that are each
+    """The wings of ``ap`` as the flags see them. Two unmirrored wings that are each
     other's mirror image and meet at y = 0 (:func:`_mirror_halves`) are one surface, entered
     tip to tip (an ``asb.Wing`` from the port tip to the starboard tip), so a V-surface is
     measured the same however it is entered: mirrored, tip to tip, or as two halves."""
@@ -2504,10 +2501,10 @@ def _surface_distance(p: np.ndarray, w: Any) -> float:
 
 def root_meets_mirror(w: Any) -> bool:
     """The root of mirrored ``w`` touches its own mirror image: its quarter-chord point is within
-    :data:`JUNCTION_TOL_CHORD` × its chord of y = 0 (a V-tail, a wing). Fix round 6: the
+    :data:`JUNCTION_TOL_CHORD` × its chord of y = 0 (a V-tail, a wing). The
     *joined* test of :func:`surface_metrics` (gap / height < 0.6, the aspect-ratio rule) is
     not this: twin fins 1.2 apart, 2.5 high, are one surface for their aspect ratio, but each
-    fin's root is a free end, here on a tailplane (R5-6 stations were missed: VLM CL 0.99 …
+    fin's root is a free end, here on a tailplane (stations were missed: VLM CL 0.99 …
     1.22 at spanwise 20 … 160)."""
     p = _chord_points(w, 0)[1]
     return bool(w.symmetric) and abs(float(p[1])) <= JUNCTION_TOL_CHORD * float(w.xsecs[0].chord)
@@ -2542,7 +2539,7 @@ def _interp_rows(rows, ar: float, q: float) -> float:
 
 
 def _rows_domain(rows, ar: float, q: float, what: str) -> list[str]:
-    """R5-4: where (``ar``, ``q``) leaves the measured rows of a junction table (q range
+    """Where (``ar``, ``q``) leaves the measured rows of a junction table (q range
     interpolated between the aspect-ratio rows)."""
     ars = [r[0] for r in rows]
     if not ars[0] <= ar <= ars[-1]:
@@ -2577,7 +2574,7 @@ def _unquantified(issues: list[str]) -> str:
 class _JunctionEstimate:
     value: float  # decision value: the table, interpolated and clamped
     how: str
-    issues: list[str]  # R5-4: empty inside the measured domain (only then is ``value`` printed)
+    issues: list[str]  # empty inside the measured domain (only then is ``value`` printed)
     channel: str  # "CY" (fin) or "CL" (surface end-plated at its tip)
     exact: bool  # the table's own family: the flag threshold is 25 %, else 25 % − margin
 
@@ -2674,10 +2671,10 @@ def _table_range(rows, ar_lo: float, ar_hi: float) -> str:
 
 
 def low_aspect_ratio_flag(ap: Any) -> ResultFlag | None:
-    """F-R5-1 flag :data:`FLAG_LL_LOW_AR`: a lifting surface whose estimated LiftingLine error
+    """Flag :data:`FLAG_LL_LOW_AR`: a lifting surface whose estimated LiftingLine error
     exceeds 25 %. Free surfaces: :data:`LL_LOW_AR_ERRORS` (AR < :data:`LL_LOW_AR_MAX`). An
     end-plated surface: :data:`JUNCTION_ERRORS` / :data:`TIP_PLATE_ERRORS`; outside their
-    measured domain (R5-4) the free-surface value, which bounds every measured end-plated
+    measured domain the free-surface value, which bounds every measured end-plated
     error, decides — unless the surface is swept beyond :data:`LL_SWEEP_LIMIT_DEG`, where
     :data:`FLAG_LL_SWEPT` already marks every coefficient unvalidated. Outside a measured domain
     the message gives no number."""
@@ -2718,19 +2715,18 @@ def low_aspect_ratio_flag(ap: Any) -> ResultFlag | None:
         f"error exceeds 25 % below aspect ratio {LL_LOW_AR_MAX:g} for a free surface (largest "
         "measured: +79 % at 0.5, +54 % at 1, +33 % at 2, +23 % at 3; fins, flat wings, 45° "
         "surfaces and twin fins differ by 3.2 … 6.0 pp at each aspect ratio 1 … 12, flat wings "
-        "lowest; the verifier's families 3.4 … 16 pp) and below 1.1 … 1.3 for a fin end-plated at its "
-        "root (verification round 5, F-R5-1, and fix round 6; validation/reports/"
-        "aero-r5-low-ar-study.json, aero-r6-study.json; estimates interpolated from them, none "
+        "lowest; other families 3.4 … 16 pp) and below 1.1 … 1.3 for a fin end-plated at its "
+        "root (validation/reports/aero-r5-low-ar-study.json, aero-r6-study.json; estimates interpolated from them, none "
         "outside the measured shapes). Use asb.vlm for such surfaces.",
         _quantities(gammas),
     )
 
 
 def junction_flag(ap: Any) -> ResultFlag | None:
-    """F-R5-3 / R5-7 flag :data:`FLAG_AB_JUNCTION`: a surface end-plated by another surface
+    """Flag :data:`FLAG_AB_JUNCTION`: a surface end-plated by another surface
     with an estimated AeroBuildup error beyond 25 % (:data:`JUNCTION_ERRORS` for a fin-like end,
     :data:`TIP_PLATE_ERRORS` for a flat surface's tip on a plate; the decision interpolates
-    the table, clamped; outside its measured domain the message gives no number, R5-4)."""
+    the table, clamped; outside its measured domain the message gives no number)."""
     hits, gammas = [], []
     surfs = lifting_surfaces(ap)
     for w in surfs:
@@ -2752,9 +2748,8 @@ def junction_flag(ap: Any) -> ResultFlag | None:
         f"tailplane, fin aspect ratio 0.5 … 3) and {_table_range(ab['tip'], 0.5, 3.0)} (T-tail), "
         f"more with a larger plate; a flat surface end-plated at its tips loses "
         f"{_table_range(tp['H'], 2.0, 8.0)} of its CL (H-tail, aspect ratio 2 … 8) and "
-        f"{_table_range(tp['U'], 2.0, 8.0)} (U-tail) (verification round 5, F-R5-3; fix round 6, "
-        "R5-7; the verifier's conventional() aircraft: Γ 3° CY −31 %, Cn −35 %; "
-        "validation/reports/aero-r5-low-ar-study.json, aero-r6-study.json; estimates "
+        f"{_table_range(tp['U'], 2.0, 8.0)} (U-tail) (the conventional() test "
+        "aircraft: Γ 3° CY −31 %, Cn −35 %; validation/reports/aero-r5-low-ar-study.json, aero-r6-study.json; estimates "
         "interpolated from them, none outside the measured shapes). Use asb.vlm.",
         _quantities(gammas),
     )
@@ -2786,13 +2781,13 @@ def vtail_cy_cell(solver: str, ar: float, gamma: float, channel: str = "CY"
 
 
 def vtail_cy_flag(ap: Any, solver: str) -> ResultFlag | None:
-    """F-R5-2 / R5-2 flag :data:`FLAG_VTAIL_CY` of ``solver``: a joined V-surface (mirrored,
-    entered tip to tip, or as two mirror-image halves: :func:`lifting_surfaces`, R5-3) with
-    0 < Γ < :data:`MIRROR_PAIR_DIHEDRAL_MIN` (above it the Q4 flag applies) whose CY, Cl or Cn
+    """Flag :data:`FLAG_VTAIL_CY` of ``solver``: a joined V-surface (mirrored,
+    entered tip to tip, or as two mirror-image halves: :func:`lifting_surfaces`) with
+    0 < Γ < :data:`MIRROR_PAIR_DIHEDRAL_MIN` (above it the mirror-pair flag applies) whose CY, Cl or Cn
     error at some corner of its :data:`VTAIL_ERRORS` cell exceeds 25 %. The flag names the
     channels beyond 25 %; a CY error carries Cl and Cn with it (the side force acts at the
     surface's arm). Outside the measured domain (AR 2 … 64, Γ 1 … 75°, taper ≥ 0.5, unswept)
-    the decision uses the clamped cell and the message gives no number (R5-4)."""
+    the decision uses the clamped cell and the message gives no number."""
     hits, chans = [], set()
     for w in lifting_surfaces(ap):
         ar, gamma, joined = surface_metrics(w)
@@ -2833,22 +2828,21 @@ def vtail_cy_flag(ap: Any, solver: str) -> ResultFlag | None:
         FLAG_VTAIL_CY[solver],
         f"{solver}: V-shaped surface(s) " + "; ".join(hits) + f". Affected: {', '.join(affected)}. "
         f"The surface's CY vanishes as Γ → 0 and {solver} {why}: against converged VLM its "
-        "error in these channels exceeds 25 % in this (aspect ratio, Γ) region (verification "
-        "round 5, F-R5-2; fix round 6, R5-2: Cl and Cn; validation/reports/"
-        "aero-r5-low-ar-study.json; estimates interpolated from it, none outside the measured "
+        "error in these channels exceeds 25 % in this (aspect ratio, Γ) region "
+        "(validation/reports/aero-r5-low-ar-study.json; estimates interpolated from it, none outside the measured "
         "shapes). " + ("Use asb.vlm for such surfaces." if solver != "asb.vlm" else
                        "Refine the spanwise resolution and check convergence."),
         affected,
     )
 
 
-#: R6-1 (round-6 re-check): AeroBuildup has no sweep term in the rolling moment. A swept wing at
+#: AeroBuildup has no sweep term in the rolling moment. A swept wing at
 #: Γ 0 gives Cl ≈ 0 at β 4° where VLM gives −0.0014 … −0.0054 (Λ¼ 15 … 30°: −99 … −114 %).
 FLAG_AB_SWEPT_FLAT_ROLL = "asb.aerobuildup_swept_flat_roll"
 
 
 def swept_flat_roll_flag(ap: Any) -> ResultFlag | None:
-    """R6-1: a lifting surface swept beyond :data:`DOMAIN_SWEEP_MAX_DEG` with |Γ| below the
+    """A lifting surface swept beyond :data:`DOMAIN_SWEEP_MAX_DEG` with |Γ| below the
     V tables' first row (:data:`VTAIL_GAMMA`, where :func:`vtail_cy_flag` takes over, so no gap)."""
     hits = [f"{w.name} (Λ¼ {max_quarter_chord_sweep_deg(w):.1f}°, Γ {g:.2g}°)"
             for w in lifting_surfaces(ap) if (g := surface_metrics(w)[1]) < VTAIL_GAMMA[0]
@@ -2858,18 +2852,18 @@ def swept_flat_roll_flag(ap: Any) -> ResultFlag | None:
     return ResultFlag(
         FLAG_AB_SWEPT_FLAT_ROLL,
         "asb.aerobuildup: swept surface(s) at (near-)zero dihedral " + "; ".join(hits) + ". "
-        "AeroBuildup has no sweep contribution to the rolling moment under sideslip (verification "
-        "round 6, R6-1: Cl ≈ 0 against VLM −0.0014 … −0.0054 at Λ¼ 15 … 30°, −99 … −114 %). "
+        "AeroBuildup has no sweep contribution to the rolling moment under sideslip "
+        "(Cl ≈ 0 against VLM −0.0014 … −0.0054 at Λ¼ 15 … 30°, −99 … −114 %). "
         "Affected: Cl; error unquantified (not modelled). Use asb.vlm.",
         ("Cl",),
     )
 
 
 # --------------------------------------------------------------------------------------------
-# Round-5 re-check R5-6: stations at junctions (VortexLatticeMethod, LiftingLine)
+# Stations at junctions (VortexLatticeMethod, LiftingLine)
 # --------------------------------------------------------------------------------------------
 
-#: R5-6. A surface whose free end rests on another surface between that surface's stations (twin
+#: A surface whose free end rests on another surface between that surface's stations (twin
 #: fins rooted inboard on a tailplane, a pylon or fin on a wing) leaves its root trailing legs
 #: running along +x *inside* the host's lattice plane, between two of the host's legs. Every
 #: host collocation point of that chordwise row then sits at a spanwise distance |y_c − y_end|
@@ -2935,7 +2929,7 @@ def stations_missing(ap: Any) -> list[str]:
 
 def split_at_junctions(w: Any, panel_values: list[tuple[float, float]], points: list[np.ndarray],
                        ratio: int) -> tuple[Any, list[tuple[float, float]], list[int]]:
-    """R5-6: ``w`` with a station at every junction point not already on a station, interpolated
+    """``w`` with a station at every junction point not already on a station, interpolated
     from the panel-frame sections as AeroSandbox's ``subdivide_sections`` does (LE, chord,
     twist linear; airfoils blended; the panel's control surfaces kept). Returns the wing, its
     panel values and the strips per panel: ``ratio`` split between the two parts in proportion
@@ -2975,7 +2969,7 @@ def split_at_junctions(w: Any, panel_values: list[tuple[float, float]], points: 
 
 
 def junction_station_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
-    """R5-6 flag for native AeroSandbox input: a host without a station at a junction."""
+    """Flag for native AeroSandbox input: a host without a station at a junction."""
     bad = stations_missing(ap)
     if not bad:
         return None
@@ -2983,8 +2977,8 @@ def junction_station_flag(ap: Any, adapter_id: str) -> ResultFlag | None:
         FLAG_JUNCTION_OFF_STATION[adapter_id],
         f"{adapter_id}: surface(s) rest on {bad} between that surface's stations. Their end "
         "trailing legs run inside the host's lattice between its own legs, next to its "
-        "collocation points, and the result changes erratically with the resolution (round-5 "
-        "re-check R5-6: twin fins on a tailplane, VLM CL 1.160 / 0.989 / 1.150 / 1.011 at "
+        "collocation points, and the result changes erratically with the resolution (e.g. "
+        "twin fins on a tailplane, VLM CL 1.160 / 0.989 / 1.150 / 1.011 at "
         "spanwise 10 / 20 / 40 / 80). Canonical AeroForge models get a host station there; for "
         "AeroSandbox input, add a cross-section to the host at the junction.",
         ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
@@ -3033,12 +3027,12 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
             _SECTION_MOMENT_LIMITATION,
             _MIXED_CHANNEL_LIMITATION,
             "elevator power unverified: 5° elevator ΔCm −0.295 vs −0.224 from a thin-airfoil "
-            "flap effectiveness × lifting-line tail estimate (+32 %), verification report §1",
+            "flap effectiveness × lifting-line tail estimate (+32 %)",
             "wing-level MAC, taper, mean sweep and dihedral are taken from the first to the last "
             "cross-section (aero_buildup.py wing_aero): an unmirrored wing entered tip to tip "
             "is re-represented as a mirrored wing when its halves (and deflections) are exact "
             "mirror images; otherwise, if it is swept, tapered or has dihedral, the result is "
-            "flagged unvalidated (asb.aerobuildup_unmirrored_wing_planform; re-check R3: CL "
+            "flagged unvalidated (asb.aerobuildup_unmirrored_wing_planform; CL "
             "+2.6 %, CD +3.8 % at 20.6° sweep, taper 0.4)",
             "every wing is analysed as a mirrored wing (or a single half), so a mirrored wing "
             "rooted on y = 0 with dihedral Γ and root twist θ keeps AeroSandbox's root section "
@@ -3047,7 +3041,7 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
             f"half area and flagged unvalidated above {AB_ROOT_SLIVER_REL:g} "
             f"({FLAG_AB_ROOT_SLIVER}; "
             "−2° V-tail at 35°: 0.51 %). Kink sections carry the geometry module's mitre "
-            "section (round-3 N5), which AeroBuildup reads per xsec",
+            "section, which AeroBuildup reads per xsec",
         ),
         homepage="https://github.com/peterdsharpe/AeroSandbox",
         version_source="importlib.metadata('aerosandbox')",
@@ -3061,7 +3055,7 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
         return [f] if f is not None else []
 
     def _prepare_airplane(self, ap: Any) -> Any:
-        """R3: explicitly two-sided wings that are mirror images (deflections included) are
+        """Explicitly two-sided wings that are mirror images (deflections included) are
         analysed as mirrored wings, so AeroBuildup's wing-level sweep/taper/dihedral are those
         of one half (:func:`as_mirrored_wing`)."""
         import aerosandbox as asb
@@ -3096,7 +3090,7 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
             "swept-free, untapered and flat; AeroBuildup computes wing-level MAC, taper, mean "
             "sweep and dihedral from the first to the last cross-section (aero_buildup.py "
             "wing_aero), i.e. tip to tip, so the planform parameters of the halves are lost "
-            "(re-check: 20.6° sweep, taper 0.4 → CL +2.6 %, CD +3.8 %). The wing could not be "
+            "(20.6° sweep, taper 0.4 → CL +2.6 %, CD +3.8 %). The wing could not be "
             "re-represented as mirrored because its halves, or their deflections, are not mirror "
             "images. Use asb.liftingline, or a mirrored wing.",
             ("CL", "CD", "CY", "Cl", "Cm", "Cn"),
@@ -3127,18 +3121,17 @@ class AsbAeroBuildupAdapter(_AsbAdapterBase):
 # LiftingLine
 # --------------------------------------------------------------------------------------------
 
-#: N4. LiftingLine on a swept bound vortex: no converged solution under spanwise refinement.
+#: LiftingLine on a swept bound vortex: no converged solution under spanwise refinement.
 FLAG_LL_SWEPT = "asb.liftingline_swept_unconverged"
-#: N4. Largest quarter-chord sweep [deg] of any panel (|Δx| over the y–z length of the panel's
+#: Largest quarter-chord sweep [deg] of any panel (|Δx| over the y–z length of the panel's
 #: quarter-chord line, i.e. relative to the y–z plane, for any dihedral or cant) for which a
 #: LiftingLine result is not flagged. From the convergence study
-#: validation/scripts/aero_r3_ll_sweep_study.py (docs/modules/aero-adapters.md, "Round-3
-#: fixes", N4): the sweep-induced excess of the CL change from spanwise resolution 8 to 128
+#: validation/scripts/aero_r3_ll_sweep_study.py (docs/modules/aero-adapters.md): the sweep-induced excess of the CL change from spanwise resolution 8 to 128
 #: over the unswept wing's own change is ≤ 0.86 % of CL at 1.5° on the wings sampled there
 #: (aspect ratio 3–10, taper 0.4–1), and up to 1.23 % at 2° (aspect ratio 3); it grows with
-#: sweep. Under refinement (round-4 re-check, E-N4.2): at 30° CL is still falling at 256; at
+#: sweep. Under refinement: at 30° CL is still falling at 256; at
 #: 1.5° the CL change 128 → 256 is −0.28 % (AR 6) / −0.18 % (AR 10) and 256 → 512 −0.07 % /
-#: −0.06 %, i.e. decelerating (at 5°: −1.04 % then −0.61 %). The round-3 statement that it
+#: −0.06 %, i.e. decelerating (at 5°: −1.04 % then −0.61 %). The statement that it
 #: grows without bound (∝ sin Λ · ln N) is a heuristic for large sweep, not a measurement.
 LL_SWEEP_LIMIT_DEG = 1.5
 
@@ -3157,7 +3150,7 @@ def max_quarter_chord_sweep_deg(w: Any) -> float:
 
 
 def swept_lifting_line_flag(ap: Any) -> ResultFlag | None:
-    """N4: any panel's quarter-chord sweep above :data:`LL_SWEEP_LIMIT_DEG`."""
+    """Any panel's quarter-chord sweep above :data:`LL_SWEEP_LIMIT_DEG`."""
     sw = {w.name: max_quarter_chord_sweep_deg(w) for w in ap.wings}
     bad = {k: v for k, v in sw.items() if v > LL_SWEEP_LIMIT_DEG}
     if not bad:
@@ -3215,7 +3208,7 @@ class AsbLiftingLineAdapter(_VortexSolverInput, _AsbAdapterBase):
             "higher (spanwise resolution 8); results then depend on resolution. Detected when "
             f"legs pass within {COPLANAR_WAKE_BAND_CHORD} × the deflected surface's local chord of a "
             "downstream quarter-chord line (band from a convergence study of nine geometries "
-            "to resolution 128, round-3 N6) and "
+            "to resolution 128) and "
             f"flagged unvalidated ({FLAG_COPLANAR_WAKE})",
             _VORTEX_MESH_LIMITATION,
             "no converged solution on swept surfaces: AeroSandbox collocates on the bound "
@@ -3243,8 +3236,8 @@ class AsbLiftingLineAdapter(_VortexSolverInput, _AsbAdapterBase):
                vtail_cy_flag(deflected, self.manifest.id), low_aspect_ratio_flag(deflected)]
         if case.translation_version is None:
             out.append(mirrored_root_flag(deflected, self.manifest.id))
-            out.append(junction_station_flag(deflected, self.manifest.id))  # R5-6
-        else:  # unfolded tip to tip (N3, Q5)
+            out.append(junction_station_flag(deflected, self.manifest.id))
+        else:  # unfolded tip to tip
             out.append(root_moved_flag(deflected, self.manifest.id))
         return [f for f in out if f is not None]
 

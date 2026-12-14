@@ -457,7 +457,7 @@ class Store:
 
     @contextlib.contextmanager
     def scratch(self, kind: str) -> Iterator[Path]:
-        """A work directory owned by a live transaction (used for smoke tests, VC-12).
+        """A work directory owned by a live transaction (used for smoke tests).
 
         It is created under the store lock with an exclusive lock on ``txn/<id>/.live`` that is
         held until the block ends; ``recover()`` (which runs under the store lock) skips a

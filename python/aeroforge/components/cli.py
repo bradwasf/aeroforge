@@ -121,7 +121,7 @@ def cmd_info(args: argparse.Namespace) -> int:
 
 
 def _show_terms(label: str, terms: str) -> None:
-    """Display a component's licence terms before its acceptance is recorded (VC-11)."""
+    """Display a component's licence terms before its acceptance is recorded."""
     print(f"\n--- licence terms of {label} (accepted with --accept-licence) ---\n{terms}\n"
           "--- end of terms ---", file=sys.stderr)
 

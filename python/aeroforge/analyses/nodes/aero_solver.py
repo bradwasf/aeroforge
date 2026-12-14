@@ -464,7 +464,7 @@ class AeroDerivativesNode(AnalysisNode):
                 conv = bool(conv[0])
             except (TypeError, IndexError):
                 conv = bool(conv)
-        # The adapter's per-quantity discretisation indicators are indicators, not bounds (R3-3):
+        # The adapter's per-quantity discretisation indicators are indicators, not bounds:
         # nothing here turns them into an error bar, so the numerical error stays unquantified.
         if conv is False:
             ctx.warn(

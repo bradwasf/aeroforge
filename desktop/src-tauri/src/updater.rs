@@ -7,10 +7,10 @@
 //! `service::may_install(gate, confirmed)`.
 //!
 //! The manifest is fetched here, not by the plugin, so its size is capped
-//! ([`MAX_MANIFEST_BYTES`], DV-11); the plugin then builds the update from it with
+//! ([`MAX_MANIFEST_BYTES`]); the plugin then builds the update from it with
 //! `restore_update`, which applies the same target selection and version comparator and
 //! always requires the signature to bind the announced version. The stable channel never
-//! offers a pre-release ([`offered`], DV-5).
+//! offers a pre-release ([`offered`]).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,10 +32,10 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 pub const DEFER_POLL: Duration = Duration::from_secs(30);
 pub const MAX_REDIRECTS: usize = 5;
-/// A real manifest is about 2 KiB; anything over 1 MiB is refused unread (DV-11).
+/// A real manifest is about 2 KiB; anything over 1 MiB is refused unread.
 pub const MAX_MANIFEST_BYTES: usize = 1 << 20;
 /// Update artifacts are buffered in memory; the measured macOS one is 165 MiB
-/// (docs/release/sizes.md). A download growing past 1 GiB is abandoned (DV-11).
+/// (docs/release/sizes.md). A download growing past 1 GiB is abandoned.
 pub const MAX_ARTIFACT_BYTES: u64 = 1 << 30;
 const _: () = assert!(MAX_ARTIFACT_BYTES >= 4 * 173_184_540 && MAX_MANIFEST_BYTES >= 64 * 1024);
 /// The exact User-Agent the plugin itself sends (docs/release/privacy.md lists it); a unit
@@ -189,14 +189,14 @@ fn configure(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
 }
 
 /// Whether `remote` is offered to a build at `current`: strictly newer (never a downgrade or
-/// a reinstall), and a pre-release only on the beta channel (DV-5).
+/// a reinstall), and a pre-release only on the beta channel.
 pub fn offered(current: &semver::Version, remote: &semver::Version, channel: Channel) -> bool {
     // SemVer precedence ignores build metadata: `0.1.0+1` is not newer than `0.1.0`
     remote.cmp_precedence(current).is_gt() && (channel == Channel::Beta || remote.pre.is_empty())
 }
 
 /// Whether a download that has `received` bytes and announces `total` exceeds
-/// [`MAX_ARTIFACT_BYTES`] (DV-11): it is then abandoned.
+/// [`MAX_ARTIFACT_BYTES`]: it is then abandoned.
 fn over_artifact_cap(received: u64, total: Option<u64>) -> bool {
     received > MAX_ARTIFACT_BYTES || total.is_some_and(|t| t > MAX_ARTIFACT_BYTES)
 }
@@ -633,7 +633,7 @@ pub fn last_check_ok<R: Runtime>(app: &AppHandle<R>) -> Option<u64> {
 mod tests {
     use super::*;
 
-    /// DV-11 in the gate (no live test needed): the caps' values, and the artifact cap's
+    /// In the gate (no live test needed): the caps' values, and the artifact cap's
     /// boundary.
     #[test]
     fn the_size_caps_are_one_mib_and_one_gib_and_hold_at_the_boundary() {
@@ -695,7 +695,7 @@ mod tests {
         read_capped(res, max).await
     }
 
-    /// DV-11 in the gate: the manifest reader refuses a body over the cap whether or not it
+    /// In the gate: the manifest reader refuses a body over the cap whether or not it
     /// announces its length, and accepts one exactly at the cap.
     #[tokio::test]
     async fn the_manifest_reader_refuses_a_body_over_the_cap() {
@@ -719,7 +719,7 @@ mod tests {
 
     #[test]
     fn the_manifest_client_builds_with_a_tls_provider() {
-        // building a reqwest client without a provider panics (lifecycle finding, 2026-12-10)
+        // building a reqwest client without a provider panics
         let c = std::thread::spawn(|| manifest_client(Duration::from_secs(1)).map(|_| ()))
             .join()
             .expect("building the manifest client panicked");
@@ -735,7 +735,7 @@ mod tests {
     fn stable_never_offers_a_prerelease_and_nothing_offers_a_downgrade() {
         let cur = v("0.1.0");
         assert!(offered(&cur, &v("0.1.1"), Channel::Stable));
-        assert!(!offered(&cur, &v("0.2.0-beta.1"), Channel::Stable), "DV-5");
+        assert!(!offered(&cur, &v("0.2.0-beta.1"), Channel::Stable));
         assert!(offered(&cur, &v("0.2.0-beta.1"), Channel::Beta));
         assert!(offered(&cur, &v("0.2.0"), Channel::Beta));
         for ch in [Channel::Stable, Channel::Beta] {

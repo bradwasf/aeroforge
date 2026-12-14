@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 /**
  * Independent combined re-check (web + service), real browser against the LIVE service.
- * Expectations C12, C23 and part of C17 are in validation/reports/web-verification.md §6.1,
+ * Expectations C12, C23 and part of C17 were
  * written and committed before this spec ran. Nothing is mocked.
  *
  *  RC1  Served UI (API origin, build CSP header + meta): injected inline script, an inline event

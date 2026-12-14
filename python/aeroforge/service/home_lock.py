@@ -1,4 +1,4 @@
-"""One AeroForge service per home (DV-20): an exclusive lock taken at start-up and held until
+"""One AeroForge service per home: an exclusive lock taken at start-up and held until
 the process exits.
 
 Two OS locks (``flock`` on POSIX, ``msvcrt.locking`` on Windows), always taken in this order:
@@ -8,7 +8,7 @@ Two OS locks (``flock`` on POSIX, ``msvcrt.locking`` on Windows), always taken i
    carries the holder's PID for messages.
 2. POSIX: the home directory itself (``flock`` on a read-only descriptor of the directory). A
    deleted or replaced ``<home>.lock`` cannot undo it, so a second service never runs beside a
-   first whose lock file was removed (DV-34). On Windows an open lock file cannot be deleted
+   first whose lock file was removed. On Windows an open lock file cannot be deleted
    while it is held, which gives the same guarantee.
 
 The operating system releases both when the process ends for any reason, SIGKILL and crashes
@@ -39,12 +39,12 @@ resolution never matters, and it reads the file defensively: anything but a smal
 file (a FIFO, a symlink, a device, a reparse point, more than :data:`ACTIVITY_MAX_BYTES`) is
 treated as no report.
 
-Where a lock cannot be taken at all (DV-26): ``<home>.lock`` cannot be created (a home at a
+Where a lock cannot be taken at all: ``<home>.lock`` cannot be created (a home at a
 volume root, whose parent is not writable; a read-only volume; a planted symlink, which is never
 followed), or the filesystem has no working ``flock`` (some network filesystems: ``ENOTSUP``,
 ``ENOLCK``). The other lock then still excludes a second service, and :attr:`HomeLock.problems`
 says what was skipped. If neither can be taken, :class:`HomeLockUnavailable` is raised; the
-server then serves without the guarantee, as it did before the lock existed (round 3), after a
+server then serves without the guarantee, as it did before the lock existed, after a
 one-line warning (project writes on such a filesystem still go through the project lock).
 """
 
@@ -101,7 +101,7 @@ class HomeInUseError(RuntimeError):
 
 
 class HomeLockUnavailable(OSError):
-    """Neither lock can be taken on this home (DV-26); ``strerror`` is a one-line reason.
+    """Neither lock can be taken on this home; ``strerror`` is a one-line reason.
     Nothing is held."""
 
 

@@ -139,7 +139,7 @@ def large_body_deadline_s(length: int, floor_s: float = DEFAULT_LARGE_BODY_READ_
     return floor_s + length / min_rate
 #: Paths served without a token (still Host-checked). No project data. The Swagger UI and
 #: ReDoc pages (``/docs``, ``/redoc``) are disabled: FastAPI's defaults load unpinned scripts
-#: from a CDN onto the API origin (verification RS1).
+#: from a CDN onto the API origin.
 PUBLIC_PATHS = frozenset({"/api/health", "/openapi.json"})
 #: WebSocket subprotocol the server selects; the token rides in a second offered entry.
 WS_SUBPROTOCOL = "aeroforge.v1"
@@ -269,7 +269,7 @@ def _code_is_for(code: bytes, token: str) -> bool:
 
 def remove_token_file(path: Path, token: str,
                       written: Mapping[Path, tuple[FileStamp, str]] | None = None) -> None:
-    """At shutdown, remove the files this server wrote for its port, and only those (RW7).
+    """At shutdown, remove the files this server wrote for its port, and only those.
 
     A newer server can bind the same port while this one is still shutting down (uvicorn
     closes the listener first) and then replaces these files with its own; they must
@@ -341,7 +341,7 @@ def write_launch_link(token_path: Path, url: str) -> Path:
 
     Used instead of printing the URL when the server's stdout is not a terminal: a log file
     gets the launcher's umask (often 0644), and a live launch code in it would let any local
-    user who can read the log sign in during the code's lifetime (RW2)."""
+    user who can read the log sign in during the code's lifetime."""
     path = launch_link_file(token_path)
     write_token_file(path, url)
     return path

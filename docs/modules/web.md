@@ -40,8 +40,8 @@ web/src
   detaches the socket's handlers before closing it. A late `close` event therefore cannot flip the
   indicator or schedule a reconnect, which matters because React StrictMode runs start → stop → start.
 - **API restarts.** The service's event `seq` is an in-memory counter that restarts at 1 with each
-  process. The API exposes no instance or epoch id: `schemas/openapi.json`, `/api/health` and
-  `service/events.py` on feat/service were checked. The client therefore detects a **sequence
+  process. The API exposes no instance or epoch id (neither `schemas/openapi.json`, `/api/health`
+  nor the events of `service/events.py` carry one). The client therefore detects a **sequence
   regression**:
   - On one server, every event sent on a connection opened with `since=N` has `seq > N`.
   - So when the first event on a new connection has `seq ≤ N` (with N > 0), a new process is running.
@@ -127,7 +127,7 @@ read it.
 
 | Pattern | What it does | Verdict |
 |---|---|---|
-| **Jupyter: token in the URL, exchanged for a cookie** | Jupyter Server puts the token in a query parameter (`/tree/?token=…`). The docs say "This token is logged to the terminal", and `jupyter server list` shows it. After the first visit "a cookie will be set in your browser" ([Jupyter Server security docs](https://jupyter-server.readthedocs.io/en/latest/operators/security.html)). | **Rejected.** The token is in a URL and in the log. The cookie also fails the "no other local origin" requirement: RFC 6265 §8.5 says "Cookies do not provide isolation by port. If a cookie is readable by a service running on one port, the cookie is also readable by a service running on another port of the same server." Every other server on 127.0.0.1 would receive it. `SameSite` does not help, because all loopback ports are the same site. `__Host-` only adds `Secure`/`Path=/`/no `Domain`, still per host, not per port ([MDN Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie)). The existing security test `test_token_is_not_accepted_in_the_query_string_or_a_cookie` also rules it out. |
+| **Jupyter: token in the URL, exchanged for a cookie** | Jupyter Server puts the token in a query parameter (`/tree/?token=…`). The docs say "This token is logged to the terminal", and `jupyter server list` shows it. After the first visit "a cookie will be set in your browser" ([Jupyter Server security docs](https://jupyter-server.readthedocs.io/en/latest/operators/security.html)). | **Rejected.** The token is in a URL and in the log. The cookie also fails the "no other local origin" requirement: RFC 6265 §8.5 says "Cookies do not provide isolation by port. If a cookie is readable by a service running on one port, the cookie is also readable by a service running on another port of the same server." Every other server on 127.0.0.1 would receive it. `SameSite` does not help, because all loopback ports are the same site. `__Host-` only adds `Secure`/`Path=/`/no `Domain`, still per host, not per port ([MDN Set-Cookie](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie)). The service also refuses a token sent in the query string or a cookie. |
 | **Token in the URL fragment** (the first `feat/service` design) | Fragments are not sent to servers and are removed from `Referer` (Referrer Policy, "strip url for use as a referrer": "Set url's fragment to `null`", [§8.4](https://w3c.github.io/webappsec-referrer-policy/#strip-url)). | **Rejected.** The token itself is still in a URL. It reaches the terminal output and log, the browser's address bar until stripped, and possibly global history. It stays valid for the server's whole lifetime. |
 | **Serve the UI same-origin from the service** | No cross-origin hop and no proxy. | **Adopted as well, but it does not deliver the token by itself.** Static files must stay public, so the page cannot embed the token; otherwise any local process could fetch it. It is an option (`--ui-dir`), not the credential channel. |
 | **One-time launch code in the fragment, exchanged for the token in a same-origin POST, kept in `sessionStorage`** | See below. | **Chosen.** |
@@ -151,8 +151,8 @@ read it.
    - Without a token, the server answers only if the request's `Origin` is one of the UI origins.
    - CORS grants no other origin, so no other page can read the token from the response body.
    - Vite's dev CORS is switched off (`server.cors: false`). Its default admits every localhost
-     origin, which the e2e test B4 caught: a page on another loopback port could read proxied
-     API responses. The API refused those requests with 403, so nothing leaked.
+     origin, so a page on another loopback port could otherwise read proxied API responses (the
+     API itself refuses those requests with 403).
 3. The token is kept in `sessionStorage`. That store belongs to the page's origin, and an origin
    includes the port: HTML §7.1.1, "A port (null or a 16-bit unsigned integer)"; `sessionStorage`
    returns the object "associated with that window's origin's session storage area".
@@ -173,21 +173,21 @@ static response, error pages included. Without `--ui-dir` and without `--ui-orig
 does this by itself with the source checkout's `web/dist` once it is built (`cd web && npm run
 build`), so the launch link targets a port the server holds. A server that serves its own UI
 accepts only its own origin as a UI origin (not the dev defaults on 47611) unless `--ui-origin`
-adds others (RW7).
+adds others.
 
-The served tree is checked on POSIX (`aeroforge.server.uitree`, RW8). For the default
+The served tree is checked on POSIX (`aeroforge.server.uitree`). For the default
 `web/dist`, every directory and file under it (no symlinks inside), `web/` and the checkout root
 must belong to the user and must not be group- or world-writable, and every ancestor above the
 root must belong to the user or root and must not be writable by others unless it is sticky. An
 explicit `--ui-dir` (an installed bundle, for example) must be no more writable than the
-server's own code (MH-1, MH-2). `uitree.code_writers` collects who can modify the code: the owner,
+server's own code. `uitree.code_writers` collects who can modify the code: the owner,
 the group if group-writable, and everyone if world-writable (an ancestor's sticky bit protects
 against the group and everyone), of the `aeroforge` package directory, its containing directory
 and every ancestor. The UI tree and all its ancestors may be writable only by those principals,
 the user or root. So `/Applications` (`root:admin` 0775) passes when the code is installed there
 too, a bundle installed by another user passes when that user owns the code as well, and a root-owned
 Linux package passes. A UI that someone outside that set could write is refused. Access control
-lists count as writers too (RW9): macOS extended ACL entries that allow any modifying right
+lists count as writers too: macOS extended ACL entries that allow any modifying right
 (write, append, delete, add_file, add_subdirectory, delete_child, writeattr, writeextattr,
 writesecurity, chown), read with `acl_get_link_np`/`acl_get_file`, and Linux named-user and
 named-group entries of `system.posix_acl_access` that allow write after the mask. On Linux the
@@ -199,7 +199,7 @@ is also judged by its default ACL (`system.posix_acl_default`), which sets the p
 files created in it later: the new file's group if the mask (or, without one, the owning-group
 entry) allows write, everyone if "other" does, and named users and groups with write after the
 mask. A default ACL replaces the umask, so these entries alone decide, and the start-up check
-then agrees with the per-request check of rebuilt files (O9). If the stat of a file fails with a
+then agrees with the per-request check of rebuilt files. If the stat of a file fails with a
 permission error (for example a macOS `deny readsecurity` entry), the answer is 503, not
 Starlette's 401. Check an install location read-only with
 `aeroforge.server.uitree.dry_run_ui_dir(path, code_dir=…)`: for an existing directory it lists
@@ -228,7 +228,7 @@ unchanged. `vite preview` on 47611 works the same way.
   reads that terminal (or the owner-only `launch-url-<port>` file) within 5 minutes, before the
   user clicks, could redeem the code first. The user would then see the link fail. A log file
   or pipe never receives a live code: a log gets the launcher's umask (often 0644), so other OS
-  users could read it, and they find only the path of a 0600 file (RW2). A terminal session that
+  users could read it, and they find only the path of a 0600 file. A terminal session that
   is itself recorded (`script`, tmux logging) does hold the code for 5 minutes; keep such
   recordings owner-only.
 - **Dev mode: whoever holds the UI port receives the code (port squatting).** With a separate UI
@@ -241,20 +241,17 @@ unchanged. `vite preview` on 47611 works the same way.
   dev mode, start Vite first and open the link only if it started: Vite runs with
   `--strictPort`, so it exits with "Port 47611 is already in use" when another process holds
   the port. Before this design, the same squatter received the token itself; now it receives a
-  5-minute single-use code (RW3).
+  5-minute single-use code.
 - **`aeroforge ui` and a second server on the same port.** uvicorn closes the listener at the
   start of shutdown and then waits for open requests, so a newer server can start on the port
   while the old one drains. The old server's cleanup removes a state file only while it is still
   the file it wrote (same inode, mtime and content), so the newer server keeps its origin and
   launch-link files. The drain is bounded (10 s), and `aeroforge ui` refuses when the origin file
-  is missing instead of falling back to 47611 (RW7).
+  is missing instead of falling back to 47611.
 - **The served tree.** The per-request check and the file's `open` are separate calls; between
   them only a directory in the checked chain could change, which other users cannot write. So
   only the user's own processes and root could swap a file (outside the threat model). On
-  Windows only the inode pin applies (RW8).
-
-Covered by `tests/test_server_ui_auth.py`, the adapted live test in `tests/test_server_security.py`,
-`tests/unit/auth.test.ts` and `e2e/security.spec.ts`.
+  Windows only the inode pin applies.
 
 ## Settings
 
@@ -364,7 +361,7 @@ Wide screens get three resizable panes: explorer, workspace with output below, a
 760 px and below (`NARROW_QUERY` in `App.tsx`), the minimum pane widths leave no room for a centre.
 The four regions then become tabs, each filling the screen: Explorer, Workspace, Inspector and Output.
 All regions stay mounted, so the WebGL context and every command survive switching. At 390 px the page
-has no horizontal overflow (e2e `S3`, verifier `V8b`).
+has no horizontal overflow.
 
 ## Security
 

@@ -1,11 +1,8 @@
 # Experimental benchmark database
 
 Published wind-tunnel and flight-test results, transcribed with full provenance, plus a harness
-that scores AeroForge's solver adapters against them to establish each solver's validated domain
-and model-form uncertainty. The full method is in
-[`docs/modules/benchmarks.md`](../../docs/modules/benchmarks.md). The current database, the
-transcription checks and the scores are in
-[`validation/reports/benchmarks.md`](../reports/benchmarks.md).
+that compares AeroForge's solver adapters with them. The full method is in
+[`docs/modules/benchmarks.md`](../../docs/modules/benchmarks.md).
 
 ## Commands
 
@@ -46,6 +43,6 @@ each with its reason.
 - Every transcription has a first-read file. At least 30 % of entries get a blind second read,
   and every disagreement gets a third read and a resolution. Plots are digitised only with the
   reproducible procedure in the module doc (`digitised: true`). No case is digitised so far. (The
-  TP 1538 Fig. 15 mode data used to validate the F-16 reference are digitised in
+  TP 1538 Fig. 15 mode data used by the F-16 reference are digitised in
   `data/reference/f16-tp1538/`, outside this database.)
 - `results/` is generated output. Regenerate it, never hand-edit it.

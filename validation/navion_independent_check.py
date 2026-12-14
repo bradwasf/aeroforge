@@ -32,7 +32,7 @@ These are the forms in Etkin & Reid, *Dynamics of Flight* (3rd ed., 1996) ch. 4 
 working knowledge; the lateral and Mw/Mwd/Mq forms were confirmed against Teper App. A
 pp. A-9/A-10 (PDF pp. 129-130), and the longitudinal forms reduce to Teper App. A p. A-8 with W0 = 0.
 
-Tolerances were fixed before the first run (see validation/reports/navion-data-verification.md):
+Tolerances:
   Check A (printed dimensional derivatives): omega_n, 1/T_R rel 1 %; zeta abs 0.01; 1/T_s rel 5 %.
   Check B (nondimensional + geometry, S = 180 ft^2 as printed in Table X-A): omega_n, 1/T_R rel 5 %;
   zeta abs 0.03; 1/T_s rel 25 %.

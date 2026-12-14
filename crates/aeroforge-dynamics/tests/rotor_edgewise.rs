@@ -1,5 +1,5 @@
-//! Implementer regression tests for the resolution of re-check findings R1–R3
-//! (validation/reports/dynamics-verification.md §11): edgewise (forward-flight) inflow,
+//! Implementer regression tests for the resolution of re-check findings R1–R3:
+//! edgewise (forward-flight) inflow,
 //! blade-stall flag, and thrust continuity in collective.
 //!
 //! References:

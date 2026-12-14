@@ -1,5 +1,5 @@
 //! Round-3 re-check of the along-trajectory fixed-step stability monitor (finding R4, fix
-//! 129986c). validation/reports/dynamics-verification.md §12.
+//! 129986c).
 //!
 //! EXPECTATIONS AND TOLERANCES: copied from §12.1 (written before the first run).
 //! * R3-M1 no false positives in normal flight: GA 600 s doublet + 3-2-1-1 (RK4, dt 0.01); GA

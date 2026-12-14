@@ -252,7 +252,7 @@ def import_bundle(manager: Any, path: Path | str, *, install: bool = True,
                   display: Callable[[str, str], None] | None = None) -> dict[str, Any]:
     """Verify a bundle, cache its artifacts and (by default) install what it contains.
 
-    Installation is decided for every candidate first (VC-10): a component is installed only if
+    Installation is decided for every candidate first: a component is installed only if
     it passes every check *and* each dependency is already installed or is itself accepted from
     this bundle; the dependants of a refused component are refused too. With ``ids`` only those
     components and the dependencies they need are installed. ``accept_licence`` and ``display``

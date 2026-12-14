@@ -20,7 +20,7 @@
 //! That identity is exact, but when `h ≪` the slowest time constant `T`, `Φ ≈ I` and the
 //! subtraction cancels: the result carries an absolute error ≈ ε‖P∞‖ while `‖Qd‖ ≈ ‖P∞‖·h/T`,
 //! i.e. a relative error ≈ ε·T/h. For `T/h ≳ 10⁶` this made small negative eigenvalues that
-//! failed the semi-definiteness check (verification defect D1). Every quantity below is
+//! failed the semi-definiteness check. Every quantity below is
 //! instead formed from sums of terms that do not cancel.
 //!
 //! # Method (derivation)
@@ -85,8 +85,7 @@
 //! slow direction only through the dynamics), the rounding of that noise in each of the `2ˢ`
 //! sub-steps falls partly in the slow direction and accumulates, giving errors of order
 //! `ε·(dt/T_fast)·(T_slow/dt)`. The Dryden realisation (`turbulence.rs`, `second_order`) picks
-//! coordinates in which the slow mode receives no such noise. That choice was checked against a
-//! 60-digit re-computation (`validation/reports/atmosphere.md` §4.3).
+//! coordinates in which the slow mode receives no such noise.
 
 use nalgebra::{DMatrix, SymmetricEigen};
 

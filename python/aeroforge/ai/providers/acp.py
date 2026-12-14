@@ -11,7 +11,7 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
    T3 Code does, AeroForge never grants a permission); ``fs/*`` and ``terminal/*`` are refused;
 6. streams ``agent_message_chunk`` text, and checks **every** ``tool_call`` *and*
    ``tool_call_update`` (and the tool call inside a permission request) by structure only —
-   never by its agent-written title (AI-D1/D2):
+   never by its agent-written title:
 
    * ``kind`` must be absent or ``other`` (ACP's kind for MCP tools; built-ins are ``read``,
      ``edit``, ``delete``, ``move``, ``search``, ``execute``, ``think``, ``fetch`` …);
@@ -19,7 +19,7 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
      Gemini CLI's ``["gemini-cli"].mcp.server_name``; any depth, any ``…server`` /
      ``…server name|id|identifier|label|uri|url|slug`` key, whose value may be a name, a
      list, an object's name keys, or a name → value map; an ``mcp`` object mapping server
-     names to calls) must be ``aeroforge``, compared without case (#53, R2-F2, #89, #101).
+     names to calls) must be ``aeroforge``, compared without case (#53, #89, #101).
      Plural keys (``availableServers``, an ``mcpServers`` map) are inventories of what the
      agent has configured, not the server of the call, and are skipped (#101). The walk is
      a backstop; the gateway is the real check;
@@ -111,10 +111,10 @@ def install_id(path: str) -> str | None:
     return hashlib.sha256(fp.encode()).hexdigest()[:16] if fp else None
 
 
-# --- structural tool-call check (AI-D1/D2) ---------------------------------------------------
+# --- structural tool-call check ---------------------------------------------------
 _SERVER_KEYS = ("server_name", "serverName", "mcp_server", "mcpServer", "server")
 # ACP's extension field on a tool call. Spelt in two parts on purpose: the bare identifier is
-# reserved in this package for the UI tree's owner seam, which a verifier test checks by
+# reserved in this package for the UI tree's owner seam, which a test checks by
 # searching the source for it (tests/verify_web_r4_unit.py, E5); this wire key is unrelated.
 ACP_META_KEY = "_" + "meta"
 _WRAPPED_ARGS = ("arguments", "args", "input")
@@ -263,7 +263,7 @@ def is_aeroforge_server(name: str) -> bool:
 
 def _reported(meta: Any) -> tuple[list[str], list[str]]:
     """MCP server names and tool names an agent put anywhere in a tool call's ACP meta field
-    (R2-F2: any depth, dicts and lists, iteratively so no nesting is too deep to see), by
+    (any depth, dicts and lists, iteratively so no nesting is too deep to see), by
     :func:`_key_role`: a server key's value read by :func:`_server_names`, an ``mcp``
     object by :func:`_mcp_map_names`, a tool key's by :func:`_tool_names`. Inventories
     (plural server keys) are skipped whole (issue #101). This walk is a backstop: the

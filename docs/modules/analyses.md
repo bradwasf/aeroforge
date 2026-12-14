@@ -2,7 +2,7 @@
 
 Conceptual-design analyses organised by vehicle class (`meta.vehicle_class`: active scope is
 fixed-wing airplanes and quadcopters; see `docs/modules/model.md`). Each family exists as
-plain functions, verified in isolation, plus a node wrapper for `aeroforge.graph`. Every output
+plain functions plus a node wrapper for `aeroforge.graph`. Every output
 also carries numerical and model-form accuracy metadata.
 
 ```
@@ -33,8 +33,8 @@ field declares its unit, so the graph's unit check covers it.
 |---|---|
 | `value` | SI value |
 | `numerical_error`, `numerical_error_method` | estimated absolute numerical error and how it was obtained. Methods used: a three-level tolerance study (mission), a perturbation study (sizing design point), root-finder and minimiser bracket bounds, regression standard error by the delta method, and floating-point rounding bounds (mass, CG, inertia). `None` when the error cannot be computed, or when the value is not a converged quantity (V_max at the search bound). |
-| `model_uncertainty`, `model_uncertainty_basis` | relative 1σ model-form uncertainty, filled **only** when a source or benchmark statistic states one. None exists yet, so every output has `None` and a basis starting "unquantified". Where a single benchmark measurement exists, the basis quotes it: inertias cite the Navion Ixx errors of the radius-of-gyration method (+44.4 % / +65.7 %, validation report §8). One aircraft is not a scatter statistic, so no 1σ is derived from it. |
-| `validity` | `unvalidated` is the default: no benchmark has scored these methods yet. `outside_domain` means the engine's domain checks or the method's own checks fired. `validated` is not yet produced by any output. |
+| `model_uncertainty`, `model_uncertainty_basis` | relative 1σ model-form uncertainty, filled **only** when a source or benchmark statistic states one. None exists yet, so every output has `None` and a basis starting "unquantified". Where a single published comparison exists, the basis names it (the inertia basis does); one aircraft is not a scatter statistic, so no 1σ is derived from it. |
+| `validity` | `unvalidated` is the default. `outside_domain` means the engine's domain checks or the method's own checks fired. `validated` is not yet produced by any output. |
 | `mc_mean`, `mc_std`, `mc_samples` | seeded Monte Carlo propagation of the model's `uncertainty` section. Only `mass.buildup` does this, because it is cheap; the other nodes would need a full re-solve per sample. |
 
 `sample_uncertain` draws normal, uniform and triangular distributions using the canonical
@@ -57,7 +57,7 @@ stability nodes mark per loading case, as stated in the table:
 | `mass.buildup` | case mass ≤ MTOM: that case's mass, CG and inertia estimates (other cases are unaffected) |
 | `propulsion.table` | none beyond the atmosphere's altitude domain, which raises an error |
 
-**Envelope: flagged, not constrained (defect R3).** V_y, V_x, V_min-power, V_max-L/D and the
+**Envelope: flagged, not constrained.** V_y, V_x, V_min-power, V_max-L/D and the
 ceilings are optima over `[V_stall, v_upper]` with the polar as fitted. When an optimum falls
 at a C_L beyond the fit range (typically V_x, V_min-power and V_min when C_Lmax exceeds the
 fit maximum), the node still reports the unconstrained optimum of the extrapolated polar and
@@ -65,7 +65,7 @@ flags it. It does not substitute a constrained optimum on the fit range, because
 would look in-domain but would not be the aircraft's V_x. To remove the flags, fit the polar
 over a C_L range that covers C_Lmax.
 
-**Upstream propagation (defect R5).** A node that consumes another node's output inherits
+**Upstream propagation.** A node that consumes another node's output inherits
 its status. If any estimate in the input is `outside_domain`, the consumer raises the flag
 `upstream:<input>`, and its estimates computed from that input become `outside_domain`.
 `nodes._common.inherit_upstream_validity` implements this for the `polar` input of the
@@ -84,7 +84,7 @@ polar's validity domain. These are the user's or the upstream solver's statement
 range is invented. When a range is not stated, the consuming nodes warn that it was not
 checked. Reynolds numbers use Sutherland's law `μ = βT^{3/2}/(T + S)` with β = 1.458e-6
 kg/(m·s·K^½) and S = 110.4 K (`_atmosphere.dynamic_viscosity`). The constants are taken from
-AeroSandbox 4.2.10 and oracle-tested against it; the US 1976 document itself was not opened.
+AeroSandbox 4.2.10.
 
 ## Methods and derivations
 
@@ -94,8 +94,7 @@ The stand-in uses the US Standard Atmosphere 1976 layers from 0 to 32 km geopote
 - geometric altitude converted with r0 = 6 356 766 m.
 
 For off-standard days, pressure follows the standard profile, the temperature is offset by
-ΔISA, and density comes from the ideal-gas law. Pressure, temperature and density are checked
-against AeroSandbox `Atmosphere(method="isa")` to a relative tolerance of 1e-10. The
+ΔISA, and density comes from the ideal-gas law. The
 `aeroforge-atmos` crate (T03) is the intended backend; swapping it in is a one-file change.
 
 ### Propellers and rotors: momentum theory
@@ -124,9 +123,7 @@ Rotorcraft (`rotorcraft/momentum.py`) applies the same theory:
   `P = T(V_c + v_i) + T v_h (1/FM − 1)`. FM is defined in hover only, so `P_0 = T v_h(1/FM − 1)`
   is the hover profile and non-ideal power. Following Leishman, *Principles of Helicopter
   Aerodynamics*, ch. 2–3, it is held constant in climb. The function docstring gives the
-  derivation; the book was not re-read for it. The earlier form `T(V_c + v_i)/FM` scaled the
-  profile loss with climb rate (verification defect D6: +12.9 % at V_c = v_h, FM = 0.7).
-  Descent is rejected because of the vortex-ring state.
+  derivation; the book was not re-read for it. Descent is rejected because of the vortex-ring state.
 - edgewise flight, Glauert: `v_i = v_h²/√(V² + v_i²)`, so `v_i² = (−V² + √(V⁴ + 4v_h⁴))/2`.
   This gives **induced power only**: profile and parasite power need blade and body data that
   momentum theory does not supply.
@@ -135,13 +132,13 @@ Rotorcraft (`rotorcraft/momentum.py`) applies the same theory:
 ### Piston engine
 The power lapse is Gagg–Ferrar, `P = P_SL (σ − 0.117)/0.883`, clamped at zero. It is transcribed
 from SUAVE (LGPL-2.1) and RCAIDE (AGPL-3.0), both of which cite Gudmundsson (2014) eq. 7-16. The
-book itself was not read, so the correlation's data range is unverified. It applies to
+book itself was not read, so the correlation's data range is not known. It applies to
 normally aspirated engines at full throttle.
 
 Fuel flow is `ṁ = BSFC·P`. A constant BSFC is an **assumption**: it ignores mixture and
 part-power effects.
 
-**Turbofan and turboprop lapse are not shipped** because no verified source was available.
+**Turbofan and turboprop lapse are not shipped** because no suitable source was available.
 `SimpleJet` accepts only a lapse function that the user supplies.
 
 ### Electric chain
@@ -182,9 +179,8 @@ These follow from setting derivatives to zero:
 | minimum power required: minimise `C_D/C_L^{3/2}` | `C_L* = √(3C_D0/K)` | `K C_L² = 3 C_D0` |
 | jet range at constant altitude: maximise `√C_L/C_D` | `C_L* = √(C_D0/(3K))` | `C_D0 = 3 K C_L²` |
 
-**Note:** the task statement put the power minimum at "C_D0 = 3 K C_L²". That relation belongs
-to the jet constant-altitude range optimum. The power minimum is at `K C_L² = 3 C_D0`, which is
-what is implemented and tested.
+**Note:** the relation `C_D0 = 3 K C_L²` belongs to the jet constant-altitude range optimum. The
+power minimum is at `K C_L² = 3 C_D0`.
 
 ### Constraint analysis (master equation)
 From the point-mass equation along the flight path, `T − D = W (sin γ + (1/g) dV/dt)`:
@@ -217,15 +213,14 @@ margin of each requirement id at the chosen point.
 
 Numerical error of the design point (`ConstraintResult.design_point_kind`):
 - W/S from the minimiser: SciPy stops when the minimum is bracketed within
-  `2(√ε|W/S| + xatol/3)` (`_minimize_scalar_bounded`), about 3e-8 relative. The earlier
-  `1e-10·W/S_max` understated this.
+  `2(√ε|W/S| + xatol/3)` (`_minimize_scalar_bounded`), about 3e-8 relative.
 - W/S at a grid point: exact.
 - W/S at a cap: 8ε for the closed-form stall cap; the landing cap is a Brent root on V_S with
   xtol 1e-12 m/s.
 - Loading: a perturbation study. The envelope is re-evaluated at `W/S ± δ(W/S)`, and the
   largest change is taken (second order at a smooth minimum, |slope|·δ at a kink or cap). Each
   curve's own evaluation error, `CURVE_EVAL_RTOL = 2e-12` relative (takeoff Brent xtol 1e-12 on
-  ln loading, quad epsrel 1e-12), is added. This replaces a hard-coded 0 (defect D8).
+  ln loading, quad epsrel 1e-12), is added.
 
 If the design point lies on the edge of the W/S grid and the envelope still falls towards that
 edge, the true optimum lies outside the searched range. The node raises a domain flag; widen
@@ -243,7 +238,7 @@ V_max is the Brent root of `T_avail − D` above V_y (xtol 1e-10 m/s). If thrust
 drag at `v_upper`, no root exists inside the search range. The search is not extended, because
 `v_upper` is the input domain limit (V_NE, aero-data Mach). V_max is then reported as
 `v_upper` with `v_max_is_lower_bound = true`, a domain flag `T_avail/D ≤ 1`, `numerical_error =
-None` and a method saying it is a lower bound, not a root (defect D4).
+None` and a method saying it is a lower bound, not a root.
 
 The ceilings are absolute (`RC_max = 0`) and service (`RC_max = 0.508 m/s`), found by Brent
 root-finding with xtol 0.1 m and a 20 km search limit. Glide results are the best glide ratio
@@ -279,32 +274,25 @@ returns all three as `tolerance_study`. For each of range, fuel, time and energy
 `|x_mid − x_fine| + 2·|∂x/∂R_cruise|·(xtol_fine + 4ε R_cruise) + 64ε·max|x|`
 
 The terms are:
-- **Root term** (`max_range` only; defect R1). SciPy's `brentq` stops when the bracket is
+- **Root term** (`max_range` only). SciPy's `brentq` stops when the bracket is
   narrower than `xtol + rtol·|R|`, with its default rtol = 4ε. Its root therefore lies within
   that distance of a sign change of the surplus function. Every study level can carry the same
-  root error, as the verifier measured: 0.95 µm at each level. `|x_mid − x_fine|` cannot see
-  that error, so it is bounded separately. `∂x/∂R_cruise` is a one-sided difference of the
+  root error, which `|x_mid − x_fine|` cannot see, so it is bounded separately. `∂x/∂R_cruise` is a one-sided difference of the
   fine-level mission over `h = min(R, max(1e-3 R, 1 m))`. The factor 2 is a margin on that
   slope: its truncation error is of the order of the fuel burnt over h relative to the mass,
   below 1e-3. For range the slope is 1, so the term is 2·(1e-4 m + 4ε R). In `fixed` mode
   there is no root, and the term is 0.
-- **Rounding floor** (defect R2). Differences between study levels at the 1e-15 relative level
-  are rounding. The verifier measured 4–9 ε on the node test mission. The floor is 64ε|x|. The
+- **Rounding floor.** Differences between study levels at the 1e-15 relative level
+  are rounding. The floor is 64ε|x|. The
   convergence check requires `|x_mid − x_fine| ≤ max(|x_coarse − x_mid|, floor)`. If that
   fails, the node warns and reports the larger difference. The floor is also added to the
   error, so the error can never read 0.0.
 
-On the test mission (validation report §7), the range differences are 0.122 m, then 1.3e-8 m.
-The estimates are 2.0e-4 m for range, 1.8e-8 kg for fuel used and 3.3e-6 s for time. They bound
-the true error, but loosely, because Brent's root lands much closer than xtol.
-
-Before the fix (defect D2), `solve_cruise_distance` did not pass `rtol` to `fly_mission`. Both
-runs were then identical, and the "error" was always exactly the 1 m xtol.
+The estimate is loose, because Brent's root usually lands much closer than xtol.
 
 ### Field lengths
 The ground roll integrates `m dV/dt = T(V) − D − μ(W − L)` with `quad`: `s = ∫V/a dV` and
-`t = ∫1/a dV`. Constant thrust has the closed form `s = ln(A/(A − BV²))/(2B)`, which is used as
-the oracle.
+`t = ∫1/a dV`. Constant thrust has the closed form `s = ln(A/(A − BV²))/(2B)`.
 
 Airborne segments and the braked landing roll use Torenbeek's simplified relations as
 implemented in AeroSandbox 4.2.10 `field_length_analysis_torenbeek`. They were transcribed from
@@ -335,24 +323,18 @@ obstacle and their own procedures, and no regulatory factors are applied.
 - **One known deviation from AeroSandbox:** the vertical-tail area exponent is `S_vt^0.873`
   (Raymer eq. 15.48), not AeroSandbox's 0.876. The value 0.873 is printed in the CODE Lab
   *Aircraft Design* "Weights" page, which attributes its tail weights to Raymer eqs.
-  15.47–15.48 and was read 2026-12-10, and in a CEST-2018 paper found by the verifier
-  (defect D1). The difference is −0.85 % at 17 ft².
-- Each function is checked against the AeroSandbox function as an oracle. For the vertical
-  tail, the test first removes the documented `(S_vt/ft²)^0.003` factor and asserts that it is
-  present.
-- AeroSandbox defines the slug as 14.59390 kg, which makes its psf and psi about 2e-7 low. The
-  test feeds AeroSandbox the same dynamic pressure, so the residual is round-off only.
+  15.47–15.48 and was read 2026-12-10, and in a CEST-2018 paper. The difference is −0.85 % at
+  17 ft².
 - No scatter is stated in the source used, so these weights are "unquantified" estimates.
 - Their validity domain is conventional metal GA aircraft.
 
 `estimate_inertia_radii_of_gyration` gives `Ixx = m(R̄x b/2)²`, `Iyy = m(R̄y L/2)²` and
 `Izz = m(R̄z (b+L)/4)²`. The class constants come from JSBSim aeromatic++ (LGPL-2.1-or-later;
 the code comment says "Roskam's formulae"). The original Roskam tables were not read. Aeromatic
-applies the estimate to the *empty* aircraft; see the Navion comparison in the validation report.
-The measured Ixx error, +44.4 % (Suit) and +65.7 % (Teper), is exported as
-`RADII_OF_GYRATION_EVIDENCE` and quoted in the mass node's inertia basis.
+applies the estimate to the *empty* aircraft. The published comparison it is quoted with is
+exported as `RADII_OF_GYRATION_EVIDENCE` and quoted in the mass node's inertia basis.
 
-`mass.buildup` reports all six inertia components per case as Estimates (defect D7):
+`mass.buildup` reports all six inertia components per case as Estimates:
 - the numerical error is a first-order rounding bound of the parallel-axis sum;
 - Monte Carlo spread comes from the uncertainty section;
 - the basis states that items without their own inertia are point masses, which makes the
@@ -372,7 +354,7 @@ The moment transfer is linear: it neglects drag and vertical offsets, and this i
 output basis. If the sweep's linear-fit residual exceeds `max_linear_residual` (default 0.01),
 the node raises a domain flag and the result is `outside_domain`.
 
-Per-case static margins are Estimates (defect D7). The numerical error is
+Per-case static margins are Estimates. The numerical error is
 `hypot(σ_x_np, δx_cg)/c̄`, where σ_x_np is the neutral point's regression standard error and
 δx_cg the mass node's CG rounding bound. The model-form basis and validity match the neutral
 point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM).
@@ -413,8 +395,7 @@ analytic stub (`tests/analyses_stub_aero.py`), so they run without a solver.
   whose CG differs from the one the derivatives were computed about.
 - **Controls.** Limits are the intersection of the deflection limits of each role's surfaces.
 
-The α̇ derivatives are set to 0 with a warning: the lattice is quasi-steady. Derivations and
-the Navion comparison: `docs/slice/m2-validation.md`.
+The α̇ derivatives are set to 0 with a warning: the lattice is quasi-steady.
 
 **`fixed_wing` graph template.** `aeroforge.analyses.nodes.register` registers the node types,
 the geometry nodes and this template, which `template="auto"` selects for
@@ -432,7 +413,7 @@ identical and piston or electric. They report the assumptions they use, as warni
 - C_Lmax, when it comes from settings.
 
 **Node behaviour:**
-- Nodes never mutate the values they read or receive (tested).
+- Nodes never mutate the values they read or receive.
 - Nodes that use random sampling declare `uses_seed`, so results are reproducible for a given
   engine seed.
 - Validity flags from the engine's domain checks set `validity = outside_domain`.
@@ -444,12 +425,10 @@ identical and piston or electric. They report the assumptions they use, as warni
 ## Limitations and known gaps
 - **Rotorcraft.** No blade-element momentum (BEMT) analysis: Leishman was not available to read
   in this task. Forward-flight power is induced-only. There are no rotor graph nodes yet.
-- **Propulsion.** No turbofan or turboprop lapse (no verified source). Piston BSFC is constant.
+- **Propulsion.** No turbofan or turboprop lapse (no suitable source). Piston BSFC is constant.
   `k_loss` and FM are assumptions or user inputs.
 - **Accuracy metadata.** Model-form uncertainty is "unquantified" everywhere, because no source
-  read states the scatter of Raymer, the radii-of-gyration method or Gagg–Ferrar. The one
-  benchmark measurement, Navion Ixx at +44–66 %, is quoted in the inertia basis but is not a 1σ
-  statistic. Monte Carlo propagation is done only in the mass node.
+  read states the scatter of Raymer, the radii-of-gyration method or Gagg–Ferrar. Monte Carlo propagation is done only in the mass node.
 - **Domain checks.** Mach and Reynolds number are checked only against ranges the polar's
   settings state. C_L along climb and descent segments is checked at the segment ends only.
 - **Dynamics.** `stability.dynamic` uses quasi-steady derivatives: Cm_α̇ = CL_α̇ = 0. It
@@ -458,6 +437,5 @@ identical and piston or electric. They report the assumptions they use, as warni
 - **Navion.** The reference data has no engine power curve, propeller map, drag polar or
   performance data. The tail arm and fuselage geometry are scaled from Teper's Fig. X-1. The
   M2 slice model (`data/reference/navion/`, `docs/slice/navion-model.md`) labels every
-  scaled or assumed input (A1–A15). Its comparison with the published derivatives and modes is
-  `docs/slice/m2-validation.md` Part 2: 15 of 26 comparable quantities agree.
+  scaled or assumed input (A1–A15).
 - **Atmosphere.** The 0–32 km stand-in is pending the `aeroforge-atmos` Python bindings.

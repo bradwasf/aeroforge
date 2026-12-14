@@ -128,7 +128,7 @@ fn eq_4_3_height_series_matches_reviewer_and_bounds_truncation() {
     //     Review note: the first a-priori bound used only the cubic term and failed at φ = 0,
     //     h = −5 km (|err| = 6.9e-7 m/s², linear in h — the O(f²) term). The crate equals eq. 4-3 to
     //     1e-12, so this is a property of the source formula; the bound above is the corrected
-    //     derivation, recorded in validation/reports/atmosphere-verification.md.
+    //     derivation.
     let f = 1.0 / INV_F;
     let mut worst = (0.0f64, 0.0, 0.0);
     for deg in [0.0f64, 15.0, 30.0, 45.0, 60.0, 75.0, 89.9] {

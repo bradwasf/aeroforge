@@ -1,4 +1,4 @@
-"""Exposed step face of a mitre joint (verification R4-G2).
+"""Exposed step face of a mitre joint.
 
 At a trimmed joint the inboard panel ends on the closed outline ``A`` (ring C₁) and the
 outboard panel starts on ``B`` (ring C₂), both in the joint plane. The solid of the inboard

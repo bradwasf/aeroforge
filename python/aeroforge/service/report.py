@@ -107,7 +107,7 @@ def _versions() -> dict[str, str | None]:
 def _fmt_dir(v: Any, rounding: str) -> str:
     """6 significant digits rounded in a fixed direction (``decimal.ROUND_FLOOR`` for lower
     interval ends, ``ROUND_CEILING`` for upper ends and half-widths), so a printed enclosure or
-    error bar is never narrower than the computed one (verification RS3). The float is
+    error bar is never narrower than the computed one. The float is
     converted exactly (``Decimal(float)``) before rounding."""
     if not isinstance(v, int | float) or isinstance(v, bool) or not math.isfinite(v):
         return _fmt(v)
@@ -280,8 +280,8 @@ def _validation_evidence(svc: Any, analyses: list[dict[str, Any]]) -> dict[str, 
         "benchmarks_present": bool(root is not None and root.is_dir()),
         "solvers": solvers,
         "analytical_node_types": analytical,
-        "analytical_note": "In-process analytical methods: verification evidence is in "
-        "docs/modules/*.md and validation/reports/*.md of the implementing module.",
+        "analytical_note": "In-process analytical methods: methods and sources are in "
+        "docs/modules/*.md of the implementing module.",
     }
 
 
@@ -902,7 +902,7 @@ def generate(
     reports = p.root / "reports"
     reports.mkdir(exist_ok=True)
     out = reports / report_id
-    # O4/O13: the whole report is built in a hidden directory and swapped in under the project
+    # the whole report is built in a hidden directory and swapped in under the project
     # lock, so a reader sees the old complete set or the new one, never a mix, and two
     # regenerations of one report cannot interleave their files. A crash while building leaves
     # only the hidden directory (never listed).
@@ -923,15 +923,15 @@ def generate(
                 shutil.rmtree(stale, ignore_errors=True)
 
             # write-ahead (the store's protocol): the event is appended first and the swap
-            # runs inside its announcement window, so a failed append means no swap (RW32).
+            # runs inside its announcement window, so a failed append means no swap.
             # The store's swap intent (#51): a crash mid-swap is completed by recovery; a
-            # failed second rename puts the previous report back (RW40) and is recorded.
+            # failed second rename puts the previous report back and is recorded.
             p.swap_logged(build, out, "report_generated", report=report_id, revision=rid,
                           actor=actor.name)
     except BaseException as e:
         shutil.rmtree(build, ignore_errors=True)
         if isinstance(e, OSError) and e.errno in WRITE_ERRNOS:
-            # a read-only or full reports/: typed, and the job's error names no path (RW31)
+            # a read-only or full reports/: typed, and the job's error names no path
             raise as_write_error(e) from None
         raise
     svc.bus.publish("report.generated", project=project_id, data={"report": report_id})
@@ -956,13 +956,13 @@ def _report_dir(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
 
 def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
     """One row per report. Runs without the project lock; a report that looks incomplete or
-    vanished is checked again under it, because a regeneration's swap (O13, which holds the
-    lock) may have moved the directory aside between the reads (RW19, as O10 does for the
-    log). If the directory shows a swap's ``.old-*`` name, the whole listing is taken under
-    the lock, because a report whose new version is not yet in place is not listed at all
-    (RW25). So is a listing during which the directory changed (its mtime or ctime moved):
+    vanished is checked again under it, because a regeneration's swap (which holds the
+    lock) may have moved the directory aside between the reads (event-log reads
+    are checked again under the lock the same way). If the directory shows a swap's ``.old-*`` name, the whole listing is taken under
+    the lock, because a report whose new version is not yet in place is not listed at all.
+    So is a listing during which the directory changed (its mtime or ctime moved):
     in a large directory APFS ``readdir`` can miss an entry renamed while it runs under both
-    of its names, so the ``.old-*`` name is no reliable sign of a swap (RW36). Without the lock
+    of its names, so the ``.old-*`` name is no reliable sign of a swap. Without the lock
     (e.g. a read-only project) the lock-free answer stands."""
     p = svc._open(project_id, need_head=False)
     root = p.root / "reports"
@@ -978,10 +978,10 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
     out = []
     for d in entries:
         if d.name.startswith("."):
-            continue  # a report being built or swapped (O13)
+            continue  # a report being built or swapped
         row = _report_row(d)
         # gone, incomplete, or no evidence.json seen (a swap and the old copy's rmtree
-        # between the two lookups, RW43): check again under the lock the swap holds
+        # between the two lookups): check again under the lock the swap holds
         if row is None or row is _GONE or (isinstance(row, dict) and row["missing"]):
             try:
                 with p._lock():
@@ -1006,7 +1006,7 @@ def _dir_stamp(d: Path) -> tuple[int, int, int] | None:
 
 def _report_row(d: Path) -> dict[str, Any] | object | None:
     """The listing row of report directory ``d``; None if it holds no ``evidence.json`` or
-    one that does not parse into a report's fields (RW49: one damaged report is left out of
+    one that does not parse into a report's fields (one damaged report is left out of
     the listing instead of failing it; it is checked again under the lock like any other
     row that looks incomplete)."""
     f = d / "evidence.json"
@@ -1036,10 +1036,10 @@ def _report_row(d: Path) -> dict[str, Any] | object | None:
 
 
 def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:
-    """The files of a report that are not there (O4). Reports are swapped in whole (O13), so
+    """The files of a report that are not there. Reports are swapped in whole, so
     this flags damage after the fact. Only plot names the read path would serve
     (``plots/<name>.svg``) are probed; anything else in ``evidence.json`` is ignored, so a
-    crafted entry can neither probe paths outside the report nor break the listing (O14)."""
+    crafted entry can neither probe paths outside the report nor break the listing."""
     plots = evidence.get("plots")
     names = ["report.md", "report.html"]
     for m in plots if isinstance(plots, list) else []:

@@ -1,7 +1,6 @@
 # Module: `aeroforge.io` — geometry import and export
 
-Status: **implemented** (implementer's tests pass; independent verification has not been done yet).
-Measured results: `validation/reports/geometry-import.md`. Sources: [AVL-DOC], [AVL-SRC],
+Sources: [AVL-DOC], [AVL-SRC],
 [OPENVSP-3.51], [XFLR5], [CPACS], [TIGL], [GLTF2], [LOC-STL], [OBJ-SPEC] (see `SOURCES.md`).
 
 ## Two tiers
@@ -77,7 +76,7 @@ limits.
 
 ## Per-format feature matrix
 
-Legend: ✔ mapped exactly · ≈ approximated (reported; where the entry states "differs by up to X m", that bound is tested against an oracle, otherwise no bound is claimed) · A assumed (reported) · ✗ not supported (reported) · — not in the format.
+Legend: ✔ mapped exactly · ≈ approximated (reported; where the entry states "differs by up to X m", that is the bound, otherwise no bound is claimed) · A assumed (reported) · ✗ not supported (reported) · — not in the format.
 
 | Feature | OpenVSP `.vsp3` | AVL `.avl` | XFLR5 `.xml` | CPACS 3.x |
 |---|---|---|---|---|
@@ -130,12 +129,12 @@ All inputs are untrusted:
 - **Limits.** `Limits` caps file bytes (64 MiB text, 1 GiB binary), lines, line length, XML elements (5 M), XML depth (128), vertices (20 M), triangles produced by any reference format (1.5 M, about 1 GB end to end; checked while triangles are produced, `LimitExceededError` names `Limits.max_triangles`), surfaces, sections, airfoil points, referenced files, glTF nodes and depth, and the STEP/IGES read time (600 s). All of these can be configured.
 - **XML** is parsed by expat with DTD and entity declarations refused. This blocks entity expansion ("billion laughs"), external entities (XXE) and external DTDs. A bare `<!DOCTYPE explane>`, as XFLR5 writes it, is accepted.
 - **Referenced files** (AVL `AFILE`/`BFILE`/`.mass`, XFLR5 foils, glTF buffers) must resolve inside the imported file's directory, with symbolic links resolved. `..`, absolute paths, URLs (`http:`, `file:`), and NUL bytes are refused unless `allow_outside_paths=True`. URLs are always refused. The importers never use the network and execute nothing.
-- **STEP/IGES** are read by OCP in a separate process (`python -I -m aeroforge.io._cad_worker`) under a time limit. OpenCASCADE crashed with SIGSEGV on a byte-corrupted STEP fixture during fuzzing; the crash now surfaces as a `GeometryImportError`.
+- **STEP/IGES** are read by OCP in a separate process (`python -I -m aeroforge.io._cad_worker`) under a time limit. A crash of the reader (OpenCASCADE can crash on corrupted input) surfaces as a `GeometryImportError`.
 - **Binary headers** are checked against the actual size before anything is allocated (STL triangle count, GLB chunk lengths, glTF accessor ranges and strides). Indices are range-checked.
-- **glTF** JSON is type-checked member by member against the specification before use: integers must be JSON integers, indices must be in range, and `buffers[].byteLength` is required. An accessor's byte range is checked against the bufferView and the bytes actually present before any array is created. An accessor with no bufferView (all zeros by the spec) and sparse accessors are refused, so nothing is allocated from a declared count; a 700-byte GLB declaring 2e7 indices is refused in 2 ms with < 1 MB. Strip and fan triangles are expanded with NumPy. The node hierarchy must be disjoint trees (spec §3.5.4): cycles, shared children and nodes listed twice are refused, and each node is visited at most once.
+- **glTF** JSON is type-checked member by member against the specification before use: integers must be JSON integers, indices must be in range, and `buffers[].byteLength` is required. An accessor's byte range is checked against the bufferView and the bytes actually present before any array is created. An accessor with no bufferView (all zeros by the spec) and sparse accessors are refused, so nothing is allocated from a declared count. Strip and fan triangles are expanded with NumPy. The node hierarchy must be disjoint trees (spec §3.5.4): cycles, shared children and nodes listed twice are refused, and each node is visited at most once.
 - **glTF instancing** is also bounded by the bytes present: the triangles or vertices that node instancing produces are capped at max(`Limits.gltf_triangle_budget_floor` = 1 M, `Limits.max_gltf_triangles_per_byte` = 1.5 × bytes present), and above it a `LimitExceededError` names the field to raise. This limits amplification only; storage density varies from about 18 B per triangle (indexed float32/uint32) to 1 B (an UNSIGNED_BYTE triangle strip), so memory is bounded by `Limits.max_triangles` (each produced triangle costs about 0.3–0.5 KB end to end).
 - **glTF JSON** with more than `Limits.max_gltf_json_values` (1 M) values, counted before parsing, is refused. Any non-finite node transform, transformed vertex or derived area, volume or inertia is refused. Normalized integer POSITION (KHR_mesh_quantization, not core glTF 2.0) is refused rather than read raw.
-- **OBJ** is parsed as a stream into flat 8-byte arrays (reader peak about 2× the file size; 4× for 16 MB of `v 0 0 0`). Repeated consecutive corners count once, and faces that repeat a vertex keep each distinct triangle once (reported), so a face-heavy 4 MB file parses in 0.1 MB. End to end, the cost is about 0.3–0.5 KB per triangle (peak RSS rise of `import_reference`, measured for #49: 289–293 B for face-heavy OBJs with 1000 vertices and 0.4–1.4 M triangles, 460–486 B for torus OBJs with 0.2–1.4 M triangles; before #49, 489–503 B and 610–698 B). The peak is now set by `Mesh.area`, `Mesh.volume` and `mesh_inertia`, which gather (m, 3, 3) vertex coordinates; `Mesh.topology` takes about 33 B per triangle. Small files can produce many triangles (a polygon line `f 1 2 … 9` stores one triangle per 2.6 B); `Limits.max_triangles` (1.5 M) keeps any reference import under about 0.75 GB.
+- **OBJ** is parsed as a stream into flat 8-byte arrays. Repeated consecutive corners count once, and faces that repeat a vertex keep each distinct triangle once (reported). End to end, the cost is about 0.3–0.5 KB per triangle. The peak is now set by `Mesh.area`, `Mesh.volume` and `mesh_inertia`, which gather (m, 3, 3) vertex coordinates; `Mesh.topology` takes about 33 B per triangle. Small files can produce many triangles (a polygon line `f 1 2 … 9` stores one triangle per 2.6 B); `Limits.max_triangles` (1.5 M) keeps any reference import under about 0.75 GB.
 - **XML** with an unknown or unusable encoding in its declaration raises `GeometryImportError`.
 - Unexpected internal exceptions on hostile input are converted to `GeometryImportError`.
 
@@ -178,7 +177,7 @@ All inputs are untrusted:
 - `parentUID` adds the parent's translation only.
 - Section LE = profile point farthest from the TE midpoint. The profile is normalised in its own plane; points out of plane are reported.
 - Trailing-edge devices: chord fraction 1 − xsiLE. Limits are `hingeLineRotation` at the first and last steps, with the sign converted through the hinge direction.
-- Component-segment η is the relative 3-D arc length along the segments' mid-chord lines (xsi = 0.5) [CPACS]. It is converted exactly to the canonical LE-arc η through the segment η (linear along the segment LE), matching TiGL's `wingComponentSegmentPointGetSegmentEtaXsi` to 1.5e-16. η is measured from the root-most element whichever way the segment's from/to elements are written, as TiGL 3.5.0 does.
+- Component-segment η is the relative 3-D arc length along the segments' mid-chord lines (xsi = 0.5) [CPACS]. It is converted exactly to the canonical LE-arc η through the segment η (linear along the segment LE), as TiGL's `wingComponentSegmentPointGetSegmentEtaXsi` does. η is measured from the root-most element whichever way the segment's from/to elements are written, as TiGL 3.5.0 does.
 - At a kink the orientation bound includes each adjacent panel's TE where the loft trims it at the mitre plane.
 
 **Reference properties.**
@@ -191,7 +190,7 @@ All inputs are untrusted:
 
 | Exporter | Writes | Reported losses |
 |---|---|---|
-| `export_avl` | SURFACE/SECTION (NACA, inline AIRFOIL of at most 299 points), CONTROL (gain, hinge, SgnDup), YDUPLICATE (also for re-joined y ≠ 0 pairs), COMPONENT for wings that join edge to edge, header, `.mass` | bodies and rotors; reference geometry; without hints, default vortex counts; 5-digit NACA sections and cambered NACA sections on surfaces whose AVL top is the canonical bottom, written as 201 coordinates (AVL's camber line from coordinates shifts CL by +0.0050 to +0.0064, +0.77 to +1.09 %, and Cm by −0.0002 to +0.0007 compared with its NACA keyword, measured on four wings); inferred COMPONENT groupings; coordinate lists longer than 299 points, reduced; a YDUPLICATE pair whose halves no longer mirror each other |
+| `export_avl` | SURFACE/SECTION (NACA, inline AIRFOIL of at most 299 points), CONTROL (gain, hinge, SgnDup), YDUPLICATE (also for re-joined y ≠ 0 pairs), COMPONENT for wings that join edge to edge, header, `.mass` | bodies and rotors; reference geometry; without hints, default vortex counts; 5-digit NACA sections and cambered NACA sections on surfaces whose AVL top is the canonical bottom, written as 201 coordinates (AVL's camber line from coordinates differs slightly from its NACA keyword's, which shifts CL and Cm a little); inferred COMPONENT groupings; coordinate lists longer than 299 points, reduced; a YDUPLICATE pair whose halves no longer mirror each other |
 | `export_vsp3` | Wing per canonical wing (x–z symmetry, LE sweep, dihedral, twist about the LE, FourSeries/FiveDigit/FileAirfoil), SS_Control sub-surfaces, Fuselage per body (ellipse, superellipse, rounded rectangle, point), VSPAERO reference | root sections on dihedral panels (OpenVSP keeps the root normal to y); twisted sections at dihedral breaks; control kind, limits and mirror; spline skinning of bodies; rotors, mass, reference geometry |
 
 ## Integration (service, HTTP, MCP; issue #57)
@@ -259,22 +258,8 @@ All inputs are untrusted:
   allocator, so successive imports kept growing the process. `staged_uploads` consumes the
   upload: each file's base64 text is dropped from the request model as soon as it is
   decoded, and each file's bytes once written, so neither is held while the importer runs
-  (#91). Measured on a live server
-  (`aeroforge-server` in its own process on a random port, Apple silicon laptop, peak RSS
-  from `ru_maxrss`; 64 MiB of random bytes as `.stl`, refused by the STL reader after
-  decoding, so the transport and staging cost): **298 MiB** for one upload (was 624 MiB),
-  **446 MiB** for 4 concurrent and **450 MiB** for 8 (served one after another; was
-  2050 MiB for 4). The earlier 214 MiB figure was measured with the in-process TestClient
-  and does not hold for the real server. A successful import adds the importer's own memory
-  (`Limits.max_triangles` keeps a reference mesh under about 0.75 GB) and one read of each
-  stored copy. End to end, one successful import of a 64 MiB binary STL (1 342 175
-  triangles, 67 108 834 bytes, 85 MiB of JSON) raised the live server's peak RSS by
-  **856 MiB** (971 MiB before the upload text and bytes were released early; the issue's
-  reviewer measured about 977 MiB). Conditions: `aeroforge-server` in its own process on a
-  random port, Apple M5 Pro, 48 GiB, macOS; peak RSS is the server's `ru_maxrss` from
-  `wait4` after it exits; increase = median over 3 runs of (warm-up import + this import)
-  minus median over 3 runs of (warm-up import only, 128 MiB). The 298 MiB above is the
-  transport and staging part. A 1 GiB upload would cost several GiB this way, so larger CAD or mesh files
+  (#91). A successful import adds the importer's own memory (`Limits.max_triangles` keeps a
+  reference mesh under about 0.75 GB) and one read of each stored copy. A 1 GiB upload would cost several GiB this way, so larger CAD or mesh files
   are imported by path with `aeroforge import`.
 - **MCP / agents** (`import_geometry`, `propose` tier): `files` (content) or `path`, the
   latter only inside the project folder or the user's `import_roots`
@@ -306,8 +291,7 @@ All inputs are untrusted:
   So an agent that renames and re-links folders inside an approved folder while an import
   runs cannot make it return bytes of a file outside: a directory component swapped just
   before the open makes the open reach the outside file, and step 3 refuses it before
-  anything is read (tested deterministically and with a real renaming race,
-  `tests/test_import_race.py`). What remains: such an open does happen (opening a device
+  anything is read. What remains: such an open does happen (opening a device
   file can have side effects for some devices; the final component cannot be swapped, only a
   directory above it); the check stats the ancestors of the descriptor's path, which lie
   outside every folder an agent may write unless an approved folder's *parent* is writable
@@ -316,10 +300,10 @@ All inputs are untrusted:
   system cannot report a descriptor's path, AI agents' path imports are refused (uploads
   keep the path check above). The device-and-inode comparison runs on POSIX; on Windows it
   is skipped, because `fstat` and `stat` may report file IDs of different widths there
-  (ReFS), which this change could not verify. Referenced files resolve inside the
+  (ReFS). Referenced files resolve inside the
   imported file's directory (`resolve_reference`), which the checks place inside an approved
   directory. A reference with a Windows drive (`C:/x.dat`) is an absolute path on every OS
-  and is refused as one (it used to be reported as "a URL"). Importers open only
+  and is refused as one. Importers open only
   regular files, non-blocking and checked with `fstat`, for every caller (CLI too), so a FIFO
   is refused at once instead of hanging the import.
 - **Error messages** of uploads name the staging directory `<upload>`, and hints at
@@ -358,23 +342,22 @@ implementation would:
 
 ## Validity and known limitations
 
-- **Twist at kinks.** The canonical model twists each section about its LE in the plane normal to the panel. A format that uses another section plane is represented approximately, with a reported TE bound. Measured bounds are in the validation report: 1.6e-5 to 1.3e-3 m on the fixtures, and 0.16 m for a deliberately yawed and rolled OpenVSP component.
+- **Twist at kinks.** The canonical model twists each section about its LE in the plane normal to the panel. A format that uses another section plane is represented approximately, with a reported TE bound; the bound grows with the yaw and roll of a component.
 - **Bodies** are lofted linearly between stations, while OpenVSP and TiGL use splines. Station shapes other than ellipse, superellipse, rectangle and point are approximated by ellipses of the same width and height.
 - **OpenVSP** coverage:
   - components other than Wing, Fuselage and Stack, XSec modifiers, UV attachment, rotation origins and non-planar symmetry are not imported (all reported);
   - CST and FileAirfoil sections are stored as coordinates;
-  - only OpenVSP 3.51.2 was used as the oracle.
+  - the importer follows OpenVSP 3.51.2.
 - **XFLR5** coverage:
   - control surfaces are not in the plane file;
-  - the verifier checked wings, fins and point masses against a port of XFLR5's surface construction (verify/geometry-import); no XFLR5 binary output was used;
-  - the deviation inside a panel is not bounded: the canonical model interpolates twist linearly, while XFLR5 interpolates the panel end points (sag about c·Δθ²/8); bounds are measured at the section stations;
+  - the deviation inside a panel is not bounded: the canonical model interpolates twist linearly, while XFLR5 interpolates the panel end points (sag about c·Δθ²/8); bounds are given at the section stations;
   - only `version="1.0"` files are accepted.
 - **CPACS** coverage:
   - only 3.x point-list profiles are imported, and only the first aircraft model;
-  - the verifier checked sections, profiles and control borders against TiGL 3.5.0; the fixture values in this branch's own tests are derived by hand.
+  - sections, profiles and control borders follow TiGL 3.5.0 [TIGL].
 - **Reference geometry:**
   - inertia assumes uniform density;
   - STEP and IGES axes are assumed to be structural;
-  - tessellated CAD volume has a chord-sag error within δ·A/V (−0.5 % for the r = 0.2 m cylinder at the default deflection, −1.3 % for the verifier's IGES torus). The B-rep volume and area are reported alongside in `solver_hints["cad"]` (report status approximated) from OCP's adaptive `BRepGProp` integration (eps 1e-12) with OCP's own relative error estimate. They are never called exact: OCP's estimate is not a bound, and on exact rational B-spline faces (a NURBS sphere, an ellipsoid) the integral converges to values off by up to 1e-9 in volume and 1.5e-4 in area while the estimate says ~1e-16 (GI-R3-E1). On analytic and polynomial B-spline faces they agree with closed forms to about 1e-12 (STEP) and 2e-9 (IGES). A B-rep with free edges after sewing has no B-rep volume, however small its holes. OCP's default fixed-order integration (used before fix round 2) was wrong on B-spline and boolean faces (lofted NACA 0012 wing: −22 %); it is no longer used. Faces are sewn before meshing; if a tessellation is still open, volume and inertia are withheld with the reason;
+  - tessellated CAD volume has a chord-sag error within δ·A/V. The B-rep volume and area are reported alongside in `solver_hints["cad"]` (report status approximated) from OCP's adaptive `BRepGProp` integration (eps 1e-12) with OCP's own relative error estimate. They are never called exact: OCP's estimate is not a bound, and on exact rational B-spline faces (a NURBS sphere, an ellipsoid) the integral can be off by far more than the estimate says. A B-rep with free edges after sewing has no B-rep volume, however small its holes. OCP's default fixed-order integration is not used (it is inaccurate on B-spline and boolean faces). Faces are sewn before meshing; if a tessellation is still open, volume and inertia are withheld with the reason;
   - only the first scene, or all root nodes, of a glTF file is used.
 - Mass items take category `other` when the format has none (reported as assumed).

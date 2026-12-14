@@ -3,7 +3,7 @@
 //! turn-coordination constraint, the local Levenberg–Marquardt path (under-determined and
 //! rank-deficient systems, honest failure), and the numerical error estimates.
 //!
-//! TOLERANCES (fixed before the first run; see validation/reports/dynamics-verification.md §1):
+//! TOLERANCES (fixed before the first run):
 //! * T-TR-RES: reference-RHS accelerations at the trim point: |v̇|/g0 ≤ 1e-8, |ω̇| ≤ 1e-8 rad/s²
 //!   (trim tolerance 1e-10 on the scaled residual + reference agreement 1e-10, with margin).
 //! * T-TR-KIN: φ̇ = θ̇ = 0 and ψ̇ = ψ̇_trim from the verifier's Euler kinematics: ≤ 1e-12 rad/s;
@@ -243,7 +243,7 @@ fn verify_trim_error_estimate_against_true_error() {
     let mut loose = TrimSpec::turn_bank(50.0, 1000.0, 0.5);
     loose.tolerance = 1e-3;
     // Seed far enough from the solution that the loose trim stops before full convergence.
-    // (A seed of 0.25 rad made the local solver fail via throttle clamping — see report §5.)
+    // (A seed of 0.25 rad made the local solver fail via throttle clamping.)
     loose.initial_alpha = Some(0.12);
     let mut tight = loose.clone();
     tight.tolerance = 1e-13;

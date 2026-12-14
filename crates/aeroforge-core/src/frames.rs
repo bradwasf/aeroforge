@@ -47,7 +47,7 @@ pub fn geodetic_to_ecef(g: &Geodetic) -> Vec3 {
 /// terrestrial points).
 ///
 /// Accuracy: geodetic → ECEF → geodetic round trip reproduces the position to < 1e-7 m for
-/// heights −100 km … 40 000 km (validation/reports/core.md). Longitude at the poles is
+/// heights −100 km … 40 000 km. Longitude at the poles is
 /// returned as `atan2(y, x)` (0 when `x = y = 0`).
 ///
 /// Errors: `InvalidInput` if non-finite; `OutOfDomain` if `|r| < ECEF_MIN_RADIUS`;
@@ -170,7 +170,7 @@ pub fn aero_angles(v_rel_body: &Vec3) -> Result<(f64, f64, f64)> {
     // √(u²+v²+w²) is inf for components ≳ 1.3e154 (and loses accuracy below ~1e-154), so
     // fall back to the overflow-safe hypot there. Ordinary magnitudes keep the plain norm:
     // bit-identical to the original formula and more accurate than chained hypot (≤ 1.3 vs
-    // ≤ 2.0 ulp measured; validation/reports/core-verification.md, re-check of #24).
+    // ≤ 2.0 ulp).
     let s = v_rel_body.norm_squared();
     let vt = if s.is_finite() && s >= f64::MIN_POSITIVE {
         s.sqrt()

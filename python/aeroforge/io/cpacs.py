@@ -293,11 +293,11 @@ def _section_deviations(
 ) -> tuple[list[float], list[float]]:
     """Per section: (trailing-edge deviation, out-of-plane deviation) in metres between the
     section as CPACS places it (element plane, [CPACS] wingElement) and the canonical loft's
-    section (verification GI-V4, GI-V7).
+    section.
 
     - Trailing edge: ``te_devs`` from :func:`_canonical_twist` (nominal section in the
       adjacent panel planes); at a kink, also each adjacent panel's TE where the loft trims
-      it at the mitre plane (:func:`_mitre_te_deviations`, GI-R2-C1); at the root of a
+      it at the mitre plane (:func:`_mitre_te_deviations`); at the root of a
       symmetric wing that the loft cuts by y = 0, the exact cut
       (:func:`aeroforge.io.vsp3._symmetric_root_te_deviation`).
     - Out of plane: the largest distance of the source airfoil points from the plane the
@@ -305,7 +305,7 @@ def _section_deviations(
       direction) at a free root or tip, the mitre plane (normal ∝ ŝ₁ + ŝ₂) at a kink, and
       y = 0 at a cut symmetric root (``aeroforge.geometry.loft``, "Joints"). A section roll
       about the chord leaves the TE in place but tilts the airfoil out of that plane, which
-      the TE alone misses (GI-V7). TiGL lofts a B-spline through the points; the 1 % margin
+      the TE alone misses. TiGL lofts a B-spline through the points; the 1 % margin
       covers its overshoot between them.
     """
     te = list(te_devs)
@@ -322,7 +322,7 @@ def _section_deviations(
         dirs.append(dv / np.linalg.norm(dv))
     n = len(les)
     for k in range(1, n - 1):
-        # kink: each adjacent panel's TE generator is trimmed at the mitre plane (GI-R2-C1)
+        # kink: each adjacent panel's TE generator is trimmed at the mitre plane
         mit = _mitre_te_deviations(les, cvs, chords, twists, dirs, k)
         if mit is None:
             continue  # crossing not found: the loft reports the joint; nominal bound stays
@@ -408,7 +408,7 @@ def _cs_eta_exact(
     other (η = 1), whichever way round the component segment names them; the
     point lies on the segment's iso-η line, and segment η is linear along the segment's
     leading edge, as the canonical η is. Arc lengths are 3-D. Checked against TiGL 3.5.0
-    ``wingComponentSegmentPointGetSegmentEtaXsi`` on the verifier's fixture
+    ``wingComponentSegmentPointGetSegmentEtaXsi`` on the test fixture
     (tests/data/geometry_import_verify/cpacs, 6 borders: segment η to 1.5e-16).
     """
     if i1 == i0:
@@ -416,7 +416,6 @@ def _cs_eta_exact(
     if i1 < i0:
         # component segment defined tip → root: TiGL 3.5.0 still measures η from the
         # root-most element (η = 0 there), so the same root-first arc length applies
-        # (GI-R2-C3; verifier fixture r2_b, aileronB)
         return _cs_eta_exact(mids, eta_nodes, i1, i0, v)
     m = np.asarray(mids[i0 : i1 + 1], dtype=float)
     seg = np.linalg.norm(np.diff(m, axis=0), axis=1)
@@ -640,7 +639,7 @@ def import_cpacs(path: Path, opts: ImportOptions) -> ImportResult:
                 "_el": wel,
                 "_name": wname,
                 "_order": [e for e, _ in eloc],
-                # source mid-chord points (xsi = 0.5): component-segment η reference (GI-V6)
+                # source mid-chord points (xsi = 0.5): component-segment η reference
                 "_mid": [p + 0.5 * v for p, v in zip(hles, hcvs, strict=True)],
             }
         if wel.find("componentSegments/componentSegment/structure") is not None:

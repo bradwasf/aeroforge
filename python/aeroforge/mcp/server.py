@@ -93,7 +93,7 @@ def build_server(gateway: AgentGateway) -> Server[Any]:
         except ServiceError as e:
             return _result({"error": e.to_dict()}, error=True)
         except Exception as e:  # a tool bug must not end the session
-            typed = from_store_error(e)  # the same codes as over HTTP (RW27, RW33)
+            typed = from_store_error(e)  # the same codes as over HTTP
             if typed is not None:
                 return _result({"error": typed.to_dict()}, error=True)
             log.exception("tool %s failed", params.name)
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)  # stdout carries the protocol
     from aeroforge.textsafe import PrintableLogFilter
 
-    for h in logging.getLogger().handlers:  # tool failures log project/agent text (RW21)
+    for h in logging.getLogger().handlers:  # tool failures log project/agent text
         h.addFilter(PrintableLogFilter())
     if args.bridge:
         from aeroforge.ai.bridge import BridgeGateway, read_bridge_file

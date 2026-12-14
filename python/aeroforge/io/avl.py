@@ -1491,7 +1491,7 @@ def _abutting_components(
     y = c (AVL puts a YDUPLICATE image in its parent's component, amake.f SDUPL). AVL treats
     one component as one composite surface [AVL-DOC COMPONENT]; its default (each SURFACE its
     own component) changes the loads of joined surfaces (a split YDUPLICATE pair: −13 to
-    −16 % CL; two abutting surfaces of the verifier's C6: +26.7 % CL the other way). The
+    −16 % CL; two abutting test surfaces: +26.7 % CL the other way). The
     grouping is a choice the canonical model does not record, so it is always listed."""
     ids = [w for w in wings if given.get(w) is None]
     parent = {w: w for w in ids}
@@ -1551,7 +1551,7 @@ def _abutting_components(
     notes: list[str] = []
     singles: list[str] = []
     n = max(used, default=0)
-    # Every wing without a hint gets an explicit number of its own (GI-R3-A1): a surface written
+    # Every wing without a hint gets an explicit number of its own: a surface written
     # without COMPONENT takes AVL's positional default (its surface index, images counted), which
     # can equal a number given to another group and silently merge the two.
     for members in groups.values():
@@ -1695,7 +1695,7 @@ def export_avl(
             out.append(f"{sh.get('nchord', nchord)} {_f(sh.get('cspace', cspace))}")
         else:
             out.append(f"{nchord} {_f(cspace)} {nspan} {_f(sspace)}")
-        # Every surface carries an explicit COMPONENT (GI-R3-A1): never AVL's positional default.
+        # Every surface carries an explicit COMPONENT: never AVL's positional default.
         comp = sh.get("component") if sh.get("component") is not None else comps[wid]
         out += ["COMPONENT", str(int(comp))]
         if wid in joined:

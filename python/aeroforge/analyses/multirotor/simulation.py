@@ -11,7 +11,7 @@ fit, not a measurement. The table element carries the **measured** installed map
   (:func:`~aeroforge.analyses.multirotor.crazyflie2.motor_time_constant`), limits [0, 1];
 * thrust ``f(cmd)`` (eq. 3.3) on a 50-count command grid up to the measured 64000 (linear
   interpolation of the quadratic: error ≤ a₂ h²/8 = 6.7e-9 N, 9.7e-8 of hover thrust;
-  a 250-count grid gave 2.4e-6 and failed check A6, see validation/reports/multirotor.md);
+  a 250-count grid gave 2.4e-6);
 * reaction torque ``∓τ(f)`` about the upward thrust axis (CCW rotors: −, the body is turned
   clockwise seen from above), power draw = shaft power ``τ Ω``;
 * no airspeed or density dependence (static map; airspeed axis 0–4 m/s, the speed range of

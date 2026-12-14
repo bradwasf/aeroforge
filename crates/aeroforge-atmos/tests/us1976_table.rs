@@ -195,8 +195,8 @@ fn table_8_geopotential_column_and_ratio() {
     // Table 8 prints H (0.1 m' resolution) for each geometric node Z: an independent check of
     // eq. 18. The M/M0 column is compared with the crate's own copy (guards transcription).
     //
-    // KNOWN SOURCE DISCREPANCY (found when this test first ran, documented in
-    // validation/reports/atmosphere.md): at Z = 81 500 m Table 8 prints H = 80468.2 m', but
+    // KNOWN SOURCE DISCREPANCY (found when this test first ran): at
+    // Z = 81 500 m Table 8 prints H = 80468.2 m', but
     // eq. 18 gives 6356766·81500/6438266 = 80468.317 m' (→ 80468.3). Re-read at 400 dpi: the
     // print is unambiguous. Table I (p. 67) lists H = 80468 for the same Z, consistent with both.
     // Several other Table 8 H entries are truncated rather than rounded (e.g. 79980.858 → .8),

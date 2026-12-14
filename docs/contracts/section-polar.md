@@ -39,8 +39,7 @@ schema: [`schemas/section_polar-1.schema.json`](schemas/section_polar-1.schema.j
 JSON has no NaN. A point without a value is `null` in JSON and NaN in memory. The tokens
 `NaN`/`Infinity` are invalid in a document: writers use `allow_nan=False`, and the schema's root
 `$defs/finite` guard rejects them ([airfoil-project.md](airfoil-project.md), "Numbers"). A
-missing point is never interpolated or filled: consumers keep the gap (design §9.1). Rules (checked by
-`tests/test_contract_schemas.py::section_polar_semantic_errors`):
+missing point is never interpolated or filled: consumers keep the gap (design §9.1). Rules:
 - `state` is `failed` or `not_run` **if and only if** `cl`, `cd` or `cm` is null at that point.
 - `retried` and `converged_with_warnings` points carry values. Their numerical error is widened by
   the producer (design §9.1).

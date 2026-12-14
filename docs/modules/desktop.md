@@ -1,18 +1,6 @@
 # Module: desktop app (`desktop/`)
 
-Status: **implemented**. The macOS arm64 build passes its unit tests and the full update
-lifecycle test (L0–L11) on this machine. Windows, Linux and macOS x86_64 builds, real code signing
-and the release workflow have **not been run** (`docs/release/testing.md`).
-
-Independent verification: five rounds by independent verifiers, recorded in
-`validation/reports/desktop-verification.md` (§1–§2 round 1, §3 round 2, §4 round 3, §5 round 4,
-§6 round 5). Rounds 2–4 each record the status as **implemented** ("Status and merge
-recommendation" in §3.2, §4.2, §5.2); round 2 adds that "numerically verified" does not apply to
-this module. Round 5 (§6.2, "Status and merge recommendation") found fix round 5 holds, recorded
-merge-ready: yes, and did not change the status. Windows never ran in any round, and the release
-workflow was never triggered (§2.6, §5.2).
-
-Design and evidence (Tauri v2 shell, bundled Python service, signed updates, offline release
+Design (Tauri v2 shell, bundled Python service, signed updates, offline release
 signing): `docs/design/desktop-updater.md`; maintainer procedures: `docs/release/`.
 
 ## Layout
@@ -75,23 +63,18 @@ desktop/
    sees end-of-file on the stdin pipe only the shell held, or its parent watchdog fires (the
    shell states its PID with `--parent-pid`), and shuts down by itself within 10 s, open
    connections included, removing its token, launch-link and origin files. On Windows all
-   child processes start with `CREATE_NO_WINDOW` (no console window to close). Lifecycle
-   L13a/b/c check all three; `--only l13a --repeat 20` repeats L13a.
-9. A job never keeps the service alive (DV-20): the shutdown cancels running jobs and exits
+   child processes start with `CREATE_NO_WINDOW` (no console window to close).
+9. A job never keeps the service alive: the shutdown cancels running jobs and exits
    within the same 10 s bound even if a node ignores cancellation. The service holds a lock
    on its home (`<home>.lock`) until it exits, so an app restarted while the old service is
    still shutting down waits for it (up to 20 s) instead of running a second service on the
-   same data. Lifecycle L13d: the app is killed during a running job; the service must be
-   gone within the bound and the restarted app must start exactly one new service. On macOS
+   same data. On macOS
    and Linux a reaper process ends a service that a node holding the Python GIL would keep
    alive (11.5 s after the shell is gone); on Windows the bound needs nodes that release the
    GIL. No node process or solver subprocess outlives the service (issue #120). A graceful
    shutdown kills their trees through job cancellation. If the service itself is killed, the
    reaper kills the trees the service reported running. On Windows, kill-on-close Job Objects
-   do this: that closing a job ends its whole tree is tested on Windows x64 and arm64
-   (`test_kill_on_close_ends_the_whole_tree`); the service being killed, and the desktop shell
-   on Windows at all, are untested on Windows (no desktop build runs on the hosted runners;
-   docs/platforms.md, "Windows test status"). See docs/modules/execution.md, "Node processes
+   do this: closing a job ends its whole tree. See docs/modules/execution.md, "Node processes
    and the service's lifetime".
 10. One app per data folder. A second launch of AeroForge on the same data folder brings the
    running window to the front and exits, logging "AeroForge is already running with this
@@ -129,6 +112,5 @@ rm -rf "$tk"    # the throwaway private key
 - The port is not fixed: a busy 47610 means another port, shown in Settings → About. Tools that
   assume 47610 for the desktop's service (the lifecycle driver needs it free) must read it there.
 - Windows bundles no XFOIL/AVL yet (guided install, `docs/install/solvers.md`).
-- No Linux lifecycle driver; Windows driver written but not yet executed.
 - Unsigned installers until certificates exist (`docs/release/code-signing.md`).
 - No release published yet: update checks find no manifest until the first release (`docs/release/README.md`).

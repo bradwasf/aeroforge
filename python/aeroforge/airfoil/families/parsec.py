@@ -40,7 +40,7 @@ SOURCES = ("GREY-CONSTANTINE-2017",)
 _EXP = np.arange(1, 7) - 0.5  # j - 1/2
 _LOG_MAX = math.log(np.finfo(float).max)
 _TINY = np.finfo(float).tiny  # smallest normal double
-#: Right-hand sides with an entry beyond this are solved at a power-of-two scale (VD-14)
+#: Right-hand sides with an entry beyond this are solved at a power-of-two scale
 _SCALE_ABOVE = 2.0**512
 
 
@@ -63,8 +63,8 @@ def basis(x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
     overflows or underflows (``c_j`` beyond the double range from k ≈ 170, or the power outside
     the normal range) are recomputed as ``sign(c_j) exp(ln|c_j| + (j - 1/2 - k) ln x)`` with
     ``ln|c_j|`` from exact integers (relative error ≈ (|ln|c_j|| + |(j-1/2-k) ln x|)·ε). If the
-    true value of an entry at ``x > 0`` exceeds the double range, ``ValueError`` is raised
-    (VD-20): no ``inf`` is returned for ``x > 0``. At ``x = 0`` the derivatives with
+    true value of an entry at ``x > 0`` exceeds the double range, ``ValueError`` is raised:
+    no ``inf`` is returned for ``x > 0``. At ``x = 0`` the derivatives with
     ``j - 1/2 < k`` are ``±inf`` by definition (the limit), the others 0.
     """
     x = np.atleast_1d(finite_array("x", x))
@@ -96,7 +96,7 @@ def basis(x: np.ndarray | float, derivative: int = 0) -> np.ndarray:
             raise ValueError(
                 f"basis: the derivative of order {k} (derivative = {k}) of x^(j-1/2) at x = "
                 f"{xi!r} is about 10^{lg[i] / math.log(10.0):.1f}, beyond the double range "
-                "(overflow); see the schema bounds (VD-14, VD-20)"
+                "(overflow); see the schema bounds"
             )
         with np.errstate(under="ignore"):
             out[redo] = np.broadcast_to(sign, shape)[redo] * np.exp(lg)
@@ -128,7 +128,7 @@ class ParsecSurface:
     upper: bool = True
 
     def __post_init__(self) -> None:
-        # VD-21: validated and stored as floats, so Decimal/Fraction inputs behave exactly like
+        # validated and stored as floats, so Decimal/Fraction inputs behave exactly like
         # their float (the raw values used to reach the solve as an object array).
         for name in ("x_crest", "z_crest", "curvature_crest", "z_te", "slope_te", "le_radius"):
             object.__setattr__(self, name, finite_scalar(name, getattr(self, name)))
@@ -141,7 +141,7 @@ class ParsecSurface:
         power of two ``2^k`` that brings its largest entry into ``[1/2, 1)`` before the solve.
         ``‖M⁻¹‖_∞ ≈ 681`` at ``x_crest = 0.3`` (and finite for every ``0 < x_crest < 1``), so
         ``â`` cannot overflow, and whether ``a`` or an ordinate overflows is decided by its value,
-        not by how LAPACK's elimination happens to order its intermediates (VD-14: before,
+        not by how LAPACK's elimination happens to order its intermediates (before,
         ``z_crest = 1e305``, whose coefficients are at most 0.24·DBL_MAX and whose ordinates are
         at most 8·10⁻⁴·DBL_MAX, raised with Accelerate's ``dgesv`` and not with OpenBLAS's).
         A power-of-two scaling is exact, so for ``k = 0`` (every schema-valid surface) nothing
@@ -185,7 +185,7 @@ class ParsecSurface:
             "PARSEC coefficients overflow for these parameters (x_crest = "
             f"{self.x_crest:g}, z_crest = {self.z_crest:g}, curvature_crest = "
             f"{self.curvature_crest:g}, z_te = {self.z_te:g}, slope_te = {self.slope_te:g}, "
-            f"le_radius = {self.le_radius:g}); see the schema bounds (VD-14)"
+            f"le_radius = {self.le_radius:g}); see the schema bounds"
         )
 
     def coefficients(self) -> np.ndarray:
@@ -216,8 +216,7 @@ class ParsecSurface:
         check = out if derivative == 0 else out[xs > 0.0]
         if not np.all(np.isfinite(check)):
             raise ValueError(
-                "PARSEC surface ordinates overflow for these parameters; see the schema bounds "
-                "(VD-14)"
+                "PARSEC surface ordinates overflow for these parameters; see the schema bounds"
             )
         return out
 

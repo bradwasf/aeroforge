@@ -1,4 +1,4 @@
-//! Independent verification, round 2 (validation/reports/desktop-verification.md §3.1 A, B):
+//! Independent verification, round 2:
 //! the sidecar environment allow-list (DV-8) beyond the implementer's cases, and the bound of
 //! `service::stop` (O-9). Expectations were committed before these tests ran. Facts that are
 //! observations (not defects) say so in their names.

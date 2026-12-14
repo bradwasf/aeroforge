@@ -27,8 +27,7 @@ run or a human-raised quota can. Only the concurrency cap is answered with 429: 
 once one of the agent's runs finishes (issue #101). Only a person sets the quota, in Settings →
 Advanced → AI agent limits (the ``agent.*`` settings, see docs/mcp.md); no agent tool can change it.
 
-Defaults, chosen from what the repository's own studies need (tests and
-``validation/reports/mc-optimisation.md``):
+Defaults, chosen from what the repository's own studies and tests need:
 
 * 1000 cases: the largest experiment run through the service in the tests or the validation
   is M7's 400 samples (others: 3–64); 1000 leaves 2.5x headroom and is a tenth of the

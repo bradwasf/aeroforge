@@ -10,11 +10,11 @@ on the AFM files ("Adobe AFM notice") is superseded by it.
 This file collects, on the branch that uses matplotlib (`feat/control`, the `control` extra),
 the evidence behind the `matplotlib` override in `licenses/policy.toml`. Parts of it were
 produced on branches that are not merged here; those parts are **copied verbatim** below, with
-their provenance, so that the citation is valid on this branch (re-check nit N6). Nothing in the
-copied text was edited except Markdown heading levels.
+their provenance, so that the citation is valid on this branch. Nothing in the copied text was
+edited except Markdown heading levels.
 
-## 1. Service verification, §5 "Licence: matplotlib"
-Source: `validation/reports/service-verification.md`, branch `verify/service`, commit `c1f3154`
+## 1. Service module licence review, "Licence: matplotlib"
+Source: the service module's licence review, branch `verify/service`, commit `c1f3154`
 (independent reviewer of the service module, 2026-12-10). The section was written for the
 `report` extra of the service branch; the `report` extra does not exist on `feat/control`, where
 matplotlib is reached only through the `control` extra (python-control `Requires-Dist:
@@ -66,8 +66,8 @@ matplotlib>=3.6`). The licence findings do not depend on which extra pulls the p
 >
 > **Recommendation: accept matplotlib for the `report` extra.** No component of the closure is GPL-3.0-or-later-incompatible.
 
-## 2. Geometry verification, §4 (FreeType row)
-Source: `validation/reports/geometry-verification.md`, branch `verify/geometry`, commit
+## 2. Geometry module licence review (FreeType row)
+Source: the geometry module's licence review, branch `verify/geometry`, commit
 `b65a270` (independent reviewer of the geometry module, 2026-12-10), licence table of the `cad`
 extra:
 
@@ -90,8 +90,7 @@ The references that table cites are defined in `SOURCES.md` of that branch as:
 >   or GPLv2 "(any later version can be used also)".
 
 ## 3. Control path (this branch)
-`validation/reports/control-verification.md` §12.3 (re-check of PR #22, matplotlib / `control`-extra rows): the
-native libraries mapped into the process on the control path were measured with `lsof`
+The native libraries mapped into the process on the control path were measured with `lsof`
 (`_c_internal_utils`, `_image`, `_path`, `ft2font`, `_backend_agg`, `_macosx`, PIL `_imaging`
 plus 7 permissive dylibs, kiwisolver); **Qhull is not loaded** on that path either
 (`tests/verify_control_recheck_fixes.py::test_control_extra_control_path_does_not_load_qhull`).
@@ -100,7 +99,7 @@ plus 7 permissive dylibs, kiwisolver); **Qhull is not loaded** on that path eith
 The wheel ships 14 DejaVu TrueType fonts in `matplotlib/mpl-data/fonts/ttf/` with
 `mpl-data/fonts/ttf/LICENSE_DEJAVU` (99 lines, read 2026-12-10 from the installed 3.11.2 wheel).
 That file is not part of the dist-info `LICENSE`, so it was missing from the declared expression
-(re-check nit N6). Its content:
+Its content:
 - "Fonts are (c) Bitstream (see below). DejaVu changes are in public domain." —
   `LicenseRef-Public-Domain`.
 - The Bitstream Vera Fonts licence (2003): free redistribution and modification; modified fonts

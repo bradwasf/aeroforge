@@ -21,7 +21,7 @@ approx 0.5 (matches nalgebra's), proptest 1.11.
 | Package | Group | Purpose |
 |---|---|---|
 | numpy, scipy | runtime | arrays; ARE solvers, signal processing, optimisation, statistics |
-| fastapi (≥ 0.166, the tested floor), uvicorn, websockets, pydantic | `server` extra | local API for the web UI |
+| fastapi (≥ 0.166), uvicorn, websockets, pydantic | `server` extra | local API for the web UI |
 | matplotlib | `report` extra | report plots (SVG); licence accepted with evidence, `licenses/policy.toml` |
 | httpx | `ai` extra | optional assistant endpoint client |
 | mcp | `mcp` extra | MCP server for AI agents |
@@ -60,7 +60,7 @@ imports it (unmodified, dynamically loaded through AeroSandbox), which GPL-3.0-o
 ## External solver executables (optional; built locally, separate programs)
 | Program | Built by | Licence (source headers) | Toolchain | Size |
 |---|---|---|---|---|
-| AVL 3.52 | `scripts/build_avl.sh` → `.tools/bin/avl` | GPL-2.0-or-later (+ plotlib LGPL-2.0-or-later) | gfortran + C compiler, make; Windows: MSYS2/MinGW-w64 (documented, untested) | binary 0.74 MiB (macOS arm64); tarballs 6 MiB + build trees 20 MiB in `.tools/` for both |
+| AVL 3.52 | `scripts/build_avl.sh` → `.tools/bin/avl` | GPL-2.0-or-later (+ plotlib LGPL-2.0-or-later) | gfortran + C compiler, make; Windows: MSYS2/MinGW-w64 (docs/install/solvers.md) | binary 0.74 MiB (macOS arm64); tarballs 6 MiB + build trees 20 MiB in `.tools/` for both |
 | XFOIL 6.99 | `scripts/build_xfoil.sh` → `.tools/bin/xfoil` | GPL-2.0-or-later (+ plotlib LGPL-2.0-or-later) | as AVL | binary 0.70 MiB (macOS arm64) |
 
 Both are optional: adapters report them unavailable and their tests skip with the build
@@ -99,5 +99,4 @@ Recorded when the UI is scaffolded.
 | Open MPI 5.0.11 (MPI variant only) | built by `scripts/build_su2.sh --variant mpi` → `.tools/opt/openmpi-5.0.11/` | BSD-3-Clause-Open-MPI (+ bundled BSD components) | C compiler, make |
 | Construct2D 2.1.4 | `scripts/build_construct2d.sh` → `.tools/opt/construct2d-2.1.4/` | GPL-3.0-or-later | gfortran |
 
-Sizes, build times and the Windows route: docs/modules/airfoil-cfd-builds.md and
-validation/reports/airfoil-cfd-builds.md. Evidence: `licenses/policy.toml` (`ecosystem = "external"`).
+Sizes, build times and the Windows route: docs/modules/airfoil-cfd-builds.md. Evidence: `licenses/policy.toml` (`ecosystem = "external"`).

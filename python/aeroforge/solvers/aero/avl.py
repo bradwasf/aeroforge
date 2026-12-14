@@ -42,8 +42,7 @@ Conventions (docs/conventions.md):
 * **Components**: surfaces that join (a root or tip chord lying on another surface: T- or
   cruciform tail, winglet, fin on a wing) share one AVL ``COMPONENT`` index
   (:func:`junction_components`), as avl_doc prescribes; otherwise AVL's finite vortex core acts
-  across the junction and the result depends on the lattice (validation/reports/
-  cross-validation-aero.md §1.4).
+  across the junction and the result depends on the lattice.
 """
 
 from __future__ import annotations
@@ -113,7 +112,7 @@ SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 #: plus the executable SHA-256 in the settings blob). It is deliberately separate from the
 #: AeroSandbox translation version (``translate.TRANSLATION_VERSION``, added by PR #20), so
 #: that a change to one translation never invalidates, or silently reuses, tables of the other.
-#: History: ``"1"`` = PR #34 (verification rounds 1–3).
+#: History: ``"1"`` = PR #34.
 TRANSLATION_VERSION = "1"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
@@ -122,17 +121,16 @@ DERIV_VARS = (("alpha", "1/rad"), ("beta", "1/rad"), ("p", "1"), ("q", "1"), ("r
 
 #: Default lattice: 12 chordwise and 24 spanwise vortices per surface half, cosine spacing both
 #: ways (Cspace = Sspace = 1). Single wings: within 0.2 % of the 16 × 48 lattice on CL_α, x_np,
-#: Cl_p, Cm_q (validation/reports/cross-validation-aero.md). Wing + tail (tests/aero_canonical
+#: Cl_p, Cm_q. Wing + tail (tests/aero_canonical
 #: ``conventional``, α = 2°, V = 30 m/s): x_np 0.817 m against 0.849 m in the lattice-independent
 #: limit (−0.032 m, −2.4 % c̄), CL_α −0.9 %, Cm_q −0.9 %. The cause is AVL's finite vortex core
 #: between components (radius VRCOREW = 2 × the strip width of the influencing vortex, aic.f,
 #: avl.f defaults), not the resolution of the loading: with a 1e-4 core x_np stays within
 #: 0.8489–0.8492 m from the 6 × 12 to the 16 × 48 and 8 × 96 lattices, while the default core
-#: gives 0.797 → 0.845 m over the same refinement (validation/reports/avl-xfoil-verification.md,
-#: implementer resolution D3). Every run therefore carries a lattice-refinement error indicator
+#: gives 0.797 → 0.845 m over the same refinement. Every run therefore carries a lattice-refinement error indicator
 #: (:data:`CONVERGENCE_DEFAULTS`). ``vortex_core`` = (VRCOREC, VRCOREW) overrides AVL's core
 #: scale factors (``CORE`` keyword); ``None`` keeps AVL's defaults (0, 2).
-#: ``allow_uncored_overlap`` (round-4 defect N1d): accept a result for two surfaces that overlap
+#: ``allow_uncored_overlap``: accept a result for two surfaces that overlap
 #: inside the un-cored band (:data:`UNCORED_REL`) with lattices that do not coincide; such a
 #: result carries :data:`FLAG_UNCORED_OVERLAP` (status ``unverified``). Default: rejected.
 DEFAULT_OPTIONS: dict[str, Any] = {
@@ -145,7 +143,7 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "allow_uncored_overlap": False,
 }
 
-#: What ``<q>_num_err`` is (round-2 defect D9): an indicator of the discretisation error, not a
+#: What ``<q>_num_err`` is: an indicator of the discretisation error, not a
 #: bound. Reported in ``settings["lattice_study"]["num_err_kind"]``. See :func:`lattice_error`.
 NUM_ERR_KIND = "indicator"
 
@@ -228,12 +226,12 @@ class AvlGeometry:
     flags: list[ResultFlag] = field(default_factory=list)
     #: (VRCOREC, VRCOREW) written as AVL ``CORE`` (SRCORE 1.0 = avl.f default); None = defaults.
     vortex_core: tuple[float, float] | None = None
-    #: Pairs of surfaces overlapping inside the un-cored band (round-4 defect N1d): ``a``, ``b``,
+    #: Pairs of surfaces overlapping inside the un-cored band: ``a``, ``b``,
     #: ``distance`` [m], ``coincide`` (lattices coincide in projection), ``mismatch`` and ``tol``
     #: [m] (:func:`lattices_coincide`). Checked by the adapter after the run.
     uncored_overlaps: list[dict[str, Any]] = field(default_factory=list)
     #: Identity of the program that generated airfoil ordinates (XFOIL for NACA 5-digit
-    #: sections; round-4 defect K1b), or None.
+    #: sections), or None.
     ordinate_generator: dict[str, Any] | None = None
 
     @property
@@ -487,27 +485,27 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
     return {w: roots.setdefault(find(w), len(roots) + 1) for w in ids}
 
 
-# Mirroring rule (round-2 N1a/N1b; aligned with #20 in round 4, aero finding Q9). AVL uses the
+# Mirroring rule. AVL uses the
 # canonical model's single rule, ``translate.mirroring`` (owned by #20, copied verbatim from
 # feat/adapters-aero 66e3572; at the merge #20's translate.py replaces it, and any new #20
-# criterion, e.g. finding Q4, applies to both adapters). For ``symmetric = True``:
+# criterion applies to both adapters). For ``symmetric = True``:
 #
 # * every panel in the plane (|y_LE| ≤ IN_PLANE_TOL_REL · max chord at both ends) → written once,
 #   without YDUPLICATE, with a warning and the flag FLAG_IN_PLANE_MIRROR (AVL would otherwise
 #   solve a singular system: CL −6.9e26 or NaN totals);
 # * some panels in the plane, or a leading edge at y < −tol → SolverInputError;
 # * the whole leading-edge trace within NEAR_PLANE_REL · max chord of y = 0 (but not in it) →
-#   SolverInputError. Until round 4 AVL mirrored such a surface with a "warning" flag; the
+#   SolverInputError. Earlier versions of AVL's adapter mirrored such a surface with a "warning" flag; the
 #   surface and its image are two nearly coincident sheets whose CL and Cm are meaningless
-#   below about 1e-3 c (verifier §14.2 R2-9: CL 603 / 110 / 2.92 at 1e-6 / 1e-4 / 1e-3 c,
+#   below about 1e-3 c (CL 603 / 110 / 2.92 at 1e-6 / 1e-4 / 1e-3 c,
 #   against 0.0005 for the single fin), and #20 rejects the same model;
 # * otherwise YDUPLICATE 0.0.
 # ``mirroring`` is imported above. The rule's constants (IN_PLANE_TOL_REL, NEAR_PLANE_REL,
 # FLAG_IN_PLANE_MIRROR) are re-exported from ``translate`` on access (module ``__getattr__``
 # below), not imported: nothing in this module computes with them, so a rename or removal by
-# #20 (its pending finding Q4 changes the near-plane criterion) cannot break this module's
+# #20 (which may change the near-plane criterion) cannot break this module's
 # import at the merge; only code that asks ``avl`` for the old name fails, with an
-# AttributeError naming it (round-5 nit Q9-c).
+# AttributeError naming it.
 _SHARED_RULE_NAMES = ("IN_PLANE_TOL_REL", "NEAR_PLANE_REL", "FLAG_IN_PLANE_MIRROR")
 
 
@@ -517,12 +515,12 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 #: Former structured warning for a mirrored surface within NEAR_PLANE_REL of y = 0. No longer
-#: emitted (such a surface is rejected since round 4); kept so that consumers and tests that
+#: emitted (such a surface is now rejected); kept so that consumers and tests that
 #: look for the code still import it.
 FLAG_NEAR_PLANE_MIRROR = "avl.near_plane_mirror"
 
 
-#: Two separate surfaces *coincide* (round-3 defect N1c) when they lie on each other over an
+#: Two separate surfaces *coincide* when they lie on each other over an
 #: area: the largest separation of the two sheets over their common area (see
 #: :func:`surface_overlaps`) is at most this × the larger of their largest chords. That is the
 #: same coordinates entered twice (a duplicated surface, a component imported twice, a strake
@@ -535,55 +533,54 @@ COINCIDENT_TOL_REL = 1e-13
 #: each other with a largest separation below this × chord over their common area are
 #: *near-coincident*: flagged :data:`FLAG_NEAR_COINCIDENT`. 0.1 c is the sheet separation of the
 #: mirrored near-plane band (a surface within 0.05 c of y = 0 is 0.1 c from its image), which
-#: the shared mirroring rule rejects. Measured in it (verifier §16.2 R3-7): two
+#: the shared mirroring rule rejects. Measured in it: two
 #: coincident sheets give NaN (→ ``SolverError``), the single-sheet result, or garbage (CL 546,
 #: CY 1.3e11, or CY of the wrong sign at 1e-4 m), and AVL's COMPONENT grouping at 1e-3 c changes
-#: CY by 17 % across that distance (observation O3).
+#: CY by 17 % across that distance.
 NEAR_COINCIDENT_REL = 0.1
-#: The *un-cored band* (round-4 defect N1d): a near-coincident pair closer than this × chord is
+#: The *un-cored band*: a near-coincident pair closer than this × chord is
 #: usually one AVL COMPONENT (:func:`junction_components` groups two surfaces when a root or tip
 #: chord line of one lies within the same distance of the other), so AVL applies no vortex core
 #: between the two sheets. A control point of one sheet then sits at ≪ panel size from the
 #: other sheet's vortices, and the result is meaningful only when the two lattices coincide in
-#: projection (verifier §18.2: CY +37.9, +0.284, −0.245 against −0.100 for misaligned lattices;
+#: projection (e.g. CY +37.9, +0.284, −0.245 against −0.100 for misaligned lattices;
 #: −0.1003 when aligned). A near-coincident pair that :func:`junction_components` put in one
 #: COMPONENT through other surfaces is in the band too. Two surfaces this close whose root and
 #: tip chord lines do not lie on each other (an X planform) stay separate COMPONENTs; AVL then
-#: applies its core between them, with a radius far larger than their distance (round-6 nit
-#: MSG-X). No evidence shows that model right either, so they are in the band as well; the
+#: applies its core between them, with a radius far larger than their distance.
+#: No evidence shows that model right either, so they are in the band as well; the
 #: warning text says which case applies.
 UNCORED_REL = 1e-3
-#: Near-area rule (round-6 defect N1h), for a surface over itself only. Where a surface folds
+#: Near-area rule, for a surface over itself only. Where a surface folds
 #: back on itself (a hairpin: two panels on the same side of their shared section), the two
 #: sheets meet at the shared section; the largest separation over the common area then says
 #: nothing about the part near the joint, where they touch. Such a surface is also flagged when
 #: its *near area* W (the area over which the sheets are closer than
-#: :data:`NEAR_COINCIDENT_REL` · c) is at least this × c². Calibrated on 128 AVL cases (report
-#: §23.1, ground truth of verifier §22.1): every AVL-broken hairpin had W ≥ 0.287 c², every
+#: :data:`NEAR_COINCIDENT_REL` · c) is at least this × c². Calibrated on 128 AVL cases: every AVL-broken hairpin had W ≥ 0.287 c², every
 #: converged one-surface joined wing W ≤ 0.184 c²; 0.23 is the midpoint of that gap, rounded
 #: down. The rule adds to the largest-separation rule and replaces none of it: the
 #: pre-registered version also exempted sheets that meet at an angle (to pass converging
-#: joined wings, FP-J) and missed four AVL-broken folds of the verifier's sets that the
-#: largest-separation rule catches (report §23.3), so joined wings stay flagged
+#: joined wings, FP-J) and missed four AVL-broken folds of the calibration sets that the
+#: largest-separation rule catches, so joined wings stay flagged
 #: conservatively. Two surfaces of one COMPONENT keep the largest-separation rule alone (the
 #: area term there flagged converging joined wings and C-wing extensions written as their own
-#: surface, report §23.3).
+#: surface).
 FOLD_NEAR_AREA_REL = 0.23
 #: Largest angle between the two sheets' normals for the overlap tests. A surface crossing
 #: another steeply (a fin through a wing) meets it on a line, not over an area.
 PARALLEL_MAX_DEG = 30.0
 #: Two panels overlap only where a point lies inside both by more than this × the respective
-#: panel's largest edge (both inset, then clipped; round-4 defects N1e, N1f): panels that abut
+#: panel's largest edge (both inset, then clipped): panels that abut
 #: (a cranked wing entered as two surfaces, a winglet on a wing tip, consecutive panels of one
 #: surface) share an edge and do not overlap. 1 µm on 1 m: ~1e10 × the round-off of
 #: coordinates in metres, ≪ any real overlap. A literal, deliberately not tied to the mirroring
-#: rule's in-plane tolerance (same value today, owned by #20; round-5 nit Q9-c).
+#: rule's in-plane tolerance (same value today, owned by #20).
 EDGE_TOL_REL = 1e-6
 #: Structured warning: two separate surfaces nearly coincide, or a surface lies over itself
-#: (see :func:`surface_overlaps`). The message depends on the distance (fix round 5, nit MSG).
+#: (see :func:`surface_overlaps`). The message depends on the distance.
 #: In the un-cored band (one AVL COMPONENT) the result can be singular or meaningless. For
 #: separate COMPONENTs AVL applies its vortex core between the sheets, and the result is
-#: regular but can converge slowly. The verifier (report §20.2 R5-4) measured this on a
+#: regular but can converge slowly, e.g. on a
 #: slotted flap 0.02 c below the main wing: the drift is spanwise (Cm 16.8 / 6.9 / 2.4 % per
 #: doubling of nspan from 24 strips; < 0.01 % per chordwise doubling). It comes from the
 #: inter-component core, whose radius scales with the strip width: with the core off
@@ -718,7 +715,7 @@ def _pair_separation(pa: _Panel, pb: _Panel) -> tuple[float, float, bool]:
 
     ``pb`` is projected on the plane of ``pa`` and clipped by ``pa``; the separation (distance
     to the plane of ``pb``) is linear over the common polygon, so its largest value is at a
-    vertex. Exact for the panels, independent of sample placement (round-4 defect N1f: a line
+    vertex. Exact for the panels, independent of sample placement (a line
     contact has a large largest separation). The overlap is *strict* when some point lies
     inside both projections by more than :data:`EDGE_TOL_REL` × the respective panel's largest
     edge (both polygons inset, then clipped): exact detection of any overlap, however narrow,
@@ -755,7 +752,7 @@ def _band_area(poly: list[np.ndarray], sig: tuple[float, float, float], t: float
 
 @dataclass(frozen=True)
 class SurfaceOverlap:
-    """Two separate surfaces, or one surface and itself (``a == b``, round-5 defect N1g), that
+    """Two separate surfaces, or one surface and itself (``a == b``), that
     lie over each other (see :func:`surface_overlaps`)."""
 
     a: str
@@ -781,7 +778,7 @@ def _candidate_pairs(pas: Sequence[_Panel], pbs: Sequence[_Panel], c: float, sam
     prefilter of :func:`surface_overlaps`: both panels non-degenerate, normals within
     :data:`PARALLEL_MAX_DEG`, bounding boxes closer than :data:`NEAR_COINCIDENT_REL` · c /
     cos(:data:`PARALLEL_MAX_DEG`). Exactly the conditions of the former per-pair loop, evaluated
-    with numpy in blocks of rows (round-6 cost observation: the loop was O(n²) in Python, 3.2 s
+    with numpy in blocks of rows (the loop was O(n²) in Python, 3.2 s
     at 2 400 panels), in the same row-major order."""
     if not pas or not pbs:
         return []
@@ -836,7 +833,7 @@ def _sheet_distance(pas: Sequence[_Panel], pbs: Sequence[_Panel], c: float, same
         # W, exact: the whole area when the pair lies within t, none when it is beyond t
         # everywhere. A gap uniform to within the separation resolution (COINCIDENT_TOL_REL · c)
         # takes the largest-separation decision too: clipping a plane of near-zero slope at t
-        # would let round-off decide all or nothing (a gap of exactly t, round 6).
+        # would let round-off decide all or nothing (a gap of exactly t).
         if dmax < t:
             out.near_area += ar
         elif smin < t and dmax - smin > COINCIDENT_TOL_REL * c:
@@ -845,12 +842,12 @@ def _sheet_distance(pas: Sequence[_Panel], pbs: Sequence[_Panel], c: float, same
 
 
 def _fold_near(sh: _Sheets, c: float) -> bool:
-    """A surface over itself is near-coincident (round 6: either rule)."""
+    """A surface over itself is near-coincident."""
     return sh.d < NEAR_COINCIDENT_REL * c or sh.near_area >= FOLD_NEAR_AREA_REL * c * c
 
 
 def _near_area_text(sh: _Sheets, c: float) -> str:
-    """Message fragment when the near-area rule decided (round-6 defect N1h)."""
+    """Message fragment when the near-area rule decided."""
     if sh.d < NEAR_COINCIDENT_REL * c:
         return ""
     return (f"; where the sheets meet they are closer than {NEAR_COINCIDENT_REL:g} of the "
@@ -863,10 +860,10 @@ def _span_text(p: _Panel) -> str:
             f"({p.v[3][1]:.4g}, {p.v[3][2]:.4g}) m")
 
 
-#: Consequence stated in the N1g warning of the AVL path (verifier §20.2 N1g).
+#: Consequence stated in the AVL path's warning for a surface over itself.
 FOLD_AVL_NOTE = ("Within one surface AVL applies no vortex "
                  "core, so the result can be the single-sheet one, NaN or meaningless "
-                 "(verifier §20.2 N1g: CL 0.225, CD −0.0017 against 0.400, 0.0066 for the "
+                 "(e.g. CL 0.225, CD −0.0017 against 0.400, 0.0066 for the "
                  "same planform in order)")
 
 
@@ -885,7 +882,7 @@ def surface_self_overlap(wid: str, sections: Sequence[tuple[Sequence[float], flo
                          warnings: list[str], flags: list[ResultFlag], *,
                          code: str = FLAG_NEAR_COINCIDENT, consequence: str = FOLD_AVL_NOTE
                          ) -> SurfaceOverlap | None:
-    """Round-5 defect N1g / round-6 N1h for one surface, solver-neutral (#46).
+    """A surface over itself (the separation and near-area rules), solver-neutral (#46).
 
     ``sections`` are (leading edge, chord) in the order entered, chords along +x (AVL's
     layout; the check is on the chord-line sheet, untwisted). Every pair of the surface's
@@ -931,9 +928,9 @@ def surface_self_overlap(wid: str, sections: Sequence[tuple[Sequence[float], flo
 def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[str],
                      flags: list[ResultFlag],
                      components: Mapping[str, int] | None = None) -> list[SurfaceOverlap]:
-    """Find surfaces that lie over each other or over themselves (defects N1c–N1g).
+    """Find surfaces that lie over each other or over themselves.
 
-    *Detection* (exact, round-4 follow-up): every pair of surfaces (both halves of mirrored
+    *Detection* (exact): every pair of surfaces (both halves of mirrored
     ones), and every pair of section-to-section panels whose normals are within
     :data:`PARALLEL_MAX_DEG`, is tested. A bounding-box prefilter skips panel pairs farther
     apart than :data:`NEAR_COINCIDENT_REL` · c / cos(:data:`PARALLEL_MAX_DEG`): their
@@ -944,7 +941,7 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
     overlap of any width or position is therefore found, while panels that only share an edge
     (junctions, cranked wings as two surfaces, winglets) do not overlap.
 
-    *Within one surface* (round-5 defect N1g): the same test runs on every pair of panels of
+    *Within one surface*: the same test runs on every pair of panels of
     each surface's written half, adjacent pairs included. Consecutive panels share a section
     and lie on opposite sides of it, so they do not overlap; a surface whose leading-edge trace
     folds back (sections entered out of order: root, tip, mid) has two panels on the same side,
@@ -954,13 +951,14 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
 
     *Classification* (exact): for each overlapping panel pair, the largest separation of the
     two sheets over their common area (:func:`_pair_separation`); d is the smallest of these
-    over the panel pairs, c the larger of the two largest chords (the surface's own for N1g).
+    over the panel pairs, c the larger of the two largest chords (for a surface over itself, its
+    own).
 
     * d ≤ :data:`COINCIDENT_TOL_REL` · c → ``SolverInputError`` naming the surface(s);
     * d < :data:`NEAR_COINCIDENT_REL` · c → warning and :data:`FLAG_NEAR_COINCIDENT`; for a
       surface over itself also when its near area W (where the sheets are closer than
       :data:`NEAR_COINCIDENT_REL` · c, exact, :func:`_band_area`) is at least
-      :data:`FOLD_NEAR_AREA_REL` · c² (round-6 defect N1h: a hairpin fold);
+      :data:`FOLD_NEAR_AREA_REL` · c²;
     * d ≤ :data:`UNCORED_REL` · c, or near-coincident within one AVL COMPONENT
       (``components``; always so for a surface over itself, amake.f SDUPL/aic.f VVOR) →
       returned as ``uncored``; the caller checks the lattices (:func:`lattices_coincide`, not
@@ -972,7 +970,7 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
     panels = {wid: [_Panel(q) for q in _lattice_quads(srf)] for wid, srf in surfaces}
     cmax = {wid: max(sec.chord for sec in srf.sections) for wid, srf in surfaces}
     out: list[SurfaceOverlap] = []
-    for wid, srf in surfaces:  # N1g: a surface over itself (written half; the image mirrors it)
+    for wid, srf in surfaces:  # a surface over itself (written half; the image mirrors it)
         ov = surface_self_overlap(wid, [(sec.le, sec.chord) for sec in srf.sections],
                                   warnings, flags)
         if ov is not None:
@@ -1003,7 +1001,7 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                 "against a coefficient bound), and it changes discontinuously where AVL's "
                 f"COMPONENT grouping ({UNCORED_REL:g} chord) switches. Check that both surfaces "
                 "are intended")
-        elif uncored:  # round-6 nit MSG-X: closer than UNCORED_REL, separate COMPONENTs
+        elif uncored:  # closer than UNCORED_REL, separate COMPONENTs
             msg = head + (
                 f"They are closer than {UNCORED_REL:g} chord but are written as separate AVL "
                 "COMPONENTs (no root or tip chord line of one lies on the other, e.g. surfaces "
@@ -1016,7 +1014,7 @@ def surface_overlaps(surfaces: Sequence[tuple[str, AvlSurface]], warnings: list[
                 "They are separate AVL COMPONENTs, so AVL applies its vortex core between them "
                 "(scaled with the strip width): the result is regular, but where the gap is "
                 "small against the strips it can converge slowly with the spanwise lattice and "
-                "depend on the core model (verifier §20.2 R5-4: a flap 0.02 c below the main "
+                "depend on the core model (e.g. a flap 0.02 c below the main "
                 "wing changes Cm by 17 % per doubling of nspan at 24 strips; with the core off "
                 "it converges at once). Check the lattice study (avl.lattice_unconverged), "
                 "raise nspan, and check that both surfaces are intended")
@@ -1193,7 +1191,7 @@ def avl_lattice(srf: AvlSurface) -> AvlLattice:
 
 
 def lattices_coincide(sa: AvlSurface, sb: AvlSurface) -> tuple[bool, float, float]:
-    """Do the vortex lattices of two overlapping surfaces coincide in projection (N1d)?
+    """Do the vortex lattices of two overlapping surfaces coincide in projection?
 
     Every element of one surface whose control point lies over the other surface (projected
     on its panels, :data:`EDGE_TOL_REL` inside) must have a counterpart in the other surface's
@@ -1349,7 +1347,7 @@ def aircraft_to_avl(
                                 "between defining sections; blending not implemented)")
             out_secs.append(AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
                                        ainc_deg=math.degrees(twist), airfoil=af))
-        # Section order (validation/reports/geometry-verification.md §9 RC1): AVL's strip
+        # Section order: AVL's strip
         # normal is x̂ × ŝ with ŝ from one section to the next (amake.f ENSY/ENSZ), and it
         # defines the camber side and the positive-incidence sense (avl_doc "SECTION": "the
         # section order sets the direction for positive incidence"). The canonical convention
@@ -1427,7 +1425,7 @@ def aircraft_to_avl(
     for ov in surface_overlaps(list(by_id.items()), warnings, flags, comps):
         if not ov.uncored:
             continue
-        if ov.a == ov.b:  # N1g: no lattice-coincidence check for a surface over itself
+        if ov.a == ov.b:  # no lattice-coincidence check for a surface over itself
             uncored.append({"a": ov.a, "b": ov.b, "distance": ov.distance, "coincide": False,
                             "mismatch": math.nan, "tol": math.nan, "self": True})
             continue
@@ -1456,7 +1454,7 @@ def aircraft_to_avl(
 
 
 def _generator_identity(gen: Any) -> dict[str, Any] | None:
-    """Identity of an ordinate generator (round-4 defect K1b): ``gen.solver_identity()`` when
+    """Identity of an ordinate generator: ``gen.solver_identity()`` when
     the callable provides it (``xfoil.naca_coordinates`` does), else its qualified name."""
     ident = getattr(gen, "solver_identity", None)
     if callable(ident):
@@ -1496,7 +1494,7 @@ def mass_file_text(aircraft: Any) -> str:
 #: One AVL MRF number. AVL writes every MRF value with the Fortran edit descriptor ``ES23.15``
 #: (``aoutmrf.f``). gfortran prints a value whose decimal exponent needs three digits *without*
 #: the exponent letter (``1.234000000000000+100``, ``1.5…-120``), prints NaN as ``NaN`` and
-#: infinities as ``Infinity`` (round-3 defect D8c, §16.2). All forms are numbers here; the
+#: infinities as ``Infinity``. All forms are numbers here; the
 #: non-finite ones are rejected where values are used (:func:`_require_finite`).
 _NUM = re.compile(r"^[-+]?(\d+\.?\d*|\.\d+)([eEdD][-+]?\d+|[-+]\d{3,})?$"
                   r"|^[-+]?(nan|inf|infinity)$", re.IGNORECASE)
@@ -1542,7 +1540,7 @@ def parse_mrf_values(text: str) -> dict[str, Any]:
     Every ``|`` line of an MRF file carries only numbers left of the bar (the title, the only
     free text AVL echoes, is written without ``|``: :meth:`AvlGeometry.to_avl_text`). A line
     whose left side does not parse, or whose value count does not match its names, raises
-    :class:`SolverError` instead of being dropped (round-3 defect D8c).
+    :class:`SolverError` instead of being dropped.
     """
     out: dict[str, Any] = {}
     for line in text.splitlines():
@@ -1607,10 +1605,10 @@ def parse_mrf_strips(text: str) -> dict[str, np.ndarray]:
 
     Each surface block states its spanwise strip count (``Surface #, # Chordwise,
     # Spanwise, First strip``); a block with a different number of parsed rows, a strip row with
-    a token that is not a number, or a non-finite value raises :class:`SolverError` (round-3
-    defect D8c: a dropped row used to leave the strip arrays silently short). The file's
+    a token that is not a number, or a non-finite value raises :class:`SolverError` (a
+    dropped row used to leave the strip arrays silently short). The file's
     ``<n> | surfaces`` header must match the number of ``SURFACE`` blocks, and a strip header or
-    row before the first ``SURFACE`` raises too (round-4 nit D8c-s).
+    row before the first ``SURFACE`` raises too.
     """
     rows: list[list[float]] = []
     surf: list[int] = []
@@ -1707,9 +1705,8 @@ def solver_identity(executable: Path | str, sha256: str | None, version: str | N
     and SHA-256 actually run, the banner version and (AVL) the translation version.
 
     When the executable is a wrapper script, ``script_targets`` lists the programs it names,
-    with their SHA-256 (round-4 nit K1-n). When airfoil ordinates came from another program
-    (XFOIL for NACA 5-digit sections in AVL), ``ordinate_generator`` is that program's identity
-    (round-4 defect K1b)."""
+    with their SHA-256. When airfoil ordinates came from another program
+    (XFOIL for NACA 5-digit sections in AVL), ``ordinate_generator`` is that program's identity."""
     ident: dict[str, Any] = {"executable": str(executable), "executable_sha256": sha256,
                              "version": version}
     targets = script_targets(executable)
@@ -1792,7 +1789,7 @@ _DOMAIN = (
 AVL_LIMITS = {"NVMAX": 5000, "NSMAX": 500, "NFMAX": 100, "NDMAX": 30}
 
 
-#: Structured warning (round-6 defect L1): the lattice study raised a surface's ``nspan`` so
+#: Structured warning: the lattice study raised a surface's ``nspan`` so
 #: that its coarsest level (nspan / 4) can place every section; the reported result is on the
 #: raised lattice.
 FLAG_LATTICE_ADJUSTED = "avl.lattice_adjusted"
@@ -1800,7 +1797,7 @@ FLAG_LATTICE_ADJUSTED = "avl.lattice_adjusted"
 
 def _placeable(srf: AvlSurface, nspan: int) -> bool:
     """Can AVL place every section of ``srf`` with ``nspan`` strips per half (:func:`avl_lattice`
-    reproduces AVL's own refusal exactly, verifier §22.2 L1)?"""
+    reproduces AVL's own refusal exactly)?"""
     try:
         avl_lattice(replace(srf, nspan=int(nspan)))
     except SolverInputError:
@@ -1809,7 +1806,7 @@ def _placeable(srf: AvlSurface, nspan: int) -> bool:
 
 
 def _check_placeable(geom: AvlGeometry, wids: Sequence[str]) -> None:
-    """Round-6 defect L1: refuse a lattice that AVL cannot place before running AVL, naming the
+    """Refuse a lattice that AVL cannot place before running AVL, naming the
     surface and the smallest ``nspan`` that works (AVL itself only stops, and the adapter used to
     report a missing force file)."""
     for wid, srf in zip(wids, geom.surfaces, strict=True):
@@ -1827,7 +1824,7 @@ def _check_placeable(geom: AvlGeometry, wids: Sequence[str]) -> None:
 
 
 def _study_nspan(geom: AvlGeometry, wids: Sequence[str]) -> dict[str, int | None]:
-    """Round-6 defect L1: for each surface whose study levels (nspan / 4, / 2, / 1) cannot all be
+    """For each surface whose study levels (nspan / 4, / 2, / 1) cannot all be
     placed, the smallest nspan = 4 m whose levels m, 2 m, 4 m all can (refinement ratio stays
     exactly 2), or None if none within AVL's strip limit. Surfaces that need nothing are
     omitted."""
@@ -1981,7 +1978,7 @@ class AvlAdapter:
                         "the study's coarsest lattice (nspan / 4) cannot place every section of "
                         f"{', '.join(map(repr, stuck))} at any nspan within AVL's strip limit")
                 else:
-                    if adj:  # round-6 defect L1: raise nspan so that nspan / 4 places the sections
+                    if adj:  # raise nspan so that nspan / 4 places the sections
                         options = {**options, "nspan_by_surface": {
                             **dict(options.get("nspan_by_surface") or {}), **adj}}
                         geom = aircraft_to_avl(aircraft, mref, options, xfoil_naca5=n5)
@@ -2173,8 +2170,7 @@ class AvlAdapter:
         flags = [ResultFlag(
             code="avl.no_experimental_benchmark",
             message="AVL has not been compared with experiment in AeroForge, so its model-form "
-                    "uncertainty is unknown; evidence so far is code-to-code "
-                    "(validation/reports/cross-validation-aero.md)")]
+                    "uncertainty is unknown")]
         flags += list(g.flags)
         xnp = [k for k in ("x_np_struct", "x_np_avl_struct")
                if k in vals and not np.all(np.isfinite(vals[k]))]
@@ -2234,7 +2230,7 @@ class AvlAdapter:
     @staticmethod
     def _check_uncored_overlaps(case: AvlCase, flags: list[ResultFlag],
                                 warnings: list[str]) -> None:
-        """Round-4 defect N1d: reject (or, with ``options["allow_uncored_overlap"]``, flag
+        """Reject (or, with ``options["allow_uncored_overlap"]``, flag
         ``unverified``) surfaces that overlap inside the un-cored band with lattices that do not
         coincide, at any lattice of the run (reported and study levels).
 
@@ -2258,8 +2254,8 @@ class AvlAdapter:
             for (a, b), u in seen.items())
         why = ("within one AVL COMPONENT AVL applies no vortex core between them (closer than "
                f"{UNCORED_REL:g} chord as separate COMPONENTs, its core is far larger than the "
-               "gap), so its result is meaningful only when the two lattices coincide (verifier "
-               "§18.2: CY +37.9, +0.284 or −0.245 against −0.100)")
+               "gap), so its result is meaningful only when the two lattices coincide (e.g. "
+               "CY +37.9, +0.284 or −0.245 against −0.100)")
         if not case.options.get("allow_uncored_overlap", False):
             raise SolverInputError(
                 f"{desc}. {why}. Merge the surfaces into one, give them identical sections and "
@@ -2359,10 +2355,10 @@ def _coarsened(options: Mapping[str, Any], f: int) -> dict[str, Any]:
     return out
 
 
-#: Round-off floor of the lattice study (round-2 defect D10), relative to the quantity's
+#: Round-off floor of the lattice study, relative to the quantity's
 #: reference scale (see :func:`lattice_error`). AVL runs in double precision and writes 16
 #: significant digits to its MRF files; quantities that vanish by symmetry come out at
-#: 1e-17 … 2e-16 (validation/reports/avl-xfoil-verification.md §14.2 R2-1, R2-4). 1e-10 is six
+#: 1e-17 … 2e-16. 1e-10 is six
 #: orders of magnitude above that round-off and six below the study's absolute tolerance floor
 #: (``CONVERGENCE_DEFAULTS["abs_floor"]`` = 1e-4), so it can neither be crossed by round-off nor
 #: hide a discretisation change that matters.
@@ -2376,21 +2372,20 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
 
     ``f1`` is the coarsest lattice, ``f4`` the reported one. Returns ``(error, observed order,
     converged)`` elementwise. The error is an indicator of the size of the discretisation
-    error, **not a bound** (round-2 defect D9): AVL's chordwise and spanwise errors can have
+    error, **not a bound**: AVL's chordwise and spanwise errors can have
     opposite signs and partly cancel between the study lattices, so no estimate from one
     sequence refined in both directions at once bounds the error. Measured on the tapered-swept
     wing (3x6/6x12/12x24 against 24x96): the indicator still under-estimates CDi_trefftz,
-    CY_r and Cl_r by about 5× (validation/reports/avl-xfoil-verification.md, implementer
-    resolution of round 2). On seven held-out TN 1270 wings it under-estimates CL_alpha by
+    CY_r and Cl_r by about 5×. On seven held-out TN 1270 wings it under-estimates CL_alpha by
     up to 70× (true error 5.7e-4 /rad, 1.1e-4 relative, wing 2.5-12-44.24) and CD by up
     to 19×. No per-direction, signed or envelope alternative met the
-    pre-registered selection rule (#39 round 2, docs/modules/avl-xfoil.md,
+    pre-registered selection rule (#39, docs/modules/avl-xfoil.md,
     validation/reports/aero62r2-d9-eval.json).
 
     * round-off: if both changes d1 = f1 − f2 and d2 = f2 − f4 are at most
       :data:`ROUND_OFF_REL` × S, with S = max(``scale``, |f1|, |f2|, |f4|), the quantity is
       unchanged to round-off (e.g. it vanishes by symmetry). The error is the larger change and
-      it counts as converged, whatever the sign pattern (D10). ``scale`` is the reference scale
+      it counts as converged, whatever the sign pattern. ``scale`` is the reference scale
       of the quantity (1 for coefficients and derivatives, which are normalised by q S, S c̄ or
       S b; c̄ for lengths), so a quantity that is zero does not get a zero floor.
     * monotone (d1, d2 of one sign): observed order p = log2(d1/d2). For p < 0.5 the sequence
@@ -2399,7 +2394,7 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
       is the larger (0.5 ≤ p < 1). For p ≥ 1 the indicator is |d2|, i.e. it never assumes a
       better order than 1. The coarse lattices (3 chordwise panels at the default) are
       pre-asymptotic: the tapered wing gives observed orders of 3.8-7.3 where the next
-      refinement changes the value by more than d2 (D9). Trusting such orders made
+      refinement changes the value by more than d2. Trusting such orders made
       |d2|/(2^p − 1) under-estimate by up to 80×.
     * not monotone (a sign change or a zero difference): order NaN. If the change decays
       (|d2| < |d1|), |d2| is a conservative estimate. For an alternating sequence converging
@@ -2471,18 +2466,18 @@ def _unit_of(k: str) -> str:
     return "1"
 
 
-#: Below this |CN_α| [1/rad] the neutral point is undefined (verifier observation O2): the
+#: Below this |CN_α| [1/rad] the neutral point is undefined: the
 #: normal-force slope is round-off, as on a model whose only surface is a fin (measured CN_α
 #: ~1e-17; x_np then came out NaN or as 6.83 m of round-off garbage). 1e-6 is the slope of a
 #: thin wing of 1.6e-7 S_ref (2π per radian per unit area), far below any real surface.
 CN_ALPHA_MIN = 1e-6
 #: Structured warning: x_np_struct / x_np_avl_struct are NaN (|CN_α| ≤ :data:`CN_ALPHA_MIN`).
 FLAG_NP_UNDEFINED = "avl.neutral_point_undefined"
-#: Round-4 observation O4: x_np_struct = x_ref − Cm_α c̄ / CN_α with CN_α = CL_α cos α − CL sin α
+#: x_np_struct = x_ref − Cm_α c̄ / CN_α with CN_α = CL_α cos α − CL sin α
 #: + CD_α sin α + CD cos α. Its condition number κ = Σ|term| / |CN_α| (≥ 1) is the factor by which
 #: a relative error of the terms reaches CN_α, hence x_np − x_ref.
 #:
-#: Threshold, derived from tolerances fixed in round 1 (not from the measurements below): the
+#: Threshold, derived from tolerances fixed in advance (not from the measurements below): the
 #: lattice study certifies each term to ``CONVERGENCE_DEFAULTS["rel_tol"]`` = 1 %, which is half
 #: of the 2 % AVL ↔ AeroSandbox model-form budget on CL_α (:data:`MODEL_FORM_TOL_CLA`). A
 #: converged set of terms keeps CN_α inside that budget only while κ · 1 % ≤ 2 %, i.e. κ ≤ 2;
@@ -2490,7 +2485,7 @@ FLAG_NP_UNDEFINED = "avl.neutral_point_undefined"
 #: convergence check, so x_np_struct is flagged. (κ > 2 also means more than half of the summed
 #: magnitude cancels.)
 #:
-#: Measured (report §19.4): wings (conventional, tapered; α −5 … 15°, β 0 or 10°) κ ≤ 1.17; fins
+#: Measured: wings (conventional, tapered; α −5 … 15°, β 0 or 10°) κ ≤ 1.17; fins
 #: canted 60 … 89.9° at β = 0 κ = 1.00; a fin canted 80° at β 2° κ 1.06 (x_np 0.53 m vs AVL
 #: 0.52); 80° at β 10° κ 2.22 (1.21 vs 0.85); 89° at β 2° κ 5.6 (2.04 vs 0.79); 89.9° at β 2° κ 275
 #: (10.7 vs 0.33). A flapped wing at CL 3.8 … 4.6 (α 20 … 30°, beyond any real CL_max) reaches
@@ -2499,7 +2494,7 @@ NP_COND_MAX = MODEL_FORM_TOL_CLA / CONVERGENCE_DEFAULTS["rel_tol"]
 #: Structured warning: x_np_struct is ill-conditioned (:data:`NP_COND_MAX`).
 FLAG_NP_ILL_CONDITIONED = "avl.neutral_point_ill_conditioned"
 
-#: Output sanity bound (round-3 defect N1c, second line of defence). In linear lifting-surface
+#: Output sanity bound. In linear lifting-surface
 #: theory the normal-force slope of a planar surface, per unit of its own planform area, is at
 #: most the thin-airfoil value 2π per radian (finite span only lowers it). The effective
 #: incidence of a run (α, β, rates, twist, camber, deflections) stays well below 1 rad. So a
@@ -2558,7 +2553,7 @@ def _check_coefficient_bounds(out: Mapping[str, float], g: AvlGeometry) -> None:
 
 
 def derivative_bounds(g: AvlGeometry) -> dict[str, float]:
-    """Bound per derivative variable and coefficient family (round-4 defect N1d, second line).
+    """Bound per derivative variable and coefficient family.
 
     The coefficient bound :func:`coefficient_bounds` is a slope per radian of effective
     incidence times 1 rad, so it bounds the derivatives with respect to angles (α, β, control
@@ -2614,7 +2609,7 @@ _FT_REQUIRED = ("Alpha", "Beta", "CXtot", "CYtot", "CZtot", "Cltot", "Cmtot", "C
 def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
                    ref: Reference) -> dict[str, Any]:
     ft = parse_mrf_values(rec["ft"])
-    # Round-2 defect D8b: AVL prints "NaN" when its system is singular (e.g. two coincident
+    # AVL prints "NaN" when its system is singular (e.g. two coincident
     # vortex sheets). Those tokens are not numbers, so the parser drops the lines and the
     # totals are missing; report that as a solver failure rather than a KeyError.
     missing = [k for k in _FT_REQUIRED if k not in ft or not math.isfinite(ft[k])]
@@ -2684,18 +2679,18 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
             out[f"Cn_{v}"] = body_d["Cn"][v]
         cn_a = (out["CL_alpha"] * ca - out["CL"] * sa + out["CD_alpha"] * sa + out["CD"] * ca)
         out["CN_alpha"] = float(cn_a)
-        # Neutral point (verifier observation O2): undefined when the normal-force slope is
+        # Neutral point: undefined when the normal-force slope is
         # round-off (a model with no surface that lifts with alpha, e.g. a fin alone). Both
         # neutral points are then NaN, and normalize() flags them avl.neutral_point_undefined.
         defined = abs(cn_a) > CN_ALPHA_MIN
         out["x_np_struct"] = (float(ref.moment_ref_struct[0] - out["Cm_alpha"] * ref.cbar / cn_a)
                               if defined else math.nan)
-        # O4: condition number of the sum CN_alpha (normalize() flags it above NP_COND_MAX)
+        # condition number of the sum CN_alpha (normalize() flags it above NP_COND_MAX)
         terms = (out["CL_alpha"] * ca, out["CL"] * sa, out["CD_alpha"] * sa, out["CD"] * ca)
         out["_cn_alpha_cond"] = (sum(abs(x) for x in terms) / abs(cn_a)) if defined else math.nan
         k = "Xnp" if "Xnp" in st else next((k for k in st if k.endswith("Xnp")), None)
         if defined:
-            # D8c-m: AVL's neutral point must be present and finite when CN_alpha is resolved
+            # AVL's neutral point must be present and finite when CN_alpha is resolved
             # (AVL writes Xnp = -1e30 when its own CL_alpha is exactly 0: aoutput.f)
             xnp = float(st[k]) if k else math.nan  # MRF label is "Neutral point  Xnp"
             if not math.isfinite(xnp) or abs(xnp) >= 1e29:

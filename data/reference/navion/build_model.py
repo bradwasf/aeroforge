@@ -6,7 +6,7 @@ committed file equals this script's output.
 
 Every number comes from one of three places, recorded in ``meta.sources``:
 
-1. **Source data** (``source-data.json``, verified 184/184 against the PDFs): Suit NASA TN
+1. **Source data** (``source-data.json``): Suit NASA TN
    D-6643 Table I (planform, incidences, airfoils, tail and control areas, propeller, engine),
    Teper NASA CR-96008 Table X-A / Fig. X-1 (mass, CG, inertias, flight condition, reference
    S, c̄, b) and Shivers NASA TN D-5857 (maximum take-off weight). Following source-data.json

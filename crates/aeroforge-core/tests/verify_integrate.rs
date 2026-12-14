@@ -212,7 +212,7 @@ fn v_int_adaptive_controller_behaviour() {
 fn v_int_finite_time_blow_up_reports_error() {
     // y' = y² from y(0) = 1 to t = 2: solution leaves every finite range at t = 1.
     // Spec: Err (StepSizeUnderflow or MaxStepsExceeded), never Ok, located near t = 1.
-    // Spec correction (recorded in the report): the first version required t ≤ 1.0, which
+    // Spec correction: the first version required t ≤ 1.0, which
     // ignored that the *numerical* solution blows up at a time shifted by the global error
     // (O(rtol) relative; measured shift +2.4e-7 at rtol = 1e-6, with y ≈ 7e13 still positive,
     // i.e. the integrator never stepped across the pole). Window: (0.9, 1 + 1e-3].

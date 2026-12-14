@@ -1,6 +1,5 @@
 //! Round-4 re-check of R3-3 (clamped nondimensional rates are always flagged unvalidated,
-//! `nondim_rate_validated > nondim_rate_max` accepted). validation/reports/dynamics-verification.md
-//! §14.
+//! `nondim_rate_validated > nondim_rate_max` accepted).
 //!
 //! EXPECTATIONS (copied from §14.1, written before the first run):
 //! * R4-F1 validated 0.6 > max 0.5: p̂, q̂, r̂ at ±0.45 have neither flag; at ±0.55 both

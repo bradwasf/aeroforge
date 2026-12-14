@@ -54,7 +54,7 @@ class BSplineSurface:
         require_int(1, degree=self.degree)
         if c.ndim != 1:
             raise ValueError("control must be a sequence of ordinates")
-        # VD-21: stored as floats, so Decimal/Fraction ordinates behave exactly like their float
+        # stored as floats, so Decimal/Fraction ordinates behave exactly like their float
         object.__setattr__(self, "control", tuple(c.tolist()))
         object.__setattr__(self, "degree", int(self.degree))
         if len(self.control) <= self.degree:

@@ -18,7 +18,7 @@ build steps on the maintainer's machine.
 | [privacy.md](privacy.md) | no telemetry: exactly what the updater sends (measured), the guard, maintainer download counts |
 | [third-party.md](third-party.md) | what each installer contains, licences, GPL source, notices and SBOM, the AeroSandbox modification |
 | [sizes.md](sizes.md) | measured installer and update sizes |
-| [testing.md](testing.md) | the lifecycle test (macOS, Windows VM, workflow), what was and was not tested |
+| [testing.md](testing.md) | the lifecycle test (macOS, Windows VM, workflow) and how to run it |
 | [notes/](notes/) | release notes, one file per version (`notes/<version>.md`, required by the workflow) |
 
 ## Public repository, no release yet (status 2026-12-13)

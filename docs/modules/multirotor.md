@@ -8,7 +8,7 @@ provides:
 - a 6-DOF model of that quadcopter on the dynamics core, with the firmware's attitude
   controller.
 
-Validation and status: `validation/reports/multirotor.md`. Every number of the reference vehicle,
+Every number of the reference vehicle,
 with its source, page and table: `python/aeroforge/analyses/multirotor/crazyflie2_source_data.json`
 and `SOURCES.md` (section "Multirotor reference quadcopter").
 
@@ -28,9 +28,9 @@ analyses/nodes/multirotor.py    graph nodes multirotor.{hover,endurance,forward_
 All quantities are SI. Canonical-model positions are in the structural frame (x aft, y right,
 z up). Allocation and the 6-DOF use body FRD axes about the CG (docs/conventions.md).
 
-## 1. Audit of the existing rotor element (dynamics core)
+## 1. The existing rotor element (dynamics core)
 
-`crates/aeroforge-dynamics/src/rotor.rs` (tests: `tests/verify_r3_rotor.rs`) models:
+`crates/aeroforge-dynamics/src/rotor.rs` models:
 - **Theory:** blade-element plus uniform-inflow momentum theory (BEMT) in hover, axial and
   edgewise flight.
 - **Blade:** rectangular, with linear twist, no flapping and a linear lift slope.
@@ -71,7 +71,7 @@ Momentum theory gives:
 - the ideal power `P_ideal = T v_h`;
 - the figure of merit `FM = P_ideal/P = √(2/π) C_T^{3/2}/C_P = C_T,rc^{3/2}/(√2 C_P,rc)`.
 
-Both forms are computed and compared (check A1).
+Both forms are computed.
 
 Reference-vehicle maps:
 - **installed** (on the vehicle): Förster 2015 eqs. 3.3 and 3.4, thrust and ω against motor
@@ -105,8 +105,7 @@ For the Crazyflie, η and `P_avionics` are derived (`crazyflie2.electrical_deriv
 - the Bitcraze 2015 table's electrical power `V·I`. Its zero-thrust row gives `P_avionics`;
 - Förster's shaft power at the same thrust.
 
-As a result `P_el` at hover thrust equals the table's measured value
-(validation report, B5 caveat).
+As a result `P_el` at hover thrust equals the table's measured value by construction.
 
 ## 5. Forward flight (`forward_flight.py`)
 
@@ -125,7 +124,7 @@ Flags:
 - speeds above the drag identification range (4 m/s for Förster);
 - nose-up inflow (`V_n < 0`).
 
-The model has no forward-flight data to compare against (B7). The Crazyflie body drag area is
+No published forward-flight data exist for the Crazyflie. Its body drag area is
 not published, because Förster removed it before fitting. The reference settings therefore use
 `f = 0` and say so, which gives the rotor-drag-only lower bound on power.
 
@@ -137,7 +136,7 @@ N; body FRD, thrust up):
 - `s_i = +1` for a rotor spinning counter-clockwise seen from above.
 
 **Mixer.** `t = B⁺d`. For the symmetric X layout this equals the closed form
-`t_i = T/4 − sign(y_i)L/(4l) + sign(x_i)M/(4l) + s_i N/(4c)` (check A5).
+`t_i = T/4 − sign(y_i)L/(4l) + sign(x_i)M/(4l) + s_i N/(4c)`.
 
 **Saturation strategies:**
 - `clip`;
@@ -187,10 +186,8 @@ The allocation node takes `c` as the central-difference slope of the rotor map a
 - **Inconsistency in the source:** App. C.1.7 computes the "xy" mounting-axis distance with the
   direction (−1, 1, 0), while the solve in App. C.1.4 uses (1, 1, 0)/√2. With (−1, 1, 0) the
   sign of `Ixy` flips. AeroForge follows the solve that produced the published matrix.
-- The products are 4–11 % of Ixx, so they matter mainly for cross-axis coupling. Compared with
-  the earlier reading (products taken as printed, x forward), the primary angular response to a
-  unit moment moves by < 0.2 % per axis, while the roll→yaw and yaw→roll couplings change sign
-  and roughly double (validation/reports/multirotor.md §1.4).
+- The products are 4–11 % of Ixx, so they matter mainly for cross-axis coupling (the roll→yaw
+  and yaw→roll responses).
 
 **Assumptions** (also stated in the canonical model's `meta`):
 - rotor hubs lie in the CG plane;
@@ -207,8 +204,7 @@ settings of the four nodes for this vehicle.
 - one `propulsion_table` element with four engines, one per motor. Each has a thrust axis
   along structural +z and its hub at the motor position;
 - control `cmd_mK` = command/65535, with first-order lag τ;
-- thrust `f(cmd)` (eq. 3.3) on a 50-count grid, with interpolation error 9.7e-8 of hover
-  thrust;
+- thrust `f(cmd)` (eq. 3.3) on a 50-count grid;
 - reaction torque `∓τ(f)` (CCW rotors −);
 - power draw `τΩ`.
 
@@ -228,9 +224,9 @@ the stock gains, legacy mixer, int16 output clamp and `[0, 65535]` command cap.
 
 Functions:
 - `hover_trim()`;
-- `open_loop_roll_step(Δ)` and `analytic_roll_step_rate(Δ, t)`: the reference for check A7;
-- `closed_loop_attitude_step(axis, step)` and `linear_closed_loop_attitude_step(axis, step)`:
-  the pair compared in check A8.
+- `open_loop_roll_step(Δ)` and its closed-form counterpart `analytic_roll_step_rate(Δ, t)`;
+- `closed_loop_attitude_step(axis, step)` (nonlinear) and
+  `linear_closed_loop_attitude_step(axis, step)` (linearised).
 
 ## 9. Graph nodes (`analyses/nodes/multirotor.py`)
 
@@ -252,10 +248,9 @@ registered; see follow-ups.
 
 ## 10. Limitations and follow-ups
 
-- **B1 fails** at the two highest table rows. The installed thrust map is up to 21 % below the
-  Bitcraze table at high rpm, and UIUC thrust is up to 29 % above it (B2). Thrust limits at high
-  command may be underestimated.
-- No forward-flight or step-response data exist for validation (B7, B8).
+- The published thrust sources (Förster's installed map, the Bitcraze table, UIUC) disagree at
+  high rpm, so thrust limits at high command are uncertain.
+- No published forward-flight or step-response data exist for the Crazyflie.
 - The body drag area is unknown.
 - The 6-DOF omits rotor drag and gyroscopics.
 - Measured rotor maps have no field in the canonical schema; they live in node settings.

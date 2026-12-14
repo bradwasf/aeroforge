@@ -75,7 +75,7 @@ def lock_component(manager: Any, project_dir: Path | str, cid: str,
     project_dir = Path(project_dir).resolve()
     lock_path = project_dir / LOCK_FILE
     with manager.store.locked():
-        # The record is chosen under the store lock (R2-S3): a remove by another process between
+        # The record is chosen under the store lock: a remove by another process between
         # a check outside the lock and this write would leave a pin on a removed version.
         recs = manager.installed(cid)
         if version:

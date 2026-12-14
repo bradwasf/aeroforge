@@ -551,7 +551,7 @@ class AgentGateway:
                     raise
                 except Exception as e:
                     # A store error below the service gets the code HTTP, MCP and the CLI give
-                    # it (shared mapping; RW22, RW27, RW33), so an agent gets a typed answer on
+                    # it (shared mapping), so an agent gets a typed answer on
                     # every route (bridge, MCP stdio, custom endpoint), never ``internal``.
                     typed = from_store_error(e)
                     if typed is None:
@@ -668,7 +668,7 @@ class AgentGateway:
         return out
 
     def _edit_graph(self, project: str, edit: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-        # read, edit and write under the project lock (AI-D6)
+        # read, edit and write under the project lock
         return self._svc.agent_edit_graph(project, edit, by=self.principal,
                                           session=self.session)
 

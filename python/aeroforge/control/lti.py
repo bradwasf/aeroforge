@@ -322,7 +322,7 @@ def peak_gain(sys: ct.LTI, rtol: float = 1e-10) -> tuple[float, float]:
     floating-point search can also raise it (a pole on the boundary within the floating-point
     tolerance ``1e-10``, where the peak may be finite but too large to bound; no Cayley
     centre; ``|G|`` evaluated as 0 at every sample) or ``LinAlgError`` (a ``ValueError``
-    subclass), and no other exception (R6-D2).
+    subclass), and no other exception.
     """
     with ex.budget():
         pk = fr.hinf_norm(fr.realisation(sys), rtol=rtol)
@@ -347,8 +347,8 @@ class DiskMargin:
 
     ``flags`` are accuracy/conditioning findings as in :class:`Margins` (``unverified`` with a ``reason`` when
     the floating-point path was used: more than 20 states, or the exact path's budget was
-    exhausted; ``closed_loop_ill_posed``); ``method`` is ``"exact"`` or ``"float"``
-    (R4-D2). ``status`` is ``"unvalidated"`` if any flag has severity ``"error"``.
+    exhausted; ``closed_loop_ill_posed``); ``method`` is ``"exact"`` or ``"float"``.
+    ``status`` is ``"unvalidated"`` if any flag has severity ``"error"``.
     """
 
     alpha: float
@@ -404,14 +404,14 @@ def _sensitivity(r: fr.Realisation, shift: float = 0.0) -> fr.Realisation:
     if k == 0:
         raise ValueError("1 + L(inf) = 0: sensitivity is improper")
     tf, stop = _feedback_exact(r, "S", shift)
-    with np.errstate(all="ignore"):  # a non-finite realisation stays non-finite (R5-D1)
+    with np.errstate(all="ignore"):  # a non-finite realisation stays non-finite
         A, B, C = r.A - r.B @ r.C / k, r.B / k, -r.C / k
     return fr.Realisation(A, B, C, 1.0 / k + shift, r.dt, tf, stop)
 
 
 def _feedback_exact(r: fr.Realisation, kind: str, shift: float = 0.0
                     ) -> tuple[ex.RationalLoop | None, str | None]:
-    """Exact ``S + shift`` / ``T`` of the loop, or the reason the budget stopped it (R5-D5)."""
+    """Exact ``S + shift`` / ``T`` of the loop, or the reason the budget stopped it."""
     lp, stop = fr.exact_loop(r)
     if lp is None:
         return None, stop
@@ -430,7 +430,7 @@ def _complementary(r: fr.Realisation) -> fr.Realisation:
 
 
 def _alpha_bounds(pk: fr.PeakGain) -> tuple[float, float]:
-    """``(1/upper, 1/value)`` rounded outwards (R3-D7)."""
+    """``(1/upper, 1/value)`` rounded outwards."""
     return (ex.recip_down(pk.upper) if pk.upper > 0 else math.inf,
             ex.recip_up(pk.value) if pk.value > 0 else math.inf)
 
@@ -442,8 +442,7 @@ def disk_margin(L: ct.LTI, skew: float = 0.0, rtol: float = 1e-10) -> DiskMargin
     :func:`aeroforge.control.frequency.hinf_norm` (exact for at most 20 states). Requires a
     stable closed loop; an unstable or ill-posed one has ``alpha = 0``. All exact work shares
     one budget. A valid loop never raises: a failure of the floating-point peak search (after a
-    budget fallback, or above 20 states) is the flag ``peak_failed`` with ``alpha = 0``
-    (R5-D4).
+    budget fallback, or above 20 states) is the flag ``peak_failed`` with ``alpha = 0``.
     """
     with ex.budget():
         return _disk_margin(fr.realisation(L), skew, rtol)
@@ -468,7 +467,7 @@ def _disk_margin(r: fr.Realisation, skew: float, rtol: float) -> DiskMargin:
                           "exact" if exact and sflag is None else "float")
     try:
         pk = fr.hinf_norm(_sensitivity(r, 0.5 * (skew - 1.0)), rtol=rtol)
-    except fr.FLOAT_FAILURES as exc:  # floating-point peak search only (R5-D4)
+    except fr.FLOAT_FAILURES as exc:  # floating-point peak search only
         flags.append(_peak_failed_flag(exc, "the disk margin is"))
         return DiskMargin(0.0, float(skew), 0.0, 0.0, float("nan"), (0.0, 0.0), tuple(flags),
                           "float")
@@ -488,7 +487,7 @@ def _ill_posed_flag() -> dict[str, Any]:
                        "Mt and the disk margin are not defined"}
 
 
-#: Two phase margins whose magnitudes differ by at most this (deg) are a tie (N4).
+#: Two phase margins whose magnitudes differ by at most this (deg) are a tie.
 PM_TIE_DEG = 1e-9
 
 
@@ -663,7 +662,7 @@ def loop_margins(L: ct.LTI, n_grid: int = 20000) -> Margins:
     """
     if L.ninputs != 1 or L.noutputs != 1:
         raise ValueError("loop_margins requires a SISO loop")
-    with ex.budget():  # one budget for all exact work of this call (R5-D5)
+    with ex.budget():  # one budget for all exact work of this call
         return _loop_margins(L, n_grid)
 
 
@@ -676,7 +675,7 @@ def _loop_margins(L: ct.LTI, n_grid: int) -> Margins:
             gms = 1.0 / np.abs(cr.L_pc)
         if cr.method == "exact":  # keep the rounded value inside its proven enclosure
             gms = np.clip(gms, cr.gm_bounds[:, 0], cr.gm_bounds[:, 1])
-        # a GM above DBL_MAX is reported as DBL_MAX; inf means "no phase crossing" (R5 N3)
+        # a GM above DBL_MAX is reported as DBL_MAX; inf means "no phase crossing"
         gms = np.minimum(gms, _DBL_MAX)
         i = _pick(np.abs(np.log(gms)), cr.omega_pc, 0.0)
         gain_margin, omega_pc = float(gms[i]), float(cr.omega_pc[i])
@@ -727,7 +726,7 @@ def _loop_margins(L: ct.LTI, n_grid: int) -> Margins:
             gm_db_d, pm_d = disk_gain_phase(alpha, 0.0)
             dfl: list[dict[str, Any]] = [] if sflag is None else [sflag]
             for name, pk in (("Ms", pk_s), ("Mt", pk_t), ("disk margin", pk_d)):
-                if pk.fallback is not None:  # exact path stopped on its budget (R4-D3)
+                if pk.fallback is not None:  # exact path stopped on its budget
                     f = fr.unverified_flag(name, pk.fallback, "peak")
                     flags.append(f)
                     if name == "disk margin":
@@ -840,7 +839,7 @@ def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray
     ``A'P, PA, -(PB + N) R^-1 (B'P + N'), Q`` (continuous) or
     ``A'PA, -P, -(A'PB + N)(R + B'PB)^-1 (B'PA + N'), Q`` (discrete). It is invariant to
     scaling the whole equation and, unlike ``||res||/||Q||``, not inflated by
-    ``||P|| >> ||Q||``. It is **not** a rigorous structured backward error (re-check nit N7): a
+    ``||P|| >> ||Q||``. It is **not** a rigorous structured backward error: a
     small value does not by itself prove that ``P`` solves a nearby Riccati equation with the
     same structure, and the forward error of ``P`` is roughly the Riccati condition number
     times this value (DARE example in docs/modules/control.md: 8.4e-12 here, forward error
@@ -898,9 +897,9 @@ def lqr(model: LinearModel, Q: np.ndarray, R: np.ndarray,
     python-control's Schur-method solution is refined by Newton steps in defect-correction
     form (:func:`_refine_are`) while the scaled residual (:func:`are_residual`) decreases;
     ``K`` and the closed-loop poles are recomputed from the refined ``P``. On the
-    ill-conditioned altitude-weighted CARE of the verification report (cond P ~ 1e8) this lowers
+    ill-conditioned altitude-weighted CARE (cond P ~ 1e8) this lowers
     the scaled residual from 1.7e-7 to ~1e-12 and the forward error from 1.05e-7 to 5.5e-15
-    against an exact reference (validation/reports/control-verification.md §12.3).
+    against an exact reference.
     """
     Q, R = np.atleast_2d(Q), np.atleast_2d(R)
     fn = ct.dlqr if model.is_discrete else ct.lqr

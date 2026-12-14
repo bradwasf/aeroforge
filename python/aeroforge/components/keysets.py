@@ -89,7 +89,7 @@ class Keyset:
         if len({p.key_id for p in parsed}) != len(parsed):
             raise ManifestError("keyset has duplicate key ids")
         # Key ids are arbitrary labels; one public key under two ids would let one private key
-        # meet a 2-key threshold (VC-01).
+        # meet a 2-key threshold.
         if len({p.raw for p in parsed}) != len(parsed):
             raise ManifestError("keyset lists the same public key more than once")
         if (not isinstance(threshold, int) or isinstance(threshold, bool)
@@ -142,7 +142,7 @@ def verify_threshold(data: bytes, signatures: bytes | str | list[SignatureBlock]
     """Verify ``data`` carries at least ``keyset.threshold`` valid signatures by its keys."""
     valid = verify(data, signatures, list(keyset.keys))
     by_id = {k.key_id_hex: k.raw for k in keyset.keys}
-    distinct = {by_id[kid] for kid in valid}  # count public keys, not key ids (VC-01)
+    distinct = {by_id[kid] for kid in valid}  # count public keys, not key ids
     if len(distinct) < keyset.threshold:
         raise SignatureError(
             f"{what}: {len(distinct)} valid signature(s) by distinct keys of keyset "
@@ -152,7 +152,7 @@ def verify_threshold(data: bytes, signatures: bytes | str | list[SignatureBlock]
     return sorted(valid)
 
 
-# Longest keyset rotation chain accepted in one step (R2-T1). Rotations are rare, planned
+# Longest keyset rotation chain accepted in one step. Rotations are rare, planned
 # events (design §4.5); a source that has rotated more often than this since the client's trust
 # root is refused rather than followed link by link over the network.
 MAX_KEYSET_TRANSITIONS = 32

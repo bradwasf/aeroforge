@@ -5,7 +5,7 @@
 //! transcription) — nothing is hard-coded except unit conversion factors (NIST SP 811 via
 //! aeroforge_core::units) and the documented modelling choices below.
 //!
-//! Modelling choices (documented in validation/reports/dynamics.md):
+//! Modelling choices:
 //! * S = 184 ft² (`teper.S_fig`): Teper's dimensional derivatives (from which the modes were
 //!   computed) are consistent with 184 ft², not the 180 ft² printed in Table X-A (e.g.
 //!   Xu = −2 CD q̄S/(mU) = −0.0451 1/s only with 184 ft²).

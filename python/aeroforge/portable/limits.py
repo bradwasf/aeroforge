@@ -30,17 +30,11 @@ When psutil cannot be imported, resident-set sampling falls back to the direct c
 Sampling is periodic: a process can overshoot a resident-set limit between two samples,
 and the measured peak is the largest *sampled* value, not the true peak.
 
-**Windows status: implemented, tested on Windows x64 and arm64.** The Job Object paths
-(:class:`WinJob`, :func:`open_tree_job`) are written to the Win32 documentation
-(``SetInformationJobObject`` with ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION``,
-``QueryInformationJobObject`` with ``JobObjectBasicAccountingInformation``). On Windows
-(GitHub-hosted runners, run https://github.com/bradwasf/aeroforge/actions/runs/49197995476)
-``tests/test_windows_only.py`` passed: kill-on-close, the accounting of exited processes, each
-limit (``PerProcessUserTimeLimit``, ``PerJobUserTimeLimit``, ``JobMemoryLimit``,
-``ActiveProcessLimit``) and :func:`open_tree_job`; ``ProcessMemoryLimit`` passed through the
-solver runner (``tests/test_solvers_framework.py``). On other hosts their dispatch
-(:func:`plan_limits`), the limit fields (:func:`job_limit_fields`), the structure layouts and
-the monitor's use of job accounting (with a stand-in job) are tested (``docs/platforms.md``).
+**Windows.** The Job Object paths (:class:`WinJob`, :func:`open_tree_job`) are written to the
+Win32 documentation (``SetInformationJobObject`` with ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION``,
+``QueryInformationJobObject`` with ``JobObjectBasicAccountingInformation``) and use the limits
+``PerProcessUserTimeLimit``, ``PerJobUserTimeLimit``, ``ProcessMemoryLimit``,
+``JobMemoryLimit`` and ``ActiveProcessLimit`` with kill-on-close.
 
 **Job accounting (Windows).** A process tree in a Job Object (:class:`TreeMonitor` with
 ``job=``) also gets the job's ``TotalUserTime + TotalKernelTime``: the exact CPU time of every
@@ -301,8 +295,7 @@ class TreeMonitor:
       TotalKernelTime`` of every process that has been in the job, terminated ones included
       (:meth:`WinJob.cpu_seconds_used`). Exact for processes inside the job; a process
       created in the instant before :meth:`WinJob.assign` is outside it. A query that fails
-      (``nan``) is ignored. Tested on Windows x64 and arm64
-      (``test_short_lived_descendants_count_towards_a_node_cpu_limit``).
+      (``nan``) is ignored.
 
     The monitor holds a psutil ``Process`` for ``pid`` from the start: :meth:`kill` only
     touches the tree of that process, never of an unrelated one that later got its PID.
@@ -570,7 +563,7 @@ def job_limit_fields(cpu_seconds: float | None, memory_bytes: int | None, *,
     processes included; the system adds the user time the job's processes already have when
     it is set), ``JOB_MEMORY`` with ``JobMemoryLimit`` (committed memory of all processes
     together) and ``ACTIVE_PROCESS`` with ``ActiveProcessLimit`` (a process that would exceed
-    it is terminated). Pure: tested on every host.
+    it is terminated). Pure.
     """
     flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     out = {"PerProcessUserTimeLimit": 0, "ProcessMemoryLimit": 0}
@@ -651,8 +644,7 @@ class WinJob:  # pragma: no cover - exercised only on Windows (tests/test_window
 
     Children a member creates with ``CreateProcess`` join the job (and every job above it)
     automatically; jobs nest on Windows 8 / Server 2012 and later, so a solver job created
-    inside a node's job is a child job of it. Tested on Windows x64 and arm64
-    (``tests/test_windows_only.py``); nested jobs are not tested on their own."""
+    inside a node's job is a child job of it."""
 
     def __init__(self, cpu_seconds: float | None = None, memory_bytes: int | None = None, *,
                  job_cpu_seconds: float | None = None, job_memory_bytes: int | None = None,
@@ -803,8 +795,7 @@ def open_tree_job(proc: Any, *, platform: str | None = None,
 
     A process the child creates before the assignment (the few milliseconds after
     ``CreateProcess``) is outside the job: the same documented gap as the solver runner.
-    ``platform``/``factory`` are seams for tests on any host. Implemented, untested on
-    Windows."""
+    ``platform``/``factory`` are seams for tests on any host."""
     if (sys.platform if platform is None else platform) != "win32":
         return None, None
     make = WinJob if factory is None else factory

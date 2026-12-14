@@ -310,7 +310,7 @@ def parse_dat(text: str) -> tuple[str, np.ndarray, str]:
     :func:`normalize_coordinates`). Lednicer files are recognised by a second line holding two
     point counts (> 1) followed by the upper (LE → TE) and lower (LE → TE) blocks.
 
-    This is the pre-T22-06 grammar, kept exactly (fix round 1 of PR #41, VA-16): comment
+    This is the pre-T22-06 grammar, kept exactly: comment
     lines, inline comments, a numeric name line, leading blank lines, extra columns and
     trailing text are refused. The only change is that a count line of non-finite values
     (``1e999 1e999``), which crashed with ``OverflowError``, is refused as non-finite. For

@@ -18,7 +18,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 DATA = json.loads((ROOT / "data/reference/navion/source-data.json").read_text())
 VAL = {v["id"]: v for v in DATA["values"]}
-REPORT = (ROOT / "validation/reports/analyses.md").read_text()
 
 
 def _sigma(vid: str) -> float:
@@ -70,8 +69,6 @@ def test_neutral_points_and_implied_test_cg() -> None:
     for c in ("I", "II"):
         s = SUIT[c]
         assert _x_test(c) - s["cm_test"] / s["cla"] == pytest.approx(_xnp(c), rel=1e-12)
-    assert "| 42.8 |" in REPORT and "| 42.3 |" in REPORT and "| 44.9 |" in REPORT
-    assert "28.2 / 27.9" in REPORT
 
 
 def _sig(c: str, cm: float) -> float:
@@ -108,23 +105,3 @@ def test_sigma_propagation_uses_the_correct_c_m_alpha_is_conservative() -> None:
     for c in ("I", "II"):
         assert _sig(c, SUIT[c]["cm25"]) >= _sig(c, SUIT[c]["cm_test"])
     assert round(100 * _sig("II", SUIT["II"]["cm_test"]), 2) == 0.35
-
-
-# Round-3 re-check (verify/analyses-r3): the strict xfail for R6 is retired and its second
-# assertion re-targeted. R6 asked that the unsupported "power on" label be removed or sourced.
-# The old assertion demanded the string "power on" in source-data.json, i.e. accepted only the
-# "source it" branch, and only by a wording the transcription of Suit does not contain; it
-# could never pass without inventing data. The implementer took the "remove" branch and now
-# cites the transcribed thrust coefficients (ftc.I/II.Tc_prime). The re-targeted assertion
-# checks exactly that: no unsourced power-state label anywhere in the report, and the power
-# claim that remains matches the JSON. The first assertion is unchanged.
-def test_report_wording_on_approximation_and_power_state() -> None:
-    sec = REPORT[REPORT.index("Not the C_Lα ≈ −C_Zα approximation") :]
-    sec = sec[: sec.index("Plausible causes")]
-    assert "C_X cos α" in sec
-    blob = json.dumps(DATA).lower()
-    sourced = "power on" in blob or "power-on" in blob or "power_on" in blob
-    assert sourced or not re.search(r"power[ -]on", REPORT, re.IGNORECASE)
-    for case in ("I", "II"):
-        tc = VAL[f"ftc.{case}.Tc_prime"]["value"]
-        assert tc > 0 and f"{tc:.5f} (FTC {case})" in REPORT

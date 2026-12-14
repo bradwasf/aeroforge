@@ -201,7 +201,7 @@ fn modes_vs_textbook_approximations() {
     assert!((sp.wn - wn_sp).abs() <= 0.05 * wn_sp);
     assert!((sp.zeta - z_sp).abs() <= 0.10 * z_sp);
     assert!((ph.zeta - z_ph).abs() <= 0.50 * z_ph);
-    // HISTORY (see validation/reports/dynamics.md): the first run asserted the Lanchester ωn
+    // HISTORY: the first run asserted the Lanchester ωn
     // within 10 % and failed (−14.8 %). The difference is the pitch-stiffness factor above
     // (predicted −15.3 % before comparing with the model), so the Lanchester ωn is now reported
     // only, and the reduced-order formula is asserted within 5 % (the remaining neglected terms

@@ -2,7 +2,7 @@
 //! O4 (telemetry at an input switch) and O7 (α̇ in near-pure sideslip).
 //!
 //! EXPECTATIONS (written before the first run; the two-branch model was explored first with
-//! a draft of this file, whose output is quoted in the report §10):
+//! a draft of this file):
 //! * RC-T1 (D4): a guess for a fixed control or for a non-free default control never changes
 //!   the value it is held at (exact equality) and produces a warning naming the control; a
 //!   control both free and fixed is `InvalidInput`; a non-finite guess is `InvalidInput`; a

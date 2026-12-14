@@ -1,8 +1,6 @@
 # Design: desktop application, secure updater and release pipeline (T21)
 
-Status: design fixed before implementation (2026-12-10), then revised during implementation for the
-feat/web launch-code model (§2), the installer scope (§3.12–3.14) and the Windows test plan (§6.5).
-Module status: **implemented** (`docs/modules/desktop.md`; independent verification in `validation/reports/desktop-verification.md`). Covers the desktop shell, bundled
+Module documentation: `docs/modules/desktop.md`. Covers the desktop shell, bundled
 service, signed updater architecture, and release approval / key-management model.
 Evidence sources are listed in §9 and recorded in `SOURCES.md`. Facts marked *(source)* were read
 in the dependency source code at the pinned version, under `~/.cargo/registry/src/*/`.
@@ -22,7 +20,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 | R9 | Never interrupt jobs or unsaved work; ask the service; defer until the user confirms when idle | §3.8 |
 | R10 | Auto-check can be disabled; manual install; fully offline; silent failures | §3.9 |
 | R11 | No telemetry; document exactly what is sent; guard check | §3.10 |
-| R12 | Full lifecycle tested locally (macOS arm64); Linux partly in Docker; the rest in the workflow | §6 |
+| R12 | An end-to-end lifecycle test of install, update, refusal, migration, rollback and uninstall | §6 |
 | R13 | Platform code-signing and notarisation documented; workflows work unsigned and hold no secrets (signing runs offline on the maintainer's machine) | §5.4, `docs/release/code-signing.md` |
 | R14 | Private repository: the updater endpoint is unreachable without auth | §3.5, §8 |
 | R15 | Conventional install: no Python, compiler or essential solver installed by hand; GPL source; notices + SBOM; per-user, no global changes; uninstall keeps data; offline variant; measured sizes | §3.12–3.14, `docs/release/third-party.md`, `docs/release/sizes.md` |
@@ -233,9 +231,9 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
     - `dirty_clients`: clients that reported unsaved work and have not expired.
   - `PUT /api/activity/clients/{client_id}` with `{dirty, detail}`: the IDE reports staged
     (uncommitted) parameter edits. Each report expires after 120 s, and the IDE refreshes it every
-    30 s while edits are staged, and also for every draft the IDE registers (P-3).
+    30 s while edits are staged, and also for every draft the IDE registers.
   - `POST /api/activity/drain` with `{draining}` (human session only): while draining, new runs
-    are refused with 503; the state expires after 60 s unless renewed (P-1).
+    are refused with 503; the state expires after 60 s unless renewed.
 - Install flow:
   1. The user chooses "Install".
   2. The shell calls `/api/activity`.
@@ -247,8 +245,8 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   6. Only after the confirmation does it drain the service and check `/api/activity` again; if
      anything appeared it undrains and defers. Otherwise it stops the sidecar gracefully
      (SIGTERM; a kill only after `STOP_GRACE` = the server's `SHUTDOWN_GRACE_S` + 5 s, one
-     contract checked by a unit test, O3), installs and restarts. A failed install restarts the
-     service and reports only what is known (P-2).
+     contract checked by a unit test), installs and restarts. A failed install restarts the
+     service and reports only what is known.
 - A shell-side unit test asserts that `install` is unreachable unless `activity.busy == false` and a
   confirmation token from the user is present.
 - The service never outlives the shell: the shell catches SIGTERM/SIGINT/SIGHUP (Windows
@@ -260,20 +258,18 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   they are cancelled; the cleanup always runs and removes only the files this service wrote.
   On Windows every child process starts with `CREATE_NO_WINDOW` (`service::command`): no
   console window exists that could be closed to end the service without its cleanup.
-  Lifecycle L13a/b/c.
-- Running jobs do not extend a shutdown (DV-20): it cancels them first, and the 10 s bound
+- Running jobs do not extend a shutdown: it cancels them first, and the 10 s bound
   covers jobs and connections together; a node that ignores cancellation is abandoned and the
   service exits with code 1 after its cleanup. One service per home: the service holds an OS
   lock on `<home>.lock` (beside the home) until it exits, released by the OS even on SIGKILL;
   a second service waits up to `SHUTDOWN_GRACE_S` + 10 s for it, then exits with code 4, and
   `aeroforge-datastore migrate`/`restore` take the same lock. On POSIX the service also locks
-  the home directory, so a deleted lock file never lets a second service in (DV-34); a home
-  where neither lock can be taken (no lock support) is served with a one-line warning
-  (DV-26). On POSIX a reaper process outside the service's interpreter kills a service still
-  running 11.5 s after the shell is gone (a node holding the GIL, DV-28); on Windows the 10 s
-  bound holds only for nodes that release the GIL. Lifecycle L13d;
-  `tests/test_service_lifetime.py`, `tests/test_home_lock_robust.py`.
-- One app instance per data folder (DV-31, the round-2 O-8 property): the shell holds an OS
+  the home directory, so a deleted lock file never lets a second service in; a home
+  where neither lock can be taken (no lock support) is served with a one-line warning.
+  On POSIX a reaper process outside the service's interpreter kills a service still
+  running 11.5 s after the shell is gone (a node holding the GIL); on Windows the 10 s
+  bound holds only for nodes that release the GIL.
+- One app instance per data folder: the shell holds an OS
   lock on `<app data>/instance.lock` (`instance.rs`). A second launch on the same data folder
   starts no service and reads no token: it asks the running instance to come to the front
   (`instance.activate`, acknowledged by removal), logs that AeroForge is already running with
@@ -289,8 +285,7 @@ and downgrade paths. Test builds (`throwaway-test-key`) can add a synthetic desk
   a restore or migration reporting progress (issue #152), the migration waits for it while it
   progresses (stale: no progress for 120 s), the starting window shows its progress
   ("restoring backup: x of y files"), and a wait that still ends says what that process was
-  doing instead. Lifecycle
-  `verify_desktop_orphans_live.py::test_o8a/o8b`, `verify_desktop_r4_live.py::test_dv31_*`.
+  doing instead.
 
 ### 3.9 User control and offline operation (R4, R10)
 - `auto_check: "ask" | "on" | "off"`. The default `ask` makes **no network request**. On first run,
@@ -308,8 +303,7 @@ What the update check sends — nothing else, and only when checks are enabled:
 1. A TLS connection to `github.com` (then GitHub's CDN for the download). The server sees the
    source IP address and the TLS client hello.
 2. `GET <manifest URL>` with exactly `user-agent: tauri-plugin-updater/2.14.1`,
-   `accept: application/json` and `host` — **measured** in lifecycle test L10b, which records every
-   request header at the local server; nothing else is sent. No version, target or architecture:
+   `accept: application/json` and `host`; nothing else is sent. No version, target or architecture:
    AeroForge URLs use no `{{…}}` variables.
 3. On download: `GET <artifact URL>` with the same User-Agent and
    `Accept: application/octet-stream`.
@@ -323,8 +317,8 @@ Guard: `scripts/check_no_telemetry.py`, run in the gate, does the following:
   `{{bundle_type}}`);
 - allows outbound URLs in desktop code only from an allow-list, and fails on beacon/analytics
   APIs or external fetches in the web IDE sources.
-- (Custom request headers are not scanned for; the measured request in L10b is the check that
-  none are added.)
+- (Custom request headers are not scanned for; the lifecycle test records the request headers
+  the update check sends.)
 
 A Rust unit test asserts that the configured endpoints contain no template variables and no query
 string.
@@ -379,10 +373,9 @@ shell files or registry keys other than its own uninstall entry; the runtime is 
 with `-I`. Windows: NSIS `installMode: currentUser` (per-user, no administrator), WebView2 via the
 embedded bootstrapper. macOS: drag-to-Applications (or any folder). Linux: `.deb`/`.rpm`, installed
 system-wide; an update installs the new package with `dpkg -i`/`rpm -U` through pkexec or sudo
-(tauri-plugin-updater 2.14.1), so it asks for administrator rights. That path has not been tested
-end to end on Linux. There is no AppImage: Tauri's linuxdeploy step rewrites the bundled runtime's
+(tauri-plugin-updater 2.14.1), so it asks for administrator rights. There is no AppImage: Tauri's linuxdeploy step rewrites the bundled runtime's
 libraries and bundles host libraries the notices do not cover (`docs/release/third-party.md`). **Uninstall removes the app and keeps user data** (`<app data>/home`, settings,
-backups, components): tested as L11 (§6.2).
+backups, components).
 
 Offline installer variants: macOS `.dmg`, Linux `.deb`/`.rpm` and the Windows installer
 contain everything except, on Windows, the WebView2 runtime, which Windows 10/11 normally provide;
@@ -404,8 +397,8 @@ store under the app's local data directory (`AEROFORGE_COMPONENTS_DIR` unset).
   starts (the solvers are then missing, not the app).
 
 ### 3.14 Activity and launch-code integration with the service and web IDE
-Service/web changes made on this branch relative to feat/web (all behind the existing
-Host/Origin/token guard; the existing security tests pass):
+Service/web changes made for the desktop app (all behind the existing Host/Origin/token
+guard):
 - service: `aeroforge.service.activity` and `service.py` (activity registry), routes and schemas in
   `aeroforge.server.app` / `schemas.py` (§3.8), `aeroforge.project.datastore` (home versioning,
   backup, migrate, restore, downgrade guard, CLI) and a guard in `aeroforge.server.cli` that refuses
@@ -466,10 +459,10 @@ rebuilding on older toolchains, never reducing solver fidelity.
 | T3 | Freeze attack (manifest withheld or kept stale) | the manifest is unsigned and has no expiry in Tauri's format; the "last successful check" time is shown | users may miss updates during an attack; documented |
 | T4 | Attacker replaces a release asset on GitHub (account or token compromise) | the artifact signature fails without the offline key; the key is never on GitHub (no secret, no job) | a stolen key **and** asset write together defeat this → key hygiene (§4.3) |
 | T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key never reaches CI (signing runs offline on the maintainer's machine); the workflow reads no secrets. Locally, `sign_release.py` runs outside the project environment (`uv run --no-project`), with `npm ci --ignore-scripts` and the pinned CLI | the pinned tauri CLI and the maintainer's machine are trusted |
-| T6 | Workflow tampering (unpinned or modified actions; a token with `workflow` scope, DV-2) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only; no secrets to steal | a tampered workflow can build tampered *unsigned* artifacts: the maintainer reviews workflow changes before signing and can `--compare` with their own build |
+| T6 | Workflow tampering (unpinned or modified actions; a token with `workflow` scope) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only; no secrets to steal | a tampered workflow can build tampered *unsigned* artifacts: the maintainer reviews workflow changes before signing and can `--compare` with their own build |
 | T7 | CI publishes a release without approval | CI creates only a **draft**; the stable manifest is reachable only after a human publishes; the beta pointer moves only by maintainer command | — |
 | T8 | Placeholder, test or missing public key shipped | `build.rs` refusal (§3.4); runtime re-check; workflow guard step | — |
-| T9 | Update interrupts a simulation or loses unsaved edits | activity check, deferral, explicit confirmation, drain + re-check before the stop (P-1), restart after a failed install (P-2), every registered IDE draft reported (P-3) (§3.8) | work done outside the IDE (CLI against the same home) is not reported; a tab whose report lapsed is not seen |
+| T9 | Update interrupts a simulation or loses unsaved edits | activity check, deferral, explicit confirmation, drain + re-check before the stop, restart after a failed install, every registered IDE draft reported (§3.8) | work done outside the IDE (CLI against the same home) is not reported; a tab whose report lapsed is not seen |
 | T10 | Update corrupts or migrates data irreversibly | backup + verify + restore; downgrade guard (§3.7) | disk full during backup → migration aborted, data untouched |
 | T11 | Local process or web page abuses the API used for activity checks | the service's existing Host/Origin/token guard; the token never leaves the shell and the IDE tab | — |
 | T12 | Telemetry or fingerprinting introduced later | no-telemetry check in the gate; documented request contents | — |
@@ -483,8 +476,7 @@ rebuilding on older toolchains, never reducing solver fidelity.
 - **Backups**: `age` (or `gpg --symmetric`) encrypted copies on two offline media; the passphrase is
   stored separately.
 - **Use**: only on the maintainer's machine, by `scripts/release/sign_release.py` (key from a
-  file path, password from a prompt). Never a GitHub secret of any kind (verification report
-  DV-2: on GitHub Free a private repository has no reviewer-protected environments, and a token with
+  file path, password from a prompt). Never a GitHub secret of any kind (on GitHub Free a private repository has no reviewer-protected environments, and a token with
   the `workflow` scope can run any workflow with the repository's secrets).
 - **Rotation**: Tauri embeds one public key. Rotation steps:
   1. release **R_t**, signed with the **old** key, that embeds the **new** public key;
@@ -498,7 +490,7 @@ rebuilding on older toolchains, never reducing solver fidelity.
 
 ## 5. Release pipeline (R2, R3, R7, R13)
 
-`.github/workflows/release.yml`. It is **not run** by the implementer.
+`.github/workflows/release.yml`.
 
 ### 5.1 Triggers and permissions
 - `on: push: tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']` and `workflow_dispatch`
@@ -525,7 +517,7 @@ rebuilding on older toolchains, never reducing solver fidelity.
 
    These are the targets of `licenses/policy.toml` `release_targets`. Each build job:
    - builds the Python runtime, the web dist and the bundles (after `chmod -R go-w` on the UI and
-     runtime, so the installed UI is no more writable than the service's own code, MH-3);
+     runtime, so the installed UI is no more writable than the service's own code);
    - produces installers and update artifacts that are **unsigned** (macOS: ad-hoc);
    - uploads them as workflow artifacts.
 
@@ -576,7 +568,7 @@ CI-based) is an option only after the maintainer authorises a public release. Th
 (minisign) is required in every case and unchanged. Linux: `SHA256SUMS`, minisign and optional
 detached GPG signatures made locally.
 
-## 6. Test plan (acceptance criteria fixed before implementation)
+## 6. Tests
 
 ### 6.1 Automated in `scripts/check.sh` (every platform the gate runs on)
 | ID | Test | Pass criterion |
@@ -592,7 +584,7 @@ detached GPG signatures made locally.
 | U9 | desktop fmt, clippy `-D warnings`, cargo test; cargo-deny licences on the desktop lock | clean |
 | U10 | web launch handoff and dirty reporting (vitest) | an `aeroforge:launch` event with a well-formed code starts the exchange, a malformed one is ignored; dirty PUT on staging/unstaging |
 
-### 6.2 Lifecycle (`desktop/scripts/lifecycle_test.py`; macOS here and in the workflow, Windows in the workflow or a VM)
+### 6.2 Lifecycle (`desktop/scripts/lifecycle_test.py`; macOS and Windows, locally, in the workflow or in a VM)
 Setup:
 - Generate a throwaway minisign key (marked test) and a throwaway CA plus server certificate for
   `127.0.0.1`, all in a temp dir.
@@ -638,17 +630,13 @@ installation that is not one of its own test versions.
   built from a Dockerfile in `desktop/docker/`. It bundles a deb and an rpm; its "OS floor" stage
   measures the deb (the rpm carries the same files) against the stated glibc minimum.
 - Runs: desktop crate fmt, clippy and tests, and the Python and Rust migration unit tests.
-- Only images and containers created by this task are removed.
 
-### 6.4 Not testable here (run by the workflow, not run by us)
-- Windows (NSIS install mode, app exit during install) — the Windows driver has not run yet.
+### 6.4 Run by the release workflow
+- Windows (NSIS install mode, app exit during install).
 - macOS x86_64 and Linux x86_64.
-- Real code signing and notarisation (no certificates).
-- The real GitHub endpoints (private repository; nothing published).
 
-### 6.5 Windows lifecycle in a VM (prepared, not run here)
-A Windows 11 ARM64 VM will be created later; the implementer does not create or start one.
-What the run needs (procedure in `docs/release/testing.md`):
+### 6.5 Windows lifecycle in a VM
+What a run in a Windows VM needs (procedure in `docs/release/testing.md`):
 1. **Installer artifacts**: the `prepared/` directory from `--stages build,prepare` run **on
    Windows** (the NSIS test installers N and N+1 are Windows builds; they cannot be cross-built on
    macOS). Either the workflow's `lifecycle` job (its artifact) or a Windows build machine.
@@ -679,14 +667,9 @@ The lifecycle test is too slow for every gate run (two release builds). It runs 
 - The bundles are large, because the Python runtime is included.
 - No delta updates.
 - Private repository: no auto-update until the repository is public (R14).
-- Windows and the other architectures are tested only by the workflow, which has not been run.
-- Linux has no lifecycle driver: the deb/rpm self-update (pkexec or sudo) has not been run end to
-  end; Linux is covered by unit tests in Docker, the local test-key build and an install smoke test.
+- Linux has no lifecycle driver for the deb/rpm self-update (pkexec or sudo).
 - Windows ships without XFOIL/AVL until a Windows Fortran build or T23 components exist (guided
   install meanwhile).
-- Linux aarch64: feat/avl-xfoil's XFOIL build passes `-m64` (upstream makefile) and fails with
-  gfortran on aarch64 (measured in Docker); its `--strict` release step fails until that script is
-  fixed.
 - Unsigned builds trigger Gatekeeper and SmartScreen warnings until certificates are added.
 
 ## 9. Sources

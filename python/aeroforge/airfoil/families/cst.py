@@ -40,8 +40,8 @@ SOURCES = ("KULFAN-2008",)
 BERNSTEIN_DIRECT_MAX_ORDER = 1000
 """Largest order evaluated directly as ``K_{i,n} ψ^i (1-ψ)^(n-i)`` with ``K`` a double.
 
-``K_{i,n} <= comb(1000, 500) ≈ 2.7e299`` stays finite (``comb(1030, 515) > 1.8e308`` does not,
-VD-20). While ``ψ^i`` and ``(1-ψ)^(n-i)`` are normal doubles the relative error is at most
+``K_{i,n} <= comb(1000, 500) ≈ 2.7e299`` stays finite (``comb(1030, 515) > 1.8e308`` does
+not). While ``ψ^i`` and ``(1-ψ)^(n-i)`` are normal doubles the relative error is at most
 ``((n-i)/2 + 4)ε`` (rounding of ``1 - ψ``, raised to the power ``n - i``, dominates); where one of
 them is subnormal the absolute error is at most ``K_{i,n}·2^-1074 <= 1.3e-24``. Higher orders (up
 to ``MAX_COUNT``) use the log form of :func:`bernstein`."""
@@ -99,8 +99,8 @@ def bernstein(psi: np.ndarray | float, order: int) -> np.ndarray:
 
     Orders up to :data:`BERNSTEIN_DIRECT_MAX_ORDER` are evaluated directly; higher orders (to
     ``MAX_COUNT``) as ``exp(ln K_{i,n} + i ln ψ + (n-i) ln(1-ψ))`` with ``ln K`` from exact
-    integers, relative error ≈ (|ln K| + i|ln ψ| + (n-i)|ln(1-ψ)|)·ε (≈ 1e-11 at order 10^4;
-    VD-20). Values beyond the double range (only for ψ far outside [0, 1]) raise ``ValueError``.
+    integers, relative error ≈ (|ln K| + i|ln ψ| + (n-i)|ln(1-ψ)|)·ε (≈ 1e-11 at order
+    10^4). Values beyond the double range (only for ψ far outside [0, 1]) raise ``ValueError``.
     """
     require_int(0, order=order)
     psi = np.atleast_1d(finite_array("psi", psi))
@@ -164,7 +164,7 @@ class CSTAirfoil:
     n2: float = 1.0
 
     def __post_init__(self) -> None:
-        # VD-21: validated and stored as floats (tuples of floats for the weights), so Decimal and
+        # validated and stored as floats (tuples of floats for the weights), so Decimal and
         # Fraction inputs behave exactly like their float everywhere, leading_edge_radius included.
         for name in ("upper", "lower"):
             w = finite_array(name, getattr(self, name))
@@ -237,7 +237,7 @@ def fit_cst_surface(
     zeta = finite_array("zeta", zeta)
     require_scalar(n1=n1, n2=n2, **given(te_offset=te_offset))
     if te_offset is not None:
-        te_offset = finite_scalar("te_offset", te_offset)  # VD-21: compute with the float
+        te_offset = finite_scalar("te_offset", te_offset)  # compute with the float
     require_int(0, order=order)
     basis = cst_basis(psi, order, n1, n2)
     rhs = zeta.copy()

@@ -267,7 +267,7 @@ def _round_p_q_sqrt(p: Fraction, q: Fraction, m: Fraction) -> float:
 
 
 def _check_positive(form: FourDigitModified) -> None:
-    """Raise if the half-thickness is not positive on (0, 1] (verification VD-09).
+    """Raise if the half-thickness is not positive on (0, 1].
 
     The defining conditions fix the constants for any ``0 < m < 1``, ``d1``, ``a0``, but only the
     tabulated ``d1(m)`` (m = 0.2-0.6) were "chosen ... to avoid reversals of curvature"
@@ -506,7 +506,7 @@ def naca16_section(
     The thickness is laid off normal to the mean line ([NASA-TM4741] p. 9) except over the last
     L = :func:`sixteen_te_blend_length` of chord (``max(L_min, y_t(1))``), where the
     direction angle is blended to the chord normal with the C2 weight :func:`te_blend_weight`
-    (AeroForge convention, verification VD-01, VD-11 and VD-18). Reason: the a = 1 line's slope is infinite at the trailing edge
+    (AeroForge convention). Reason: the a = 1 line's slope is infinite at the trailing edge
     (``(c_li/4π) ln(1 - x)``) and the 16-series TE is open (``y_t(1) = 0.002 (t/c)/0.2``), so the
     exact normal puts the TE points at ``(1 ± y_t(1), 0)``, the TE base along the chord, and
     folds a surface (the mean line's radius of curvature falls below ``y_t``). The
@@ -538,14 +538,14 @@ def naca16_section(
 
 
 def te_blend_weight(s: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:
-    """C2 blend weight ``w(s)`` and ``dw/ds`` for ``s = (1 - x)/L`` (VD-11).
+    """C2 blend weight ``w(s)`` and ``dw/ds`` for ``s = (1 - x)/L``.
 
     ``w = 10 s^3 - 15 s^4 + 6 s^5`` on ``0 <= s < 1`` and ``w = 1`` for ``s >= 1`` (the quintic
     "smootherstep"): ``w(0) = 0``, ``w(1) = 1`` and ``w'``, ``w''`` vanish at both ends, so the
     blended direction angle ``w δ`` joins the normal-combination angle δ with continuous first and
     second derivatives. The surfaces therefore have continuous slope and curvature at
-    ``x = 1 - L``; the earlier linear weight had a corner there (2.19° on 16-212, VD-11).
-    ``s`` must be finite and ``>= 0`` (x <= 1); anything else raises ``ValueError`` (VD-19).
+    ``x = 1 - L``; the earlier linear weight had a corner there (2.19° on 16-212).
+    ``s`` must be finite and ``>= 0`` (x <= 1); anything else raises ``ValueError``.
     """
     s = np.atleast_1d(finite_array("s", s))
     if np.any(s < 0.0):
@@ -632,7 +632,7 @@ def _te_blend_grow(form: FourDigitModified, cl_i: float, length: float, thicknes
 @finite_cache(maxsize=1024, scalars=("thickness", "cl_i"))
 def sixteen_te_min_monotone_length(thickness: float, cl_i: float) -> float:
     """Smallest blend length L_min for which both 16-series surfaces satisfy
-    ``dx_surface/dx >=`` :data:`TE_BLEND_MARGIN` for every x >= 0.05 (VD-01, VD-11).
+    ``dx_surface/dx >=`` :data:`TE_BLEND_MARGIN` for every x >= 0.05.
 
     The criterion is :func:`_te_blend_min_slope` (analytic derivatives). L_min is found per
     section by bisection on log L:
@@ -675,14 +675,14 @@ def sixteen_te_blend_length(thickness: float, cl_i: float) -> float:
     the trailing-edge half-thickness ``y_t(1) = 0.002 (t/c)/0.2``. Computed directly as the
     smallest passing length ``>= y_t(1)``: if ``y_t(1)`` itself passes it is returned, otherwise
     the length is doubled from ``y_t(1)`` and bisected exactly as for L_min. The two definitions
-    agree because every length above L_min also passes (verified on 40 sections, 300 lengths
-    each, verification R11.4, and in the tests).
+    agree because every length above L_min also passes (checked on 40 sections, 300 lengths
+    each, and in the tests).
 
     Why the floor: with L_min alone the last panel spans the whole blend at ordinary spacing
     (16-212: L_min = 3.1e-4 c, TE angle +59.8 % against 16-012 at 100 cosine intervals), and
     the XFOIL raw-panel cl of 16-212 spreads 0.041 over 60-160 cosine intervals against 0.0056
     with the floor; over the whole XFOIL study L_min had 4 non-converged points and the floor
-    none (verification report Part D.B.2, VD-18). ``c_li = 0`` raises
+    none. ``c_li = 0`` raises
     ``ValueError``; :func:`naca16_section` then uses no blend.
     """
     require_scalar(thickness=thickness, cl_i=cl_i)
@@ -709,7 +709,7 @@ def naca5_reflexed_section(
     if not (0.0 < thickness < 0.4):
         raise ValueError(
             f"thickness digits {d[3:]!r} give t/c = {thickness:g}; must be in (0, 0.4) as for the "
-            "other families (VD-04)"
+            "other families"
         )
     p, m, k1 = reflexed_line_from_designation(d[:3])
     x = resolve_stations(stations)

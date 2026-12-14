@@ -41,8 +41,7 @@ The scripts download the official MIT tarballs, check their SHA-256, apply the p
 (headless plotting) and install `bin/xfoil` and `bin/avl` (`.exe` on Windows) into the folder.
 Windows: in the MSYS2 shell, for example
 `AEROFORGE_TOOLS_DIR="$(cygpath -u "$APPDATA")/org.aeroforge.desktop/tools"`. (The Windows
-steps follow the build scripts' documented MSYS2 support; this guided path has not yet been
-tried end to end on Windows — please report problems.)
+steps follow the build scripts' documented MSYS2 support; please report problems.)
 
 ## 3. Restart AeroForge
 

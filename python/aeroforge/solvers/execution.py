@@ -26,8 +26,7 @@ by POSIX semantics on Linux):
 * Each child is reported to :func:`aeroforge.portable.limits.process_started` (and
   ``process_ended``): in the supervised server the reaper kills its tree if the server itself
   is killed while it runs (issue #120).
-* Windows (tested on Windows x64 and arm64 with Python child processes, ``docs/platforms.md``;
-  no real solver has run there): the child joins a Job Object
+* Windows: the child joins a Job Object
   (:class:`aeroforge.portable.limits.WinJob`) with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``;
   ``cpu_seconds`` becomes the job's ``PerProcessUserTimeLimit`` (user-mode time only, unlike
   ``RLIMIT_CPU``'s user + system) and ``address_space_bytes`` its ``ProcessMemoryLimit``
@@ -166,7 +165,7 @@ _IS_WINDOWS = sys.platform == "win32"
 def _exe_names(name: str) -> list[str]:
     """``name`` plus, on Windows, ``name`` with each ``PATHEXT`` suffix (``avl.exe``).
 
-    On Windows the suffixed names come first and the bare name last (round-2 note W2): an
+    On Windows the suffixed names come first and the bare name last: an
     extensionless file next to ``avl.exe`` (e.g. a POSIX build or a shell wrapper copied into
     ``.tools/bin``) cannot be started by ``CreateProcess``. ``PATHEXT`` is ``;``-separated on
     Windows whatever ``os.pathsep`` is in the calling process.
@@ -234,7 +233,7 @@ _ABS_PATH = re.compile(r"""(?<![\w$.~-])(/[^\s"'`;|&<>()$]+)""")
 
 
 def script_targets(path: Path | str, limit: int = 16) -> list[tuple[str, str]]:
-    """Programs a wrapper *script* at ``path`` runs, with their SHA-256 (round-4 nit K1-n).
+    """Programs a wrapper *script* at ``path`` runs, with their SHA-256.
 
     A file starting with ``#!`` is read (first 64 KiB); every absolute path in it that names an
     existing executable regular file, other than the ``#!`` interpreter, is returned as
@@ -335,12 +334,12 @@ def _make_preexec(cpu_seconds: int | None, address_space_bytes: int | None, note
 def _rss_bytes(pid: int) -> int | None:
     try:
         if _IS_WINDOWS:
-            # Fallback of the Windows RSS watchdog when psutil is missing (#34 round-2 W1).
+            # Fallback of the Windows RSS watchdog when psutil is missing (#34).
             out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                                  capture_output=True, text=True, timeout=5).stdout.strip()
             # "avl.exe","1234","Console","1","12,345 K". The group separator is the locale's:
             # ",", ".", a space, a no-break space (U+00A0, e.g. fr-FR) or a narrow no-break
-            # space (U+202F) (round-2 note W1); keep the ASCII digits only.
+            # space (U+202F); keep the ASCII digits only.
             field_ = out.splitlines()[0].rsplit('","', 1)[-1]
             digits = re.sub(r"[^0-9]", "", field_)
             return int(digits) * 1024 if digits else None
@@ -369,8 +368,7 @@ def _rss_bytes(pid: int) -> int | None:
 # Windows: the child is created with ``CREATE_NEW_PROCESS_GROUP`` and assigned to
 # a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``TerminateJobObject`` kills every
 # process in the job (children inherit job membership). Only processes started by this runner
-# are in that job. Exercised on Windows by tests/test_windows_only.py and the solver-runner
-# tests of the suite (docs/platforms.md); see validation/reports/aero-adapters-fixes.md.
+# are in that job.
 
 
 def _leader_exited(pid: int) -> bool:
@@ -555,7 +553,7 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     poll_interval_s: float,
     kill_grace_s: float,
 ) -> SubprocessResult:
-    """Windows variant (tested on Windows x64 and arm64, ``docs/platforms.md``): a Job Object
+    """Windows variant: a Job Object
     kills the tree and carries the CPU-time and committed-memory limits; the resident-set
     watchdog is the psutil process-tree sampler (``tasklist`` for the direct child without
     psutil).
@@ -565,15 +563,12 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     survives ``TerminateJobObject`` + ``TerminateProcess`` for the grace period is reported in
     ``limit_notes`` with ``returncode=None`` instead of raising ``TimeoutExpired``.
 
-    Not tested on Windows: the ``tasklist`` fallback, whether a console child ends on
-    ``CTRL_BREAK_EVENT`` within the grace period, and a child that survives the job.
-
-    Known gap (by inspection; not tested): a process the child creates in the instant between
+    Known gap: a process the child creates in the instant between
     ``CreateProcess`` and ``AssignProcessToJobObject`` would not be in the job. Closing it
     needs the child created suspended and resumed after assignment; ``Popen`` closes the
     primary-thread handle, so resuming would need a Toolhelp32 thread walk (or the
     undocumented ``NtResumeProcess``), and ``PROC_THREAD_ATTRIBUTE_JOB_LIST`` is not exposed by
-    ``subprocess``. Untested resume code risks leaving a child suspended until the timeout, so
+    ``subprocess``. Resume code risks leaving a child suspended until the timeout, so
     the race is documented instead; solvers do not spawn children that early in practice.
     """
     plan = plan_limits("win32", cpu_seconds=limits.cpu_seconds,

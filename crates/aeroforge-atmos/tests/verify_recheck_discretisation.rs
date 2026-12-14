@@ -13,8 +13,7 @@
 //! `public_generator_equals_documented_realisation` shows that the public generator uses exactly
 //! these matrices.
 //!
-//! Tolerances are fixed before running (see `validation/reports/atmosphere-verification.md`,
-//! "Re-check of fixes", expectations E1–E3).
+//! Tolerances are fixed before running (expectations E1–E3).
 
 #![allow(dead_code)]
 

@@ -18,7 +18,7 @@ crazyflie2
 simulation
     6-DOF model of the reference quadcopter on the dynamics core, hover trim, step responses.
 
-Validation: validation/reports/multirotor.md. Theory: docs/modules/multirotor.md.
+Theory: docs/modules/multirotor.md.
 """
 
 from aeroforge.analyses.multirotor.allocation import (

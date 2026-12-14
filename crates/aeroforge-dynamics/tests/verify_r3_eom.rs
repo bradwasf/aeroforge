@@ -1,5 +1,5 @@
 //! Round-3 re-check of finding R5 (per-state RK4 error table after the exact actuator advance,
-//! and why the altitude error grew). validation/reports/dynamics-verification.md §12.
+//! and why the altitude error grew).
 //!
 //! EXPECTATIONS AND TOLERANCES: copied from §12.1 (written before the first run).
 //! * R3-E1 per-state table (dt = 0.02, true error against a dt/32 run, scenario of
