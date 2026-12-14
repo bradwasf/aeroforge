@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 from typing import Any
 
 from aeroforge.model.canonical import exact_json
@@ -51,6 +52,13 @@ def _refuse_constant(token: str) -> Any:
     raise ValueError(f"non-finite number {token} is not allowed")
 
 
+def _finite_float(text: str) -> float:
+    v = float(text)
+    if not math.isfinite(v):  # a literal such as 1e999 overflows to infinity
+        raise ValueError(f"number {text[:40]} is out of range")
+    return v
+
+
 def content_id(doc: Any) -> str:
     """SHA-256 (hex) of the exact JSON text of ``doc``."""
     return hashlib.sha256(exact_json(doc).encode("utf-8")).hexdigest()
@@ -70,10 +78,15 @@ def encode_line(msg: dict[str, Any]) -> bytes:
 
 
 def decode_line(line: bytes) -> dict[str, Any]:
-    """Parse one message (``ValueError`` if it is not a JSON object)."""
+    """Parse one message (``ValueError`` if it is not a JSON object or holds a non-finite
+    number: ``NaN``, ``Infinity`` or a literal that overflows, such as ``1e999``)."""
     if len(line) > MAX_LINE_BYTES:
         raise ValueError("message too large")
-    msg = json.loads(line.decode("utf-8"), parse_constant=_refuse_constant)
+    try:
+        msg = json.loads(line.decode("utf-8"), parse_constant=_refuse_constant,
+                         parse_float=_finite_float)
+    except RecursionError:  # deeper than the parser can follow: refused, never a crash
+        raise ValueError("message nested too deeply") from None
     if not isinstance(msg, dict):
         raise ValueError("a message must be a JSON object")
     return msg

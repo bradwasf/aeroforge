@@ -130,7 +130,8 @@ def test_apply_rlimits_cpu_kills_a_busy_child_with_sigxcpu():
         from aeroforge.portable.limits import apply_rlimits
         assert apply_rlimits(0.5, None) == []   # rounded up to 1 s
         import resource
-        assert resource.getrlimit(resource.RLIMIT_CPU) == (1, 1)
+        # hard = soft + 1 s: with equal limits Linux sends SIGKILL, not SIGXCPU
+        assert resource.getrlimit(resource.RLIMIT_CPU) == (1, 2)
         while True:
             pass
     """)
