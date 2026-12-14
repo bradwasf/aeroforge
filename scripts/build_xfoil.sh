@@ -59,6 +59,12 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS
 if "$FC" --version 2>/dev/null | head -n1 | grep -qi flang; then MISMATCH=""
 else MISMATCH="-fallow-argument-mismatch"; fi
 LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
+# flang follows Fortran 2018, where procedures are recursive by default, and keeps their local
+# arrays on the stack (GNU Fortran makes large ones static). A Windows program's main thread
+# gets a 1 MiB stack unless the executable asks for more; the flang AVL build overflowed it
+# (exit status 0xC00000FD, STATUS_STACK_OVERFLOW, on windows-11-arm). So a flang build for
+# Windows reserves 64 MiB (address space; pages are committed only as the stack grows).
+if [[ -n "$EXE" && -z "$MISMATCH" ]]; then LDFLAGS_EXTRA="$LDFLAGS_EXTRA -Wl,--stack,67108864"; fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
