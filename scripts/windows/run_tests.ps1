@@ -36,8 +36,9 @@
   Solvers: with -ToolsDir, AEROFORGE_TOOLS_DIR is that folder, which must hold bin\avl.exe and
   bin\xfoil.exe built by scripts/build_avl.sh and scripts/build_xfoil.sh (in MSYS2; see
   docs/platforms.md, "AVL and XFOIL on Windows"), and step 3 also runs the AVL and XFOIL
-  adapter tests as a gate. Without it AEROFORGE_TOOLS_DIR points at an empty folder, so no
-  solver is found and the solver tests skip with their reason.
+  adapter tests as a gate. On Windows arm64 step 4 then runs with XFOIL only (most AVL tests
+  need the 'aero' extra, which cannot be installed there). Without it AEROFORGE_TOOLS_DIR
+  points at an empty folder, so no solver is found and the solver tests skip with their reason.
 
   Nothing is installed system-wide. Missing prerequisites are reported and the run stops.
   No network access is needed after step 1.
@@ -325,6 +326,18 @@ if (-not $SuiteOnly) {
 
 # --- 4. REPORT: whole suite --------------------------------------------------------------------
 if (-not $SkipSuite) {
+  # Windows arm64 has no 'aero' extra (step 1), and most AVL tests take Mach and dynamic
+  # pressure from its ISA atmosphere: with AVL present they fail with "Mach needs the ISA speed
+  # of sound". There step 4 gets a tools folder with XFOIL only, so the AVL tests skip as they
+  # do without a build; step 3 has run the AVL adapter tests against the arm64 build. The
+  # folder is in the temporary directory, not in $OutDir, which the workflow uploads.
+  if ($ToolsDir -ne "" -and $osArch -eq "ARM64") {
+    $suiteTools = Join-Path ([System.IO.Path]::GetTempPath()) "aeroforge-suite-tools"
+    New-Item -ItemType Directory -Force -Path (Join-Path $suiteTools "bin") | Out-Null
+    Copy-Item -Force (Join-Path $tools "bin\xfoil.exe") (Join-Path $suiteTools "bin\xfoil.exe")
+    $env:AEROFORGE_TOOLS_DIR = $suiteTools
+    Note "step 4 (Windows arm64, no 'aero' extra): XFOIL only from $suiteTools; AVL tests skip"
+  }
   $m = "not slow and not network"
   $targets = @("tests")
   if ($shardN -gt 1) {

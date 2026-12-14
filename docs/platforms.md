@@ -24,6 +24,8 @@ there is a Windows implementation; **POSIX-only** means the feature has no Windo
 | `solvers/execution.py:475`, `:383` | `start_new_session=True`, `os.killpg(SIGTERM→SIGKILL)` | `CREATE_NEW_PROCESS_GROUP`, `CTRL_BREAK_EVENT`, `TerminateJobObject` | portable |
 | `solvers/execution.py:365` | `os.waitid(WNOWAIT)` (leader not reaped) | not needed: a job handle cannot hit a recycled PID | POSIX-only branch |
 | `solvers/execution.py:334` | `ps -o rss=` (watchdog without psutil) | `tasklist /FO CSV` (`:325`) | portable |
+| `solvers/aero/avl.py` (`raise_for_subprocess`) | CPU-time kill reported from the signal (`SIGXCPU`) | no signal: `SubprocessResult.cpu_limit_hit` from the Job Object names `RunLimits.cpu_seconds` | portable |
+| `solvers/registry.py` (`remove_work_dir`) | `shutil.rmtree` of `execute`'s temporary work directory | a solver output file another process still holds briefly (`ERROR_SHARING_VIOLATION`) is retried (`retry_sharing`); after a failed run a folder that stays held is logged, and the run's error is raised | portable |
 | `graph/engine.py:824`, `:831` | `RLIMIT_CPU` backstop in the node process; `getrusage(RUSAGE_CHILDREN)` | the node process joins a kill-on-close Job Object (`:1130`); the job-wide user-time limit is the backstop, and job accounting replaces `RUSAGE_CHILDREN` | portable (#90) |
 | `graph/engine.py:1113` | exit status `-SIGXCPU` | exit status `STATUS_QUOTA_EXCEEDED` (0xC0000044) or `ERROR_NOT_ENOUGH_QUOTA` (1816, documented) from the job time limit (`portable/limits.py`, `JOB_TIME_EXIT_STATUSES`) | portable |
 | `graph/engine.py` (`_own_process_group`, `_kill_own_descendants`, `_kill_node_group`) | the node process leads its own session and process group (standard input: the null device); `killpg` of what is left of it on every exit path; descendants and group killed when the engine's process is gone (issue #186) | not needed: every node process is in a kill-on-close Job Object | POSIX-only (`os.name` guard) |
@@ -282,10 +284,17 @@ builds never met, now handled in the scripts:
 `scripts/windows/run_tests.ps1 -ToolsDir .tools` then runs the AVL and XFOIL adapter tests
 (`tests/test_solvers_avl.py`, `tests/test_solvers_xfoil.py`) as part of the gate, which fails if
 any of them fails or skips for a missing binary, and the step-4 report runs every other solver
-test against the same builds. On arm64, ten AVL tests skip there: called without
-`settings['mach']`, the AVL adapter takes Mach and dynamic pressure from the AeroSandbox ISA,
-and the `aero` extra is not installed on Windows arm64 (above). The AVL tests that pass Mach
-explicitly, and every XFOIL adapter test, run on both architectures.
+test against the same builds. On arm64 the `aero` extra is not installed (above), and called
+without `settings['mach']` the AVL adapter takes Mach and dynamic pressure from the AeroSandbox
+ISA. So there ten AVL adapter tests skip in the gate (the AVL tests that pass Mach explicitly,
+and every XFOIL adapter test, run on both architectures), and step 4 runs with XFOIL only: most
+of the other AVL tests need the ISA too, and they skip there as they do without a build.
+
+Building with flang changed one XFOIL result. At R = 460 000 the GNU Fortran builds hang at
+α = 16° in the E387 cl_max sweep (issue #200, a pre-registered X5 failure of
+`tests/verify_avl_xfoil_e387.py`); the flang build returns the sweep, with cl_max 1.365 at
+11.75° against the measured 1.284 at 11° (+6.3 %, inside the 10 % tolerance), and the test
+checks it against the tolerance there.
 
 These builds are for the tests only. The binaries stay in the job and the Actions cache; they
 are never uploaded as artifacts or released, so no Windows AVL or XFOIL binary is distributed

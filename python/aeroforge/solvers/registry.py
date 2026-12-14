@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import shutil
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -29,6 +31,38 @@ from aeroforge.solvers.execution import (
     RunLimits,
     make_run_dir,
 )
+
+_log = logging.getLogger("aeroforge.solvers")
+
+
+def remove_work_dir(path: Path, *, keep_error: bool = False) -> None:
+    """Delete :func:`execute`'s temporary work directory.
+
+    On Windows a file the solver wrote (``stdout.txt``, ``stderr.txt``) can be held open by
+    another process for a moment after the solver has ended, for example a malware scanner or
+    the search indexer reading a newly written file; deleting it then fails with a sharing
+    violation (WinError 32). That conflict is retried as other shared files are
+    (:func:`aeroforge.project.fsutil.retry_sharing`). If the run itself failed
+    (``keep_error``), a directory that still cannot be removed is logged and left in the
+    temporary folder, so the run's own error is raised rather than the cleanup's.
+    """
+
+    def rm() -> None:
+        if path.exists():
+            shutil.rmtree(path)
+
+    try:
+        try:
+            rm()
+        except PermissionError:
+            # imported here: aeroforge.project is not otherwise needed by the solver layer
+            from aeroforge.project.fsutil import retry_sharing
+
+            retry_sharing(rm)
+    except OSError as e:
+        if not keep_error:
+            raise
+        _log.warning("solver work directory %s not removed after a failed run: %s", path, e)
 
 
 class Registry:
@@ -163,7 +197,12 @@ def execute(
     if project_dir is not None:
         out = _go(make_run_dir(project_dir, adapter.manifest.id))
     else:
-        with tempfile.TemporaryDirectory(prefix=f"aeroforge-{adapter.manifest.id}-") as td:
-            out = _go(Path(td))
+        td = Path(tempfile.mkdtemp(prefix=f"aeroforge-{adapter.manifest.id}-"))
+        try:
+            out = _go(td)
+        except BaseException:
+            remove_work_dir(td, keep_error=True)
+            raise
+        remove_work_dir(td)
     out.total_wall_time_s = time.perf_counter() - t0
     return out

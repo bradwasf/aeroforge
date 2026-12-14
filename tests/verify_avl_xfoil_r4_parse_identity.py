@@ -24,9 +24,11 @@ import random
 import re
 import shutil
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
+from _same_program import same_program
 from aero_canonical import conventional
 
 from aeroforge.model import load_aircraft
@@ -243,10 +245,9 @@ def test_k1b_naca5_avl_table_key_identifies_the_xfoil_binary(monkeypatch, tmp_pa
     # same XFOIL (different digest, same banner, same ordinates)
     real_xfoil = XfoilAdapter().detect().location
     (tmp_path / "bin").mkdir()
-    shutil.copy2(ADAPTER.detect().location, tmp_path / "bin" / "avl")
-    w = tmp_path / "bin" / "xfoil"
-    w.write_text(f'#!/bin/sh\nexec "{real_xfoil}" "$@"\n')
-    w.chmod(0o755)
+    avl_exe = Path(ADAPTER.detect().location)
+    shutil.copy2(avl_exe, tmp_path / "bin" / avl_exe.name)
+    w = same_program(real_xfoil, tmp_path / "bin", "xfoil")
     monkeypatch.setenv("AEROFORGE_TOOLS_DIR", str(tmp_path))
     assert XfoilAdapter().detect().location == str(w)
     h2 = database.build_aero_table("avl", _naca5_aircraft(), **kw)["provenance"]["inputs_hash"]

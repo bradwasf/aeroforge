@@ -3020,7 +3020,11 @@ def raise_for_subprocess(res: SubprocessResult, program: str, limits: RunLimits)
     if res.returncode != 0:
         sig = res.killed_by_signal
         hint = ""
-        if sig is not None and limits.cpu_seconds is not None:
+        if res.cpu_limit_hit:
+            # Windows: the Job Object's per-process CPU-time limit ended it (no signal there)
+            hint = (f" (RunLimits.cpu_seconds = {limits.cpu_seconds} s reached: the Job "
+                    "Object's per-process CPU-time limit ended the process)")
+        elif sig is not None and limits.cpu_seconds is not None:
             hint = (f" (killed by signal {sig}; RunLimits.cpu_seconds = {limits.cpu_seconds} s "
                     "may have been reached)")
         elif sig is not None:
