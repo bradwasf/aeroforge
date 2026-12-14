@@ -3,7 +3,7 @@
   {
    "files": 1165,
    "format": "wheelset.tar",
-   "installed_size": 852826986,
+   "installed_size": 852827046,
    "name": "cad-8.0.1-r1-macos-aarch64-cp313.wheelset.tar",
    "platform": {
     "arch": "aarch64",
@@ -11,26 +11,26 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "23c26b53f82ffc47ca1683d5ffb201905d1a318f31dda069f545c1622da5082f",
+   "sha256": "e6f5fcbca6a8ac0436421589b827183d98361182ebe28a454591fff80a648211",
    "size": 171304960
   },
   {
    "files": 163,
    "format": "tar.xz",
-   "installed_size": 115099479,
+   "installed_size": 115099679,
    "name": "cad-8.0.1-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "5ed60ec605661f287064f586f9758234d81d351b20b54e979085c918f8f149a9",
-   "size": 113133584,
-   "tree_sha256": "e2a7a68f82d641c4547ca2a549a59a4d0269158e37f97e40c77496d429160dee"
+   "sha256": "bf2d271679793958a7ffe2ef7cc4957627fc3edf33423402b6018d8605e2ba4d",
+   "size": 113133696,
+   "tree_sha256": "1e4637cd0b4cc4084265b69477f345eac5c8b5356d5a6971ce2c89ac850b8c3a"
   }
  ],
- "built_at": "2026-12-14T15:06:44Z",
+ "built_at": "2026-12-14T20:15:20Z",
  "component": "cad",
  "licence": {
   "expression": "Apache-2.0 AND BSD-3-Clause",
-  "policy_sha256": "a2aff48b709df006c0fd8464840948928efd6d8171906eb0e4ffeff35ad6e976",
+  "policy_sha256": "07392f10460f124ff64ca27b460857a431276a9ed6b6b3860c3841873cf0114b",
   "reasons": [
    "cadquery-ocp 8.0.1.1.0: accepted (Apache-2.0)",
    "cadquery-ocp-proxy 8.0.1.1.0: pass (Apache-2.0)",
@@ -203,14 +203,14 @@
    "host": "Darwin 27.2.0 arm64",
    "tools": {
     "installer": "1.1.0",
-    "python": "3.13.18"
+    "python": "3.13.7"
    }
   },
   "facts": {
-   "install_seconds": 1.9,
+   "install_seconds": 2.5,
    "modified_wheels": [],
    "notices": {
-    "bytes": 860120,
+    "bytes": 860180,
     "files": 152
    },
    "removed_bytes": 0,
@@ -281,8 +281,8 @@
      }
     ]
    },
-   "tree_bytes": 852826912,
-   "uncompressed_member_bytes": 852826986,
+   "tree_bytes": 852826972,
+   "uncompressed_member_bytes": 852827046,
    "wheels": 3,
    "wheels_compressed_bytes": 170305623
   },
@@ -345,11 +345,11 @@
     },
     {
      "path": "packaging/components/cad.json",
-     "sha256": "d03c2a60a659ae32d6d2a76639ec9192ac79e3fe2ad7491c28d1e742d9903ef2"
+     "sha256": "1f2c2a3263cab3b021c666dbc4fa39c4bb91d44ed342c1f66bacdd94696bbac2"
     },
     {
      "path": "desktop/scripts/build_runtime.py",
-     "sha256": "bea942f995e3b3b055297116ec17c8845f6fee510fe08837b786dc0b3bb42bad"
+     "sha256": "fe90fb9ee02bf9d104e78d8c9acd19bb3f68922ae28831924e41e0915982f792"
     },
     {
      "path": "pyproject.toml",
@@ -361,7 +361,7 @@
     },
     {
      "path": "python/aeroforge/components/archive.py",
-     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+     "sha256": "1d23e16030add3ccb0afea0a5a32e8bab8ff4b0a3f393b6b3ab05b11e0f1351d"
     },
     {
      "path": "packaging/components/platform-policy.json",
@@ -369,7 +369,7 @@
     },
     {
      "path": "packaging/components/cad/notices/NOTICES.md",
-     "sha256": "8c1f6e55711104538e994fdc2d0ed563f1dca400ad030a1026989da06294cd9f"
+     "sha256": "a2b42fab52531c15c37ea9b007048f93dc8306a6d96fd8996099987e2bea5b4f"
     },
     {
      "path": "packaging/components/cad/notices/PROVENANCE.tsv",
