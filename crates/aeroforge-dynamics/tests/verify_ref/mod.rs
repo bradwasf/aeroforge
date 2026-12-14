@@ -255,8 +255,12 @@ pub fn bemt(
     // IMPLEMENTER CHANGE (R3 resolution): the condition `te <= 0.0 ||` was removed. For
     // te ≤ 0 < te − λc/2 (descent only) the re-check verifier's `descent_ct_lambda` below has
     // the unique positive-thrust solution (finding R3, test RC-R10), which the crate now returns.
+    // VALIDATION CHANGE (2026-12-14, rotor profile power): with no positive-thrust solution
+    // the thrust and induced velocity are zero, but the documented power law
+    // `P = T(V_c + κv_i) + ρA(ΩR)³σc_d0/8` still gives the profile power (it was 0 here).
+    let p0 = rho * area * vt.powi(3) * sigma * cd0 / 8.0;
     if te - lc / 2.0 <= 0.0 {
-        return (0.0, 0.0, 0.0, 0.0);
+        return (0.0, 0.0, p0, p0 / omega);
     }
     let f = |l: f64| 2.0 * l * (l - lc) - sigma * a / 2.0 * (te - l / 2.0);
     let (mut lo, mut hi) = (0.0, 1.0);
@@ -471,7 +475,9 @@ pub fn bemt_ff(
     let (lc, mu) = (v_c / vt, v_edge / vt);
     let (ca, cb) = bet_ff_quadrature(sigma * a, theta0, twist, mu);
     if ca - cb * lc <= 0.0 {
-        return (0.0, 0.0, 0.0, 0.0);
+        // VALIDATION CHANGE (2026-12-14): profile power kept, as in `bemt` above.
+        let p0 = rho * area * vt.powi(3) * sigma * cd0 / 8.0;
+        return (0.0, 0.0, p0, p0 / omega);
     }
     let lam_of = |ct: f64| {
         let lh = (ct / 2.0).sqrt();
