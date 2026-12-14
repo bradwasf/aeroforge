@@ -669,18 +669,19 @@ def test_rw50_job_error_text_for_non_write_errnos_names_no_path():
 # =========================================================================================
 def test_rw43_a_none_row_for_a_listed_report_is_rechecked_under_the_lock(tmp_path, monkeypatch):
     svc, _me, _first, rep = _svc(tmp_path, report=True)
-    ev = _root(svc) / "reports" / rep / "evidence.json"
-    real = Path.is_file
+    import aeroforge.service.report as report_mod
+
+    real = report_mod._read_report_file
     seen = []
 
-    def is_file(self):
-        if self == ev:
+    def read(root, report_id, name):
+        if (report_id, name) == (rep, "evidence.json"):
             seen.append(1)
             if len(seen) == 1:
-                return False
-        return real(self)
+                raise FileNotFoundError(name)  # no evidence.json seen on the first look
+        return real(root, report_id, name)
 
-    monkeypatch.setattr(Path, "is_file", is_file)
+    monkeypatch.setattr(report_mod, "_read_report_file", read)
     assert [r["id"] for r in list_reports(svc, "demo")] == [rep]
     assert len(seen) >= 2  # looked at again, under the lock
 
