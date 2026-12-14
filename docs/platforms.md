@@ -128,7 +128,7 @@ Sources (Microsoft Learn, retrieved 2026-12-12):
 
 | Script | Who runs it | On Windows |
 |---|---|---|
-| `scripts/build_xfoil.sh`, `scripts/build_avl.sh` | users who want XFOIL/AVL | run in the MSYS2 UCRT64 shell, which the Fortran toolchain needs anyway (`docs/install/solvers.md`); no port needed |
+| `scripts/build_xfoil.sh`, `scripts/build_avl.sh` | users who want XFOIL/AVL | run in the MSYS2 shell (UCRT64 on x64, CLANGARM64 with `FC=flang CC=clang` on arm64), which the Fortran toolchain needs anyway (`docs/install/solvers.md`); no port needed. Both run on the Windows test runners (below) |
 | `scripts/check.sh`, `scripts/generate_sbom.sh`, `scripts/release.sh`, `scripts/release/*.sh`, `scripts/build_su2.sh`, `scripts/build_construct2d.sh`, `scripts/build_naca456.sh` | developers, release | not ported (developer and release gates; macOS/Linux only) |
 
 The desktop app calls no shell script at run time. It runs the bundled Python with `-m`, so
@@ -177,7 +177,10 @@ Prerequisites, installed per user:
   Node.js 24, the version release builds use (`docs/release.md`).
 * No AI-agent CLI on `PATH` (the suite's agent-CLI sentinels are POSIX shell scripts and do not
   shadow `.exe`/`.cmd` files on Windows).
-* No AVL or XFOIL. The script points `AEROFORGE_TOOLS_DIR` at an empty folder.
+* AVL and XFOIL only with `-ToolsDir <folder>` (the workflow passes the `.tools` folder it
+  builds, see "AVL and XFOIL on Windows"): the solver tests then run against them and the AVL
+  and XFOIL adapter tests are part of the gate. Without it the script points
+  `AEROFORGE_TOOLS_DIR` at an empty folder and the solver tests skip.
 
 Run, in a clean checkout of the branch under test:
 
@@ -248,3 +251,46 @@ about a minute. The extension (`aeroforge._core`) builds natively with the Rust 
 wheel tags, dependency markers evaluated for CPython on Windows arm64) and fails when the script
 and the lock disagree: when one of these packages publishes `win_arm64` wheels, its extra goes
 back in; when a new dependency has none, the list grows before the install breaks.
+
+### AVL and XFOIL on Windows
+
+The Windows test runs build AVL and XFOIL with the same scripts users run
+(`scripts/build_avl.sh`, `scripts/build_xfoil.sh`), from the upstream tarballs those scripts pin
+by SHA-256, so the solver tests run on Windows instead of skipping (#169). Each job of
+`.github/workflows/windows-tests.yml` restores them from the Actions cache, or builds them in
+MSYS2 (`msys2/setup-msys2`, pinned to a commit) and caches them under a key of the build
+inputs (the two scripts, `patches/`, the workflow file). `.tools/toolchain.txt` records the
+compiler that made them, and the job prints it.
+
+| Runner | MSYS2 environment | Compiler |
+|---|---|---|
+| x64 (`windows-latest`) | UCRT64 | GNU Fortran 16.2.0 and GCC (MSYS2 packages) |
+| arm64 (`windows-11-arm`) | CLANGARM64 | LLVM flang and clang 23.1.5 (MSYS2 has no GNU Fortran for Windows arm64) |
+
+Running the scripts on Windows for the first time showed three things the macOS and Linux
+builds never met, now handled in the scripts:
+
+* the AVL 3.52 tarball holds one symbolic link, `src/.#aero.f`, an editor's lock file that
+  points nowhere; MSYS2 `tar` cannot create it and stops, so it is left out of the extraction;
+* in MSYS2 on Windows arm64 `uname -m` reports the x86_64 MSYS runtime, so `build_xfoil.sh`
+  takes the target for the x86-only `-m64` from the C compiler (`-dumpmachine`);
+* flang has no `-fallow-argument-mismatch` (it is passed to GNU Fortran only), and, as Fortran
+  2018 procedures are recursive, it keeps local arrays on the stack: the flang AVL overflowed
+  the 1 MiB default stack of a Windows program (exit status 0xC00000FD), so a flang build for
+  Windows links with a 64 MiB stack reserve (`-Wl,--stack`).
+
+`scripts/windows/run_tests.ps1 -ToolsDir .tools` then runs the AVL and XFOIL adapter tests
+(`tests/test_solvers_avl.py`, `tests/test_solvers_xfoil.py`) as part of the gate, which fails if
+any of them fails or skips for a missing binary, and the step-4 report runs every other solver
+test against the same builds. On arm64, ten AVL tests skip there: called without
+`settings['mach']`, the AVL adapter takes Mach and dynamic pressure from the AeroSandbox ISA,
+and the `aero` extra is not installed on Windows arm64 (above). The AVL tests that pass Mach
+explicitly, and every XFOIL adapter test, run on both architectures.
+
+These builds are for the tests only. The binaries stay in the job and the Actions cache; they
+are never uploaded as artifacts or released, so no Windows AVL or XFOIL binary is distributed
+and the notices a distributed binary would need (GPL source offer; the GCC Runtime Library
+Exception for a statically linked libgfortran, or the LLVM runtime licence for a flang build)
+do not arise. The release component build (`scripts/components/build_solver.py`) stays macOS and
+Linux only: the desktop app on Windows bundles no solver, and users build them into their tools
+folder as `docs/install/solvers.md` describes.

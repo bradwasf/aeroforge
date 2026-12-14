@@ -7,6 +7,7 @@ check, with the reason, before the numbers were looked at.
 
 from __future__ import annotations
 
+import importlib.util
 import math
 
 import numpy as np
@@ -31,6 +32,12 @@ ADAPTER = AvlAdapter()
 HAVE_AVL = ADAPTER.detect().available
 needs_avl = pytest.mark.skipif(not HAVE_AVL, reason="AVL binary not built: run "
                                "scripts/build_avl.sh (installs .tools/bin/avl)")
+# Without settings['mach'] the adapter takes Mach and dynamic pressure from the AeroSandbox ISA
+# (the 'aero' extra), which cannot be installed on Windows arm64 (casadi has no win_arm64 wheel;
+# docs/platforms.md, "Windows arm64"). Tests that rely on it skip there instead of failing.
+HAVE_ISA = importlib.util.find_spec("aerosandbox") is not None
+needs_isa = pytest.mark.skipif(not HAVE_ISA, reason="needs the 'aero' extra (AeroSandbox ISA "
+                               "for Mach and dynamic pressure): `uv sync --extra aero`")
 LAT = ("CY", "Cl", "Cn")
 LON = ("CL", "CD", "Cm")
 
@@ -122,6 +129,7 @@ def test_detect_reports_version():
 
 
 @needs_avl
+@needs_isa
 def test_outputs_si_provenance_and_cl_identity():
     out = run(conventional(), [FlightCondition(velocity=40.0, alpha=R(4.0), beta=R(2.0))])
     assert out.provenance == "solver_output" and out.solver_version == "3.52"
@@ -134,6 +142,7 @@ def test_outputs_si_provenance_and_cl_identity():
 
 
 @needs_avl
+@needs_isa
 def test_planar_wing_zero_lateral_and_beta_mirror_symmetry():
     out = run(rectangular_wing(), [FlightCondition(velocity=30.0, alpha=R(a)) for a in (0, 5)])
     for k in LAT:
@@ -149,6 +158,7 @@ def test_planar_wing_zero_lateral_and_beta_mirror_symmetry():
 
 
 @needs_avl
+@needs_isa
 def test_analytic_derivatives_match_central_differences():
     # AVL's derivatives are analytic (linear solve sensitivities), mapped by the adapter to
     # α, β and body rates. Central differences with h = 1e-4 rad (and 1e-4 in p̂, q̂, r̂):
@@ -172,6 +182,7 @@ def test_analytic_derivatives_match_central_differences():
 
 
 @needs_avl
+@needs_isa
 def test_control_derivative_signs_follow_conventions():
     out = run(conventional(), [FlightCondition(velocity=40.0, alpha=R(2.0))], derivatives=True)
     # docs/conventions.md: Cm_δe < 0, Cl_δa < 0, Cn_δr < 0 (and CL_δe > 0, CY_δr > 0 for a
@@ -184,6 +195,7 @@ def test_control_derivative_signs_follow_conventions():
 
 
 @needs_avl
+@needs_isa
 def test_deflection_sign_by_finite_deflection_and_hinge_moment():
     ac = conventional()
     fc = FlightCondition(velocity=40.0, alpha=R(2.0))
@@ -201,6 +213,7 @@ def test_deflection_sign_by_finite_deflection_and_hinge_moment():
 
 
 @needs_avl
+@needs_isa
 def test_incidence_acts_like_alpha_on_planar_wing():
     # A uniform +2° incidence on a planar rectangular wing tilts every panel normal exactly as
     # α = 2° rotates the freestream, so CL(α=0, i=2°) = CL(α=2°, i=0) to first order. AVL keeps
@@ -218,6 +231,7 @@ def test_incidence_acts_like_alpha_on_planar_wing():
 
 
 @needs_avl
+@needs_isa
 def test_moment_transfer_and_neutral_point_invariance():
     fc = [FlightCondition(velocity=30.0, alpha=R(4.0))]
     o1 = run(tapered_swept_wing(x_ref=0.5), fc, derivatives=True)
@@ -234,6 +248,7 @@ def test_moment_transfer_and_neutral_point_invariance():
 
 
 @needs_avl
+@needs_isa
 def test_strip_loads_integrate_to_total_lift():
     ac = rectangular_wing()
     out = run(ac, [FlightCondition(velocity=30.0, alpha=R(4.0))], strips=True)
@@ -252,6 +267,7 @@ def test_strip_loads_integrate_to_total_lift():
 
 
 @needs_avl
+@needs_isa
 def test_timeout_and_cancellation_kill_the_run(tmp_path):
     ac = conventional()
     heavy = {"conditions": [FlightCondition(velocity=30.0, alpha=R(a)) for a in range(30)],
@@ -282,6 +298,7 @@ def test_input_errors():
 
 
 @needs_avl
+@needs_isa
 def test_aero_table_from_avl():
     from aeroforge.solvers.aero.database import build_aero_table, validate_aero_table
 

@@ -17,12 +17,15 @@
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
 #
-# Windows (cross-platform support; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
-# "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
-# (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
-# <tools>/bin/avl.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA
-# defaults to -static (passed on the link line) so the .exe does not need the MinGW runtime
-# DLLs on PATH when Python starts it.
+# Windows: run this script from an MSYS2 shell. x64: "UCRT64", after
+# `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`. arm64: "CLANGARM64",
+# with FC=flang CC=clang, after `pacman -S --needed make tar patch
+# mingw-w64-clang-aarch64-flang mingw-w64-clang-aarch64-clang` (MSYS2 has no GNU Fortran for
+# Windows arm64). The binary is installed as <tools>/bin/avl.exe, which the adapter finds
+# through PATHEXT. On Windows LDFLAGS_EXTRA defaults to -static (passed on the link line) so the
+# .exe does not need the MinGW runtime DLLs on PATH when Python starts it. Both builds run in
+# .github/workflows/windows-tests.yml for the Windows solver tests (docs/platforms.md, "AVL and
+# XFOIL on Windows"); no Windows binary is published.
 set -euo pipefail
 
 VERSION="3.52"
