@@ -24,7 +24,8 @@
        later (web/package.json "engines") with npm.
     2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
        Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
-    3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
+    3. GATE: with -ToolsDir, the AVL and XFOIL adapter tests (none may fail or skip for a
+       missing binary). Then the portable-code tests that also run on POSIX (Job Object fields and layouts,
        lock dispatch, process limits, parent watch, simulated-Windows imports), and the
        tests of files that processes replace while others read them (the result store,
        #163; the component store, #160 and #161).
@@ -32,8 +33,11 @@
        listed for triage (many POSIX-only tests are not yet marked); they make the exit
        code non-zero but do not stop the report.
 
-  No solver is used: there are no AVL or XFOIL builds for Windows yet. AEROFORGE_TOOLS_DIR
-  points at an empty folder so no solver is found, and solver tests skip with their reason.
+  Solvers: with -ToolsDir, AEROFORGE_TOOLS_DIR is that folder, which must hold bin\avl.exe and
+  bin\xfoil.exe built by scripts/build_avl.sh and scripts/build_xfoil.sh (in MSYS2; see
+  docs/platforms.md, "AVL and XFOIL on Windows"), and step 3 also runs the AVL and XFOIL
+  adapter tests as a gate. Without it AEROFORGE_TOOLS_DIR points at an empty folder, so no
+  solver is found and the solver tests skip with their reason.
 
   Nothing is installed system-wide. Missing prerequisites are reported and the run stops.
   No network access is needed after step 1.
@@ -42,6 +46,11 @@
   Folder for logs and JUnit XML (default: .\windows-test-results\<UTC timestamp>).
 .PARAMETER SkipSuite
   Run steps 0-3 only.
+.PARAMETER ToolsDir
+  A tools folder with bin\avl.exe and bin\xfoil.exe (scripts/build_avl.sh and
+  scripts/build_xfoil.sh install there): the solver tests run against these builds, and the
+  AVL and XFOIL adapter tests become part of the step-3 gate. Default: none (an empty folder;
+  solver tests skip).
 .PARAMETER MinWindowsTests
   The number of tests tests/test_windows_only.py must run (default 16, its count when this
   script was written). Lower it only together with that file.
@@ -64,7 +73,8 @@ param(
   [int]$MinWindowsTests = 16,
   [int]$SuiteWorkers = 0,
   [switch]$SuiteOnly,
-  [string]$SuiteShard = ""
+  [string]$SuiteShard = "",
+  [string]$ToolsDir = ""
 )
 
 # "Continue", not "Stop": Windows PowerShell 5.1 turns a native command's stderr under 2>&1
@@ -132,6 +142,13 @@ function Read-JUnit([string]$path) {
     }
   }
   return $r
+}
+
+# The skip messages of a pytest JUnit file, one per skipped test.
+function Get-SkipMessages([string]$path) {
+  if (-not (Test-Path $path)) { return @() }
+  [xml]$x = Get-Content -Raw -Path $path
+  return @($x.SelectNodes("//testcase/skipped") | ForEach-Object { $_.GetAttribute("message") })
 }
 
 function Run-Pytest([string]$name, [string[]]$pytestArgs) {
@@ -214,9 +231,23 @@ if (-not $SkipSuite) {
   if ($npmCode -ne 0) { Note "npm ci failed (exit $npmCode): stopped"; exit 1 }
 }
 
-# no solver may be found: an empty tools folder
-$tools = Join-Path $OutDir "empty-tools"
-New-Item -ItemType Directory -Force -Path $tools | Out-Null
+# solvers: the given tools folder (AVL and XFOIL built for this machine), or an empty one so
+# that no solver is found
+if ($ToolsDir -ne "") {
+  if (-not (Test-Path $ToolsDir)) { Note "MISSING: -ToolsDir $ToolsDir"; exit 2 }
+  $tools = (Resolve-Path $ToolsDir).Path
+  foreach ($exe in @("avl.exe", "xfoil.exe")) {
+    if (-not (Test-Path (Join-Path $tools "bin\$exe"))) {
+      Note "MISSING: $tools\bin\$exe (scripts/build_avl.sh, scripts/build_xfoil.sh): stopped"
+      exit 2
+    }
+  }
+  Note ("solvers: AVL and XFOIL from {0}" -f $tools)
+} else {
+  $tools = Join-Path $OutDir "empty-tools"
+  New-Item -ItemType Directory -Force -Path $tools | Out-Null
+  Note "solvers: none (empty tools folder; solver tests skip)"
+}
 $env:AEROFORGE_TOOLS_DIR = $tools
 $env:PYTHONUTF8 = "1"
 
@@ -236,6 +267,20 @@ if (-not $SuiteOnly) {
   }
 
 # --- 3. GATE: portable-code tests --------------------------------------------------------------
+  # With -ToolsDir: the AVL and XFOIL adapter tests against the Windows builds (#169). None may
+  # fail, and none may skip because a binary is missing.
+  if ($ToolsDir -ne "") {
+    $sv = Run-Pytest "solvers" @("tests/test_solvers_avl.py", "tests/test_solvers_xfoil.py")
+    if ($null -eq $sv.junit -or $sv.code -ne 0 -or $sv.junit.failures -ne 0 -or $sv.junit.errors -ne 0) {
+      $failed += "solvers: failures"
+    }
+    $missing = @(Get-SkipMessages (Join-Path $OutDir "solvers.xml") |
+                 Where-Object { $_ -match "not built" })
+    if ($missing.Count -ne 0) {
+      $failed += "solvers: $($missing.Count) skipped for a missing binary"
+    }
+  }
+
   $p = Run-Pytest "portable" @(
     "tests/test_windows_portability.py", "tests/test_portable_limits.py",
     "tests/test_portable_locks.py", "tests/test_execution_limits.py",

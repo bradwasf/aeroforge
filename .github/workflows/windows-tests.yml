@@ -20,7 +20,8 @@
 # Security: read-only token (contents: read), no secrets, no signing, no publishing; the checkout
 # does not persist credentials; every third-party action is pinned to a full commit SHA (the tag in
 # the comment is informational; verify with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`).
-# Only logs and JUnit results are uploaded. Crash dumps stay under RUNNER_TEMP.
+# Only logs and JUnit results are uploaded. Crash dumps stay under RUNNER_TEMP. AVL and XFOIL are
+# built in each job for its tests (#169) and kept only in the Actions cache, never uploaded.
 #
 # Runners: standard GitHub-hosted runners only; never configure larger runners here.
 name: windows-tests
@@ -101,9 +102,47 @@ jobs:
           # the CPU model: timing and LAPACK-dependent results vary across runner hardware
           (Get-CimInstance Win32_Processor) | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
 
+      # AVL and XFOIL for the solver tests (#169), built in this job by scripts/build_avl.sh and
+      # scripts/build_xfoil.sh from the upstream sources they pin by SHA-256, with MSYS2's Fortran
+      # toolchain: GNU Fortran (UCRT64) on x64; LLVM flang (CLANGARM64) on arm64, for which MSYS2
+      # has no GNU Fortran. Test-only: the binaries are used by this job's tests, never uploaded
+      # or published. The build is cached under a key of its inputs (scripts, patches, this
+      # file); .tools/toolchain.txt records the compiler that made it.
+      - name: Cache the AVL and XFOIL builds
+        id: solvers-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/bin
+            .tools/toolchain.txt
+          key: solvers-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/build_avl.sh', 'scripts/build_xfoil.sh', 'patches/plotlib/**', 'patches/avl/**', 'patches/xfoil/**', '.github/workflows/windows-tests.yml') }}
+
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        if: steps.solvers-cache.outputs.cache-hit != 'true'
+        with:
+          msystem: ${{ matrix.arch == 'arm64' && 'CLANGARM64' || 'UCRT64' }}
+          update: false
+          install: make tar patch curl
+          pacboy: ${{ matrix.arch == 'arm64' && 'flang:p clang:p' || 'gcc-fortran:p gcc:p' }}
+
+      - name: Build AVL and XFOIL (scripts/build_avl.sh, scripts/build_xfoil.sh)
+        if: steps.solvers-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          if [ "$MSYSTEM" = CLANGARM64 ]; then export FC=flang CC=clang; else export FC=gfortran CC=gcc; fi
+          { echo "MSYSTEM=$MSYSTEM $(uname -sm)"; "$FC" --version | head -n1; "$CC" --version | head -n1; } > toolchain.txt
+          cat toolchain.txt
+          JOBS=$(nproc) bash scripts/build_avl.sh
+          JOBS=$(nproc) bash scripts/build_xfoil.sh
+          mv toolchain.txt .tools/toolchain.txt
+
+      - name: Solver toolchain
+        run: Get-Content .tools/toolchain.txt
+
       - name: scripts/windows/run_tests.ps1 -SkipSuite (steps 0-3, the gates)
         run: |
-          & .\scripts\windows\run_tests.ps1 -OutDir windows-test-results -SkipSuite
+          & .\scripts\windows\run_tests.ps1 -OutDir windows-test-results -SkipSuite -ToolsDir .tools
           exit $LASTEXITCODE
 
       - name: Summary
@@ -194,6 +233,44 @@ jobs:
           # the CPU model: timing and LAPACK-dependent results vary across runner hardware
           (Get-CimInstance Win32_Processor) | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
 
+      # AVL and XFOIL for the solver tests (#169), built in this job by scripts/build_avl.sh and
+      # scripts/build_xfoil.sh from the upstream sources they pin by SHA-256, with MSYS2's Fortran
+      # toolchain: GNU Fortran (UCRT64) on x64; LLVM flang (CLANGARM64) on arm64, for which MSYS2
+      # has no GNU Fortran. Test-only: the binaries are used by this job's tests, never uploaded
+      # or published. The build is cached under a key of its inputs (scripts, patches, this
+      # file); .tools/toolchain.txt records the compiler that made it.
+      - name: Cache the AVL and XFOIL builds
+        id: solvers-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/bin
+            .tools/toolchain.txt
+          key: solvers-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/build_avl.sh', 'scripts/build_xfoil.sh', 'patches/plotlib/**', 'patches/avl/**', 'patches/xfoil/**', '.github/workflows/windows-tests.yml') }}
+
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        if: steps.solvers-cache.outputs.cache-hit != 'true'
+        with:
+          msystem: ${{ matrix.arch == 'arm64' && 'CLANGARM64' || 'UCRT64' }}
+          update: false
+          install: make tar patch curl
+          pacboy: ${{ matrix.arch == 'arm64' && 'flang:p clang:p' || 'gcc-fortran:p gcc:p' }}
+
+      - name: Build AVL and XFOIL (scripts/build_avl.sh, scripts/build_xfoil.sh)
+        if: steps.solvers-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          if [ "$MSYSTEM" = CLANGARM64 ]; then export FC=flang CC=clang; else export FC=gfortran CC=gcc; fi
+          { echo "MSYSTEM=$MSYSTEM $(uname -sm)"; "$FC" --version | head -n1; "$CC" --version | head -n1; } > toolchain.txt
+          cat toolchain.txt
+          JOBS=$(nproc) bash scripts/build_avl.sh
+          JOBS=$(nproc) bash scripts/build_xfoil.sh
+          mv toolchain.txt .tools/toolchain.txt
+
+      - name: Solver toolchain
+        run: Get-Content .tools/toolchain.txt
+
       - name: scripts/windows/run_tests.ps1 -SuiteOnly (step 4, shard ${{ matrix.shard }}/3)
         id: suite_tests
         env:
@@ -213,7 +290,8 @@ jobs:
             Write-Warning "Native crash diagnostics unavailable. Continuing with the test suite."
           }
           & .\scripts\windows\run_tests.ps1 -OutDir windows-test-results -SuiteOnly `
-            -SuiteShard "${{ matrix.shard }}/3" -SuiteWorkers ([Environment]::ProcessorCount)
+            -SuiteShard "${{ matrix.shard }}/3" -SuiteWorkers ([Environment]::ProcessorCount) `
+            -ToolsDir .tools
           exit $LASTEXITCODE
 
       - name: Summarise Python crashes on the runner

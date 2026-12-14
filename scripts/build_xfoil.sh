@@ -52,7 +52,14 @@ FC="${FC:-gfortran}"
 CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
 EXE=""
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+# MSYS2 names its environments in `uname -s`: MSYS_NT-*, MINGW64_NT-*, UCRT64_NT-*, CLANG64_NT-*,
+# CLANGARM64_NT-*; Cygwin CYGWIN_NT-*.
+case "$(uname -s)" in MINGW*|MSYS*|UCRT*|CLANG*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+# GNU Fortran >= 10 rejects the sources' legacy argument-type mismatches unless given
+# -fallow-argument-mismatch; LLVM flang (MSYS2 CLANGARM64: there is no gfortran for Windows
+# arm64) has no such option.
+if "$FC" --version 2>/dev/null | head -n1 | grep -qi flang; then MISMATCH=""
+else MISMATCH="-fallow-argument-mismatch"; fi
 LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
 
 sha256() {
@@ -131,7 +138,7 @@ PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
 #    -fallow-argument-mismatch (passed through the Makefile's CHK hook).
 ( cd "$src/bin"
   make -j"$JOBS" -f Makefile_gfortran xfoil FC="$FC" CC="$CC" PLTLIB="$LDFLAGS_EXTRA" \
-       OSOBJ=frplot0.o CHK=-fallow-argument-mismatch INSTALLCMD=true )
+       OSOBJ=frplot0.o CHK="$MISMATCH" INSTALLCMD=true )
 t1=$(date +%s)
 
 install -m 0755 "$src/bin/xfoil$EXE" "$TOOLS/bin/xfoil$EXE"
