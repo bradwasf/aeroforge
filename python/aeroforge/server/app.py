@@ -165,7 +165,7 @@ class _UiFiles:
         if scope["type"] != "http":
             return
         path = scope.get("path", "")
-        if path == "/api" or path.startswith("/api/"):
+        if _is_api_path(path):
             # an API path or method no route serves reached the UI mount at "/": the API's
             # own 405 or 404, answered with the error envelope (issue #182), never a UI page
             from starlette.exceptions import HTTPException
@@ -261,8 +261,38 @@ _HTTP_ERROR_CODES = {400: "invalid_request", 403: "permission_denied", 404: "not
                      405: "method_not_allowed", 409: "conflict", 503: "unavailable"}
 
 
+def _is_api_path(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+class _HeadAsGet:
+    """HEAD on every GET route under ``/api`` (RFC 9110 9.1: a server that serves GET on a
+    resource also serves HEAD on it). The request is served as GET and the response keeps
+    its status and header fields but drops its content (RFC 9110 9.3.2). The request's own
+    scope is not changed, so the ASGI server still knows it answers a HEAD."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if (scope["type"] != "http" or scope.get("method") != "HEAD"
+                or not _is_api_path(scope.get("path", ""))):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_no_content(msg: Any) -> None:
+            if msg["type"] == "http.response.body":
+                msg = {**msg, "body": b""}
+            elif msg["type"] == "http.response.pathsend":  # a file response's zero-copy send
+                msg = {"type": "http.response.body", "body": b"", "more_body": False}
+            await send(msg)
+
+        await self.app({**scope, "method": "GET"}, receive, send_no_content)
+
+
 def _allowed_methods(app: Any, scope: Mapping[str, Any]) -> list[str]:
-    """Every method some route of ``app`` serves at the request's path (sorted)."""
+    """Every method some route of ``app`` serves at the request's path (sorted), HEAD
+    included wherever GET is served (:class:`_HeadAsGet`)."""
     from starlette.routing import Match, Route
 
     # a fresh scope: a mount the request went through (the UI at "/") changed root_path
@@ -274,6 +304,8 @@ def _allowed_methods(app: Any, scope: Mapping[str, Any]) -> list[str]:
             match, _ = route.matches(probe)
             if match is not Match.NONE:
                 methods |= route.methods
+    if "GET" in methods:
+        methods.add("HEAD")
     return sorted(methods)
 
 def create_app(
@@ -359,7 +391,9 @@ def create_app(
     app.state.launch_origin = origins[0]
     app.state.launch_codes = codes
     # Starlette: the last middleware added is the outermost. CORS wraps the guard so that the
-    # UI can read the guard's 401/403/413/415 bodies.
+    # UI can read the guard's 401/403/413/415 bodies. HEAD under /api is served as GET inside
+    # the guard, which checks a HEAD as it checks a GET.
+    app.add_middleware(_HeadAsGet)
     app.add_middleware(
         LocalApiGuard,
         token=token,
@@ -408,7 +442,7 @@ def create_app(
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException) -> Response:
         path = request.url.path
-        if not (path == "/api" or path.startswith("/api/")):
+        if not _is_api_path(path):
             return await http_exception_handler(request, exc)
         headers = dict(exc.headers or {})  # e.g. WWW-Authenticate
         if exc.status_code == 405:

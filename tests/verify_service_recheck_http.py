@@ -287,8 +287,9 @@ def test_r5_every_route_and_method_needs_the_token_and_checks_host_and_origin(ap
             ct = [("content-type", "application/json")]
             no_tok = asgi(app, m, path, H(extra=ct), body)
             if tmpl in PUBLIC_PATHS and m in ("GET", "HEAD"):
-                # public: no token; FastAPI GET routes answer HEAD with 405 (no data)
-                assert no_tok["status"] == (200 if m == "GET" else 405), (tmpl, m)
+                # public: no token; HEAD is served wherever GET is (RFC 9110 9.1), no content
+                assert no_tok["status"] == 200, (tmpl, m)
+                assert m == "GET" or not no_tok["body"], (tmpl, m)
                 continue
             assert no_tok["status"] == 401, (tmpl, m, no_tok["status"])
             assert no_tok["read"] == 0, (tmpl, m)

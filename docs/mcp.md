@@ -24,11 +24,26 @@ MCP client):
   "args": ["--directory", "/path/to/AeroForge", "run", "aeroforge-mcp",
            "--home", "/path/to/aeroforge-home"]}}}
 ```
-- **Malformed lines** (JSON-RPC 2.0 sections 5 and 5.1): a line that is not JSON gets
-  `-32700` Parse error with `id: null`; JSON that is not a valid message gets `-32600`
-  Invalid Request, with the object's `id` when it has a valid one (else `null`). A blank line
-  gets no answer. The SDK's stdio transport (2.3.0) drops such lines, so `aeroforge-mcp` wraps
-  its read stream and answers them itself.
+- **Lines that are no message** (JSON-RPC 2.0 sections 4, 5, 5.1 and 6), answered by
+  `aeroforge-mcp` itself: its own reader checks each stdin line before the SDK's stdio
+  transport reads it, since that transport (2.3.0) drops such lines unanswered.
+  - A line that is not JSON gets `-32700` Parse error with `id: null`. Only space, tab, CR and
+    LF are JSON whitespace (RFC 8259): a line of them alone is no message and gets no answer,
+    while a line of other whitespace (form feed, U+2028) is not JSON.
+  - JSON that is no valid message gets `-32600` Invalid Request. It carries the object's `id`
+    only when the object is shaped as a request (a `method` member, no `result` or `error`)
+    and the id is a string or an integer; otherwise `id: null`. A malformed *response*
+    (`result` or `error`) gets `id: null`, because its id names one of the server's requests:
+    an error with that id would read as the answer to the client's own request with the same
+    id. A message nested too deeply to read is also `-32600` with `id: null`.
+  - A request whose `id` is `null`, an object, a fraction or a boolean gets `-32600` with
+    `id: null`. MCP requires a string or integer id, and the SDK would otherwise take it as a
+    notification and never answer.
+  - **Batches are refused:** a JSON array gets one `-32600` with `id: null` and none of its
+    items runs. MCP 2025-06-18 removed JSON-RPC batching. The SDK still negotiates 2024-11-05
+    and 2025-03-26, whose clients may send batches (2025-03-26 asks servers to accept them),
+    but it cannot dispatch a batch's items and answer them as one array, so such a client gets
+    this refusal instead.
 - `--home` selects the home directory: projects are in `<home>/projects/<id>`. Without it the
   default home is `<repo>/.aeroforge`, which git ignores.
 - **What the client may do is set in AeroForge, not here**: Settings → Advanced → *External AI

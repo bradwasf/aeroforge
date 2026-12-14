@@ -336,10 +336,11 @@ def test_router_errors_under_api_use_the_envelope_with_the_ui_served(served):
     r = c.delete("/api/projects")
     assert r.status_code == 405, r.text
     assert r.json()["error"]["code"] == "method_not_allowed"
-    assert {"GET", "POST"} <= {m.strip() for m in r.headers["allow"].split(",")} \
-        <= {"GET", "HEAD", "POST"}
+    assert r.headers["allow"] == "GET, HEAD, POST"
     r = c.delete("/api/settings")
-    assert r.status_code == 405 and {"GET", "PUT"} <= set(r.headers["allow"].split(", "))
+    assert r.status_code == 405 and r.headers["allow"] == "GET, HEAD, PUT"
+    r = c.head("/api/settings")  # RFC 9110 9.1: HEAD wherever GET is served
+    assert r.status_code == 200 and r.content == b""
     r = c.get("/api/no-such-route")
     assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
     assert set(r.json()["error"]) == {"code", "message", "details"}
