@@ -22,6 +22,7 @@ import { Report } from './panels/Report';
 import { Requirements } from './panels/Requirements';
 import { Results } from './panels/Results';
 import { Runs } from './panels/Runs';
+import { Studies } from './panels/Studies';
 import { app, clearConsole, openSettings, patch, selectProject, showBottom, showCenter, showRight, useApp, type BottomTab, type CenterTab, type NarrowPane, type RightTab } from './state/app';
 import { canCommit, commitStaged, discardStaged, previewStaged } from './state/edit';
 import { activeRun } from './state/events';
@@ -30,13 +31,14 @@ import { cancelActive, runNodes } from './state/runs';
 import { startUiSync } from './state/uiprefs';
 import { Viewport } from './viewport/Viewport';
 
-const CENTER: { id: CenterTab; label: string; hint: string }[] = [
+const CENTER: { id: CenterTab; label: string; hint?: string }[] = [
   { id: 'viewport', label: 'Viewport', hint: '⌥1' },
   { id: 'graph', label: 'Analysis graph', hint: '⌥2' },
   { id: 'plots', label: 'Plots', hint: '⌥3' },
   { id: 'compare', label: 'Compare', hint: '⌥4' },
   { id: 'requirements', label: 'Requirements', hint: '⌥5' },
   { id: 'report', label: 'Report', hint: '⌥6' },
+  { id: 'studies', label: 'Studies' },
 ];
 const RIGHT: { id: RightTab; label: string }[] = [
   { id: 'parameters', label: 'Parameters' },
@@ -188,6 +190,7 @@ function Center() {
         {tab === 'compare' && <Compare />}
         {tab === 'requirements' && <Requirements />}
         {tab === 'report' && <Report />}
+        {tab === 'studies' && <Studies />}
       </div>
     </div>
   );
@@ -243,7 +246,7 @@ function GlobalCommands() {
         shortcut: 'Mod+Shift+R',
         global: true,
         run: () => {
-          for (const k of ['projects', 'project', 'revisions', 'model', 'status', 'results', 'constraints', 'runs', 'reports', 'mesh', 'health', 'assistant', 'settings'])
+          for (const k of ['projects', 'project', 'revisions', 'model', 'status', 'results', 'constraints', 'runs', 'reports', 'experiments', 'optimisations', 'mesh', 'health', 'assistant', 'settings'])
             void queryCache.invalidate(k);
         },
       },
@@ -255,6 +258,7 @@ function GlobalCommands() {
       { id: 'view.compare', title: 'Compare revisions', group: 'View', shortcut: 'Alt+4', run: () => showCenter('compare') },
       { id: 'view.requirements', title: 'Show requirements & compliance', group: 'View', shortcut: 'Alt+5', run: () => showCenter('requirements') },
       { id: 'view.report', title: 'Show report export', group: 'View', shortcut: 'Alt+6', run: () => showCenter('report') },
+      { id: 'view.studies', title: 'Show studies (experiments and optimisations)', group: 'View', run: () => showCenter('studies') },
       { id: 'view.parameters', title: 'Show parameters', group: 'View', shortcut: 'Alt+P', run: () => showRight('parameters') },
       { id: 'view.results', title: 'Show results inspector', group: 'View', shortcut: 'Alt+I', run: () => showRight('results') },
       { id: 'view.assistant', title: 'Show assistant', group: 'View', run: () => showRight('assistant') },

@@ -47,6 +47,12 @@ export interface ReportJobResult {
   files: string[];
 }
 export type ReportSummary = S['ReportSummary'];
+export type ExperimentSummary = S['ExperimentSummary'];
+export type ExperimentDoc = S['ExperimentOut'];
+export type ExperimentStatistics = S['ExperimentStatistics'];
+export type OptimisationSummary = S['OptimisationSummary'];
+export type OptimisationDoc = S['OptimisationOut'];
+export type ProposeOptimumResult = S['ProposeOptimumOut'];
 export type AssistantStatus = S['AssistantStatus'];
 export type ProviderInfo = S['ProviderInfo'];
 export type AssistantSettings = S['AssistantSettings'];

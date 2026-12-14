@@ -185,7 +185,10 @@ analyses are deterministic.
 
 ## 3. Known limitations
 
-* No web panel yet (follow-up). Studies are driven through the Python API, HTTP and MCP.
+* The web IDE's Studies panel (workspace tab) defines studies as JSON definitions (the service
+  validates them), runs and cancels them, follows their progress, shows the statistics and the
+  optimum with every KKT field as returned, and proposes an optimum as a draft. It has no
+  structured form for definitions yet.
 * There is no OpenMDAO driver: it would need OpenMDAO as a library dependency, and its SciPy
   driver duplicates the drivers here.
 * Objectives and constraints are single top-level scalar outputs. Nested outputs and model
