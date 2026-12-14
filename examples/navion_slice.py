@@ -10,7 +10,7 @@ and the web IDE make):
  4. aerodynamics               AeroBuildup α sweep, drag polar, AVL derivatives at trim
  5. mass and propulsion        mass build-up, propeller thrust table
  6. performance                flight envelope, mission (range with reserve), constraints
- 7. stability                  static margin, derivatives, 6-DOF trim and linear modes
+ 7. stability                  static margin (AVL α sweep), derivatives, 6-DOF trim and modes
  8. 6-DOF flight simulation    elevator doublet from trim
  9. parameter change           horizontal-tail chord edited with a unit ("ft")
 10. incremental recompute      only the analyses that depend on the edit run again

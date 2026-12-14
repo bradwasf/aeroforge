@@ -9,7 +9,8 @@ The template wires the registered node types into one pipeline:
 | ``propulsion`` | ``propulsion.table`` | — | a powered propeller (piston or electric) |
 | ``aero`` | ``aero.sweep`` (AeroBuildup) | — | a main wing and an operating condition |
 | ``polar`` | ``performance.drag_polar`` | aero | ``aero`` |
-| ``static_stability`` | ``stability.static`` | aero, mass | ``aero`` and ``mass`` |
+| ``aero_lattice`` | ``aero.sweep`` (AVL) | — | ``aero``, ``mass`` and a horizontal tail, V-tail or canard |
+| ``static_stability`` | ``stability.static`` | aero_lattice (else aero), mass | ``aero`` and ``mass`` |
 | ``derivatives`` | ``aero.derivatives`` (AVL) | mass | ``aero`` and ``mass`` |
 | ``dynamics`` | ``stability.dynamic`` | derivatives, polar, propulsion, mass | the above and an elevator |
 | ``simulation`` | ``simulation.six_dof`` | as ``dynamics`` | as ``dynamics`` |
@@ -24,6 +25,14 @@ Template choices, each visible in the node settings and changeable by editing th
 * ``CL_MAX`` = 1.4 for the envelope and mission (stall speed, takeoff): an unsourced planning
   assumption. No node computes a maximum lift coefficient; replace it with a sourced value.
 * Aero sweep α = −8° … 10° (``SWEEP_ALPHA_DEG``).
+* Static stability of a model with a horizontal tail, V-tail or canard from an AVL α sweep
+  (``aero_lattice``, α = −4° … 8°, ``LATTICE_ALPHA_DEG``, on the derivatives' lattice), not
+  from the AeroBuildup sweep: AeroBuildup analyses each lifting surface in isolation, without
+  the wing's downwash at the tail, which put the Navion's neutral point about 8 % MAC aft of
+  AVL's (issue #174). Without AVL that node is blocked, as the derivatives are;
+  ``stability.static`` flags a sweep without downwash. A tailless model keeps the AeroBuildup
+  sweep (no surface sits in the wing's downwash), so it needs no AVL; the lattice has no
+  bodies, which ``stability.static`` flags as ``bodies_not_modelled``.
 * Derivatives on a 16 × 32 AVL lattice (``AVL_LATTICE``); thrust table altitude axis from
   −300 m (``PROP_ALTITUDES``).
 * Envelope search bound ``v_upper`` = Mach 0.3 at sea level (ISA), the low-speed domain of the
@@ -42,6 +51,7 @@ import math
 from typing import Any
 
 from aeroforge.analyses._atmosphere import isa
+from aeroforge.analyses.nodes.stability import DOWNWASH_ROLES
 
 #: Clean maximum lift coefficient used by the envelope and mission nodes: an unsourced planning
 #: assumption (see the module docstring).
@@ -55,6 +65,9 @@ DESCENT_GAMMA = -math.radians(3.0)
 #: α sweep of the aero node, degrees: −8° … 10° so that the fitted polar reaches the low lift
 #: coefficients of high-speed flight (the envelope's speed search) without extrapolation.
 SWEEP_ALPHA_DEG = [-8.0, -6.0, -4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0]
+#: α sweep of the AVL lattice that feeds the static stability, degrees: the stability node's
+#: default linear fit window is −5° … 8°.
+LATTICE_ALPHA_DEG = [-4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0]
 #: Thrust-table altitude axis, m: the propulsion node's default plus −300 m (inside the ISA
 #: stand-in's −500 m floor), so that a simulation trimmed at sea level that descends a few
 #: metres interpolates instead of clamping at 0 m.
@@ -115,10 +128,17 @@ def fixed_wing_template(model: dict[str, Any]) -> list[dict[str, Any]]:
          "solver": "asb.aerobuildup"},
         {"name": "polar", "type": "performance.drag_polar", "inputs": {"aero_sweep": "aero"}},
     ]
+    has_tail = any(w.get("role") in DOWNWASH_ROLES for w in wings.values())
     if has_mass:
+        if has_tail:  # the wing's downwash at the tail needs the lattice (issue #174)
+            nodes.append(
+                {"name": "aero_lattice", "type": "aero.sweep",
+                 "settings": {"condition": cond, "alpha_deg": LATTICE_ALPHA_DEG,
+                              "options": AVL_LATTICE},
+                 "solver": "avl"})
         nodes += [
             {"name": "static_stability", "type": "stability.static",
-             "inputs": {"aero_sweep": "aero", "mass": "mass"}},
+             "inputs": {"aero_sweep": "aero_lattice" if has_tail else "aero", "mass": "mass"}},
             {"name": "derivatives", "type": "aero.derivatives",
              "inputs": {"mass": "mass"}, "solver": "avl", "settings": {
                  "condition": cond, "options": AVL_LATTICE}},
