@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import json
 import threading
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -164,6 +164,15 @@ class _UiFiles:
             return
         if scope["type"] != "http":
             return
+        path = scope.get("path", "")
+        if path == "/api" or path.startswith("/api/"):
+            # an API path or method no route serves reached the UI mount at "/": the API's
+            # own 405 or 404, answered with the error envelope (issue #182), never a UI page
+            from starlette.exceptions import HTTPException
+
+            app = scope.get("app")
+            raise HTTPException(405 if app is not None and _allowed_methods(app, scope)
+                                else 404)
         host = next((v.decode("latin-1") for k, v in scope["headers"] if k == b"host"), "")
 
         async def send_with_headers(msg: Any) -> None:
@@ -244,6 +253,28 @@ async def _chat_lines(assistant: Any, first: dict[str, Any],
         if not finished and sid:
             with contextlib.suppress(Exception):
                 assistant.cancel(sid)
+
+
+#: Error codes of the HTTPExceptions answered under /api (the router's and the component
+#: routes'), see docs/api.md "Conventions".
+_HTTP_ERROR_CODES = {400: "invalid_request", 403: "permission_denied", 404: "not_found",
+                     405: "method_not_allowed", 409: "conflict", 503: "unavailable"}
+
+
+def _allowed_methods(app: Any, scope: Mapping[str, Any]) -> list[str]:
+    """Every method some route of ``app`` serves at the request's path (sorted)."""
+    from starlette.routing import Match, Route
+
+    # a fresh scope: a mount the request went through (the UI at "/") changed root_path
+    probe = {"type": "http", "path": scope.get("path", ""), "method": "",
+             "root_path": scope.get("app_root_path", "")}
+    methods: set[str] = set()
+    for route in app.router.routes:
+        if isinstance(route, Route) and route.methods:
+            match, _ = route.matches(probe)
+            if match is not Match.NONE:
+                methods |= route.methods
+    return sorted(methods)
 
 def create_app(
     service: AeroForgeService | None = None,
@@ -368,20 +399,27 @@ def create_app(
         assert e is not None
         return JSONResponse(status_code=e.status, content={"error": e.to_dict()})
 
-    # The component routes answer with the same {"error": {code, message}} body as the rest
-    # of the API (the router raises HTTPException with a message).
+    # Every HTTPException under /api answers with the documented {"error": {code, message,
+    # details}} body (issue #182): the component routes' own, and the router's 404 (no such
+    # route) and 405 (method not routed). Other paths (the served web UI) keep FastAPI's.
     from fastapi.exception_handlers import http_exception_handler
     from starlette.exceptions import HTTPException as StarletteHTTPException
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException) -> Response:
-        if not request.url.path.startswith("/api/components"):
+        path = request.url.path
+        if not (path == "/api" or path.startswith("/api/")):
             return await http_exception_handler(request, exc)
-        code = {400: "invalid_request", 403: "permission_denied", 404: "not_found",
-                409: "conflict", 503: "unavailable"}.get(exc.status_code, "error")
+        headers = dict(exc.headers or {})  # e.g. WWW-Authenticate
+        if exc.status_code == 405:
+            # RFC 9110 15.5.6: Allow lists the target resource's supported methods. Starlette
+            # lists those of the first route whose path matches; one URL can be served by
+            # several routes (GET and PUT /api/settings), so collect them all
+            headers = {k: v for k, v in headers.items() if k.lower() != "allow"}
+            headers["Allow"] = ", ".join(_allowed_methods(app, request.scope))
         return JSONResponse(status_code=exc.status_code, content={"error": {
-            "code": code, "message": str(exc.detail), "details": None}},
-            headers=exc.headers)  # e.g. Allow on a 405 (RFC 9110 15.5.6)
+            "code": _HTTP_ERROR_CODES.get(exc.status_code, "error"),
+            "message": str(exc.detail), "details": None}}, headers=headers)
 
     from fastapi.exception_handlers import request_validation_exception_handler
 

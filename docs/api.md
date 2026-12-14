@@ -106,14 +106,15 @@ Non-browser clients send the token as `Authorization: Bearer …` (the WebSocket
 
 ## Conventions
 - **Identity:** every authenticated request acts as the verified human session of the OS user running the server, minted at start-up. Request bodies never carry an author. AI agents do not use these endpoints: the built-in assistant and MCP go through the agent tool gateway ([mcp.md](mcp.md)).
-- **Errors:** `{"error": {"code", "message", "details"}}`. The status-to-code mapping is:
+- **Errors:** `{"error": {"code", "message", "details"}}`, for every path under `/api`: a route's own errors and the router's (a path no route serves, a method it does not route). Only 422 from request validation keeps FastAPI's format (see the table). The status-to-code mapping is:
 
   | Status | Code |
   |---|---|
   | 400 | `bad_host` (missing/repeated `Host`), `bad_request` |
   | 401 | `unauthorized` (missing or wrong token) |
   | 403 | `forbidden_origin`, `permission_denied`, `path_not_allowed` (a server-side file path in an import request: HTTP callers send content only) |
-  | 404 | `not_found` |
+  | 404 | `not_found` (also a path under `/api` that no route serves) |
+  | 405 | `method_not_allowed` (a method the path is not served with; `Allow` lists every method some route serves at that path, RFC 9110 section 15.5.6) |
   | 408 | `request_timeout` (a large upload did not deliver its body within 30 s plus its length at 512 KiB/s of getting the large-body slot; the connection is closed) |
   | 409 | `conflict`; `quota_exceeded` (agent tool calls only: a run over a per-run cap of the agent's compute quota, or an agent `define_*` over `max_study_definitions`); `project_unwritable` (the project cannot be written: its lock file `.lock` is a symlink, FIFO or directory, cannot be opened or cannot be locked (`ENOLCK`); the file system refuses the write (no permission, read-only, full disk); the event log cannot be written or recovered, in which case nothing was changed (the event is written before the change); or the event log failed its integrity check, until a human reseals it. Reads work, writes are refused; a change is never made without its log event) |
   | 413 | `payload_too_large` (request body above the limit, refused before parsing), `limit_exceeded` (an import above the upload size, file count or an importer limit) |

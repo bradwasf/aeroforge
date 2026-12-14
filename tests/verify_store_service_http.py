@@ -198,21 +198,21 @@ def test_h3_every_405_carries_allow_with_routed_methods(env):
           f"{len(incomplete)}: {incomplete[:5]}; without Allow: {missing}")
     assert checked > 10
     assert missing == [], "RFC 9110 15.5.6: a 405 response MUST carry Allow"
+    # issue #182 (comment): Allow lists every method of every route serving the URL
+    assert incomplete == [], incomplete[:5]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "H7: router-level 404 (no such route) and 405 (method not routed) answer FastAPI's "
-    "default body {'detail': ...}, not the {'error': {code, message, details}} envelope that "
-    "docs/api.md 'Conventions' states for errors (only 422 validation is documented as "
-    "FastAPI's own); app.py _http_error converts HTTPException only under /api/components. "
-    "Issue #182"))
-@pytest.mark.parametrize("method, path", [("POST", "/api/health"), ("DELETE", "/api/projects"),
-                                          ("GET", "/api/no-such-route")])
-def test_h7_router_errors_use_the_documented_envelope(env, method, path):
+@pytest.mark.parametrize("method, path, status, code", [
+    ("POST", "/api/health", 405, "method_not_allowed"),
+    ("DELETE", "/api/projects", 405, "method_not_allowed"),
+    ("GET", "/api/no-such-route", 404, "not_found")])
+def test_h7_router_errors_use_the_documented_envelope(env, method, path, status, code):
+    # issue #182: router-level 404/405 use the documented envelope, not FastAPI's {"detail"}
     resp = asgi(env["app"], method, path, [("host", f"127.0.0.1:{P}"),
                                            ("authorization", f"Bearer {env['tok']}")])
-    assert resp["status"] in (404, 405)
+    assert resp["status"] == status
     _check_error_body(resp, f"{method} {path}")
+    assert json.loads(resp["body"])["error"]["code"] == code
 
 
 # --- H6 / H7 -----------------------------------------------------------------------------------
