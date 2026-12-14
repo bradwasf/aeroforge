@@ -1,24 +1,24 @@
 {
  "artifacts": [
   {
-   "files": 22,
+   "files": 25,
    "format": "tar.xz",
-   "installed_size": 586240,
-   "name": "aeroforge-benchmarks-0.1.0-r1.tar.xz",
+   "installed_size": 3039872,
+   "name": "aeroforge-benchmarks-0.2.0-r1.tar.xz",
    "platform": "any",
    "role": "payload",
-   "sha256": "ede93a7523df0d5baceadb45c013e2b032a5f5221ccb8f3c37975ea8e8bfb29d",
-   "size": 33408,
-   "tree_sha256": "b0246ba4d8943550b0e76caf918fdaaa262e902b615498a908b768ba75c26d76"
+   "sha256": "1627e4b468ffe0ad9a627203a8d195c6e56f128d88ffbc5f8b40343c7bd294fc",
+   "size": 169120,
+   "tree_sha256": "c7deb6467ace982b9b5e0b1fc68fbe7c52e11e0a5be75c48bb1e018348b03583"
   }
  ],
- "built_at": "2026-12-14T15:05:25Z",
+ "built_at": "2026-12-14T19:25:21Z",
  "component": "aeroforge-benchmarks",
  "licence": {
   "expression": "GPL-3.0-or-later",
-  "policy_sha256": "a2aff48b709df006c0fd8464840948928efd6d8171906eb0e4ffeff35ad6e976",
+  "policy_sha256": "10f07476b31879ac4f53a0a8e197af4c81024e1e3e705901387e3cb3b880b131",
   "reasons": [
-   "override: AeroForge's own transcription of public primary sources (validation/benchmarks on feat/benchmarks): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643. Every case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED / distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The measured values are facts from U.S. Government works; the arrangement, notes and transcription records are AeroForge's and ship under the repository licence (pyproject license = GPL-3.0-or-later, the project licence candidate). Source PDFs are not included.",
+   "override: AeroForge's own transcription of public primary sources (validation/benchmarks): NASA TM-4074, NACA Report 586, NACA TN 1270, NASA TN D-6643 and, from 0.2.0, NASA TP 1538 (Table III, reference-only aircraft data). Every case records source.licence with the NTRS API determination GOV_PUBLIC_USE_PERMITTED / distribution PUBLIC; scripts/components/build_dataset.py refuses a case without it. The measured values are facts from U.S. Government works; the arrangement, notes and transcription records are AeroForge's and ship under the repository licence, GPL-3.0-or-later (pyproject license; outbound licence decided 2026-12-13). Source PDFs are not included.",
    "GPL-3.0-or-later: allowed (strong-copyleft)"
   ],
   "verdict": "pass"
@@ -30,36 +30,36 @@
    "tools": {}
   },
   "facts": {
-   "cases": 14,
-   "files": 22
+   "cases": 15,
+   "files": 25
   },
   "recipe": {
-   "description": "git archive 404d5b7c385d6aec1a735d23d8b829747ea7b513 validation/benchmarks/README.md validation/benchmarks/cases validation/benchmarks/schema validation/benchmarks/transcription",
+   "description": "git archive 973225167b1d45da21efa911be285ea7820a3df0 validation/benchmarks/README.md validation/benchmarks/cases validation/benchmarks/schema validation/benchmarks/transcription",
    "files": [
     {
-     "git_blob": "72dc5be209b0d68e2bd2c44212daa3ac217fab0a",
+     "git_blob": "4d40efffcb0fed3b3d07d154dfde6fa951bae9d5",
      "path": "validation/benchmarks/README.md",
-     "sha256": "2a227f9601b78edc68d4cdcfcae6f6e1b83bad28b37c8d30ef346e4f251641f8"
+     "sha256": "f60dec017be941d88928c722e444c535ce2107839ab88140380af97c26606094"
     },
     {
-     "git_blob": "39027b815593a24fe3560b705aefba8a10ec1eb6",
+     "git_blob": "fb101d64d4c07f5fef552785b2eac969c65586eb",
      "path": "validation/benchmarks/cases/jacobs1937.naca0012.vdt.json",
-     "sha256": "25c0360a23da2b1f6841f2162fcececff8b24e7131794e4b7aca456788221d18"
+     "sha256": "b80a39504b32d2258e8367b0b6082f26e8c612e2bbed43bd14dcddb35e2ff932"
     },
     {
-     "git_blob": "f5f1f295b4bc321f08929cd217257ccaacc8d25b",
+     "git_blob": "33471efc1868b1fd8c2d90918f4b09857a965754",
      "path": "validation/benchmarks/cases/jacobs1937.naca23012.vdt.json",
-     "sha256": "6f8f1e885b7c8bc070071eff4788041827d18f078bfeafeb3bf4cc13bdfdeabf"
+     "sha256": "a7fa44b694718f85af9dbed7056aa6e8568e0a4aa089d8d185990ab0c4a1185d"
     },
     {
-     "git_blob": "1ea60f42ed5e245bbc0533de2c853f6942860eb9",
+     "git_blob": "bfe1960b4b57d27627e29ced89ca2c6531fd93ba",
      "path": "validation/benchmarks/cases/jacobs1937.naca2412.vdt.json",
-     "sha256": "5c03ad74399979b9fa3997448b32f41990c12829815b402b528852d89190fd50"
+     "sha256": "67198d3f992bfcb00e8a9de37a9a0fb692ab60fd51471bc7c9b330a0ca85c710"
     },
     {
-     "git_blob": "e60c7dd289abb03ba09907c5e1eea481d49faacc",
+     "git_blob": "dce3547ec48df1fc7b8a48376460f78aeb211e8c",
      "path": "validation/benchmarks/cases/jacobs1937.naca4412.vdt.json",
-     "sha256": "190623e0b22e706f6307dd80d34834c27285ca69d334f8ee50ae4ac87b6fc5f6"
+     "sha256": "a6e5d65bce6ae87c0c5dcd5da9a36d1b8b82c7bf474ecfc66ef67776a542e39e"
     },
     {
      "git_blob": "2d4b17766b515eea60ff6d03dc7059227a42032d",
@@ -72,44 +72,49 @@
      "sha256": "0aa55d21e35a59d92f2a1e0d442c2ba845259123d65b2a786f1698b29ad60c06"
     },
     {
-     "git_blob": "2e396a091d8caa076c8c880526a85045c63f8934",
+     "git_blob": "73a915b16963692502b9296b25c85a7158a35f6a",
      "path": "validation/benchmarks/cases/neely1947.wing-2.5-10-44.20.json",
-     "sha256": "a87c34586142ebac813c5b7ed9e26a7379983bb7e09ac71540522ac2dd25673e"
+     "sha256": "aec1c2f38d4567f0fc34275aae8f84963cdb1100ea02295f16ab73ca5920efaf"
     },
     {
-     "git_blob": "f41976a0a04b7db60d297bdb66bfd94d485a8ebf",
+     "git_blob": "e29b1c3f155e2260dc67d6c241f56cfe4a89f771",
      "path": "validation/benchmarks/cases/neely1947.wing-2.5-12-44.24.json",
-     "sha256": "b7bfb9ff32f2c431bed2fe6a29d1ccbdc6b8289bd45e2a06e300940afc8bc36a"
+     "sha256": "e00b5a950f68a02e331696a5151e28d2f5e0d05d7ad4256c56e22a4c9a7a0a26"
     },
     {
-     "git_blob": "36d5c2736ca69df12e407d19491a4628b9edeedf",
+     "git_blob": "98791f2087b8f1321956e62ac7c1d464ebc0d5ab",
      "path": "validation/benchmarks/cases/neely1947.wing-2.5-8-44.16.json",
-     "sha256": "47741eb9b6f2d72519eec0c75ef8d82c720be68695f546e209e41feede8f80d9"
+     "sha256": "eacde5d844ed1a5fc3bdd88b08b537c78f4230f04882b25e0ac680b67ef37b8e"
     },
     {
-     "git_blob": "71aa9f13870b1b7147f29df7980a82ded6e03f5b",
+     "git_blob": "fea2e3e791107d75cd89983750d4184b184bf06a",
      "path": "validation/benchmarks/cases/neely1947.wing-2.5-8-44.24.json",
-     "sha256": "c4bad152ce943475305a8977485c961edbe7826b8b6ed9aa86d1988085ae30be"
+     "sha256": "eb4fdfb05ad6df946a7944c5c9e55ff44c6fd9b06989340fdbf64ced1310744b"
     },
     {
-     "git_blob": "008531f0ad29d3157fa3cf16de5a400b19e074c8",
+     "git_blob": "3c137eff3adcacccd7479236186fdb787275d4d9",
      "path": "validation/benchmarks/cases/neely1947.wing-3.5-10-44.18.4.json",
-     "sha256": "915f549d938786142c699819a4a61ae6bd633979c43ce4a422db0a7e9b0a71ff"
+     "sha256": "723da5eb39494f57b0c0ee60c39468cc3e93f73f0609c159517e8a30776f1aba"
     },
     {
-     "git_blob": "e33e6807009ffc6550ceda4847e5a21d204bb91f",
+     "git_blob": "d714a97320da5a75631d79d5af3789a46a96da8a",
      "path": "validation/benchmarks/cases/neely1947.wing-3.5-12-44.22.1.json",
-     "sha256": "3aa8134fd89448145c30f04e4e97842900e2a629db1d5476857de00ebfaf6234"
+     "sha256": "a91bbb45044b2fa3b573d3a3d75478838d3a8435b573c6bfb819c4f695bc9190"
     },
     {
-     "git_blob": "b2c3c2fd808a315262ad642a1dfa4644ca3d464b",
+     "git_blob": "52ac33a34911f189d331edc6d502246d0153763c",
      "path": "validation/benchmarks/cases/neely1947.wing-3.5-8-44.14.7.json",
-     "sha256": "7d3144c7218ae0f8a912f086b414d97201d71e392113d283f29af43d18a4acc9"
+     "sha256": "b2ee5f07612dd0a0f5aace0165ee27a02aab36b02dca515a7ac5fd4100fd6574"
     },
     {
-     "git_blob": "03032f3eacbf9bb43bd8b7aa2ebc39145e22bd55",
+     "git_blob": "0827ee12a5c53714155db161370bc5d09c2507bc",
+     "path": "validation/benchmarks/cases/nguyen1979.f16.tp1538-table3.json",
+     "sha256": "b55a8378b67ae6287bd97c715664d076ad9ef3d1077e1ee8413b7a5d678fc1fd"
+    },
+    {
+     "git_blob": "576feb72c15e190d1b701100311e5d85ed72cc85",
      "path": "validation/benchmarks/cases/suit1972.navion.flight-derivatives.json",
-     "sha256": "ea50a67e23bf9330c85ad6686cbb8e2ad224a0468d7ec8643d00818233db5da8"
+     "sha256": "f243454c3d21821bb9673ec6976b4e465431e8c7cc1a4584437951bea3398e10"
     },
     {
      "git_blob": "8a7fd77d2dca927ca9d5036ad30acecd6cbe27c9",
@@ -142,6 +147,16 @@
      "sha256": "19afa671586e4ad46c16eb41405667d44f2beba3df4e0099a4496935a7b2b23d"
     },
     {
+     "git_blob": "d901ac982501870461cc169c4c112234baa8b862",
+     "path": "validation/benchmarks/transcription/tp1538-table3.first-read.txt",
+     "sha256": "7b3e36a1f63415110dcf1cb4ed2af523d7955977bced18a3cbde438839417b4c"
+    },
+    {
+     "git_blob": "a5d2c1898475ab94515c7501b6ea2435921f8685",
+     "path": "validation/benchmarks/transcription/tp1538-table3.second-read.json",
+     "sha256": "69dc8f58a82009c94463fa314394b766c490cad462bb18a290b51feaaef27bf1"
+    },
+    {
      "path": "scripts/components/build_dataset.py",
      "sha256": "cf00f29850252ecfee59697919f482f07ff05243184310f92d12037cb7524d31"
     },
@@ -151,7 +166,7 @@
     },
     {
      "path": "packaging/components/aeroforge-benchmarks.json",
-     "sha256": "d9352b52f49f3cc97679ba2af5225018d88307316f68561fe3eeae0abc4a8077"
+     "sha256": "79f0dad22f91a1ee317b1ac4b86c6c223be14fc507d239a327a51af791ae05c0"
     },
     {
      "path": "python/aeroforge/components/publish.py",
@@ -166,10 +181,10 @@
      "sha256": "7df46f5892fbeb2ac90cf57646a59d86500d9135278337490e99025655bab0ad"
     }
    ],
-   "git_commit": "404d5b7c385d6aec1a735d23d8b829747ea7b513",
-   "source_ref": "404d5b7c385d6aec1a735d23d8b829747ea7b513"
+   "git_commit": "973225167b1d45da21efa911be285ea7820a3df0",
+   "source_ref": "973225167b1d45da21efa911be285ea7820a3df0"
   }
  },
  "revision": 1,
- "version": "0.1.0"
+ "version": "0.2.0"
 }

@@ -857,7 +857,8 @@ Coordination with other branches:
   full commit id (e649fd1, the commit the fragments record; it is on main's history), so a
   branch that moves never changes what a build uses (issue #89). Moving to another recipe is a
   definition edit and a rebuild. Their blob hashes are recorded in provenance.
-- The benchmark dataset is taken the same way, from `build.source_ref` (404d5b7).
+- The benchmark dataset is taken the same way, from `build.source_ref` (9732251 since 0.2.0;
+  0.1.0 was built at 404d5b7).
 
 Catalogue definitions (static metadata, licence evidence, guidance) live in
 `packaging/components/<id>.json`. The measured outputs (sizes, hashes, platform facts) are
@@ -925,7 +926,7 @@ Sizes in bytes, measured on the built artifacts.
 | `neuralfoil` 0.3.3 r1 | python-wheels | macos-aarch64 cp313: 18 wheels (rebuilt 2026-12-12 without the policy's casadi/matplotlib exclusions) | 78 745 600 | 235 715 413 | worst of 18 per-wheel verdicts: **accepted** |
 | `cad` 8.0.1 r1 (cadquery-ocp 8.0.1.1.0, vtk 9.6.2) | python-wheels, resolved against the installer runtime | macos-aarch64 cp313 (macOS ≥ 11.1): 3 unmodified wheels + `NOTICES/` | 171 304 960 | 852 826 986 | Apache-2.0 AND BSD-3-Clause (**accepted**; cadquery-ocp and vtk accepted-with-conditions, met by the component) |
 | | | source (any): OCCT, ocp-build-system, FreeImage, LibRaw, FreeType, VTK + conda-forge recipes | 113 133 584 | — | |
-| `aeroforge-benchmarks` 0.1.0 r1 | dataset | any: 14 cases, 22 files | 33 316 | 586 222 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound licence decided 2026-12-13: GPL-3.0-or-later) |
+| `aeroforge-benchmarks` 0.2.0 r1 | dataset | any: 15 cases (14 scored, 1 reference-only: NASA TP 1538 Table III), 25 files | 169 120 | 3 039 872 | GPL-3.0-or-later for the compilation, NTRS public-use source data (**pass**; outbound licence decided 2026-12-13: GPL-3.0-or-later) |
 | SU2, JSBSim | — | **not available** | | | not built yet (§12) |
 | UIUC coordinates | — | **never bundled** | | | T22's user-initiated per-file fetch with provenance; not a component |
 
