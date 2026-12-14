@@ -16,13 +16,50 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import random
 import time
 from collections.abc import Callable
 from functools import cache
 
 import numpy as np
+
+#: A reading of a clock is off by up to one step of it, so a duration is measured over at least
+#: this many steps: its error is then under 1/MIN_STEPS = 2 %. It matters where a clock is
+#: coarse: ``time.process_time`` on Windows steps by 1/64 s (15.625 ms, from
+#: ``GetProcessTimes``), a quarter of the 0.062 s big-integer reference workload, so one run of
+#: it read 3 or 4 steps and the fastest of three runs set a factor up to 25 % low (#240).
+MIN_STEPS = 50
+
+
+def clock_step(clock: Callable[[], float] = time.perf_counter, samples: int = 3) -> float:
+    """The step of ``clock`` [s]: the largest of ``samples`` observed increments from one
+    reading to the next different one (each after a change, so a full step)."""
+    steps = []
+    for _ in range(samples):
+        t0 = clock()
+        t1 = clock()
+        while t1 == t0:
+            t1 = clock()
+        t2 = clock()
+        while t2 == t1:
+            t2 = clock()
+        steps.append(t2 - t1)
+    return max(steps)
+
+
+def per_run(workload: Callable[[], object], clock: Callable[[], float] = time.perf_counter,
+            *, step: float | None = None) -> float:
+    """The time of one run of ``workload`` on ``clock`` [s]: the mean over as many runs as take
+    at least :data:`MIN_STEPS` steps of the clock (one run where the clock is fine)."""
+    step = clock_step(clock) if step is None else step
+    n = 0
+    t0 = clock()
+    while True:
+        workload()
+        n += 1
+        t = clock() - t0
+        if t >= MIN_STEPS * step:
+            return t / n
 
 
 def slowdown(
@@ -32,13 +69,12 @@ def slowdown(
     clock: Callable[[], float] = time.perf_counter,
     repeats: int = 3,
 ) -> float:
-    """``max(1, t / reference_seconds)``, ``t`` the fastest of ``repeats`` runs of ``workload``
-    on ``clock`` (the fastest: the least disturbed by other load, as the reference was)."""
-    best = math.inf
-    for _ in range(repeats):
-        t0 = clock()
-        workload()
-        best = min(best, clock() - t0)
+    """``max(1, t / reference_seconds)``, ``t`` the fastest of ``repeats`` measurements of one
+    run of ``workload`` on ``clock`` (the fastest: the least disturbed by other load, as the
+    reference was). Each measurement spans at least :data:`MIN_STEPS` steps of the clock
+    (:func:`per_run`), so a coarse clock does not set the factor."""
+    step = clock_step(clock)
+    best = min(per_run(workload, clock, step=step) for _ in range(repeats))
     return max(1.0, best / reference_seconds)
 
 

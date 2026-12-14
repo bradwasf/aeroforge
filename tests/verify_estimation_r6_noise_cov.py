@@ -329,7 +329,7 @@ def _integer_bits(rows) -> int:
 def test_one_declared_check_at_n30_takes_under_a_second():
     import time
 
-    from _timing import BIGINT_REFERENCE_CPU_S, bigint_elimination, slowdown
+    from _timing import BIGINT_REFERENCE_CPU_S, bigint_elimination, clock_step, slowdown
 
     rng = _rng("r6-cost-worst")
     calls: list[float] = []
@@ -366,9 +366,12 @@ def test_one_declared_check_at_n30_takes_under_a_second():
     # documented 6.5-7.3e-11 s per unit, is at most 0.73 s; the rest is the float part), scaled
     # by this host's measured big-integer speed (tests/_timing.py). Windows' CPython runs the
     # same elimination about 1.7x slower (probe: 1.0-1.2e-10 s per unit on EPYC 7763 and
-    # Cobalt 100), which the factor measures instead of the bound absorbing it.
+    # Cobalt 100), which the factor measures instead of the bound absorbing it. `elapsed` is
+    # one reading of process_time, off by up to one step of that clock (1/64 s on Windows,
+    # #240), so that step is allowed on top of the bound.
     limit = 1.0 * slowdown(bigint_elimination, BIGINT_REFERENCE_CPU_S, clock=time.process_time)
-    assert elapsed < limit, f"{elapsed:.2f} s CPU, limit {limit:.2f} s"
+    step = clock_step(time.process_time)
+    assert elapsed < limit + step, f"{elapsed:.3f} s CPU, limit {limit:.3f} s + step {step:.4f} s"
 
 
 def test_spectral_gate_stays_closed_on_first_order_eskf_steps():
