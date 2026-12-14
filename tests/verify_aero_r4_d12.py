@@ -110,12 +110,16 @@ def test_reviewer_resolve_reproduces_aerosandbox_unrotated():
 @pytest.mark.parametrize("nc", [4, 16, 64])
 def test_d12_camber_estimate_within_0p1_percent_of_exact_resolve(nc):
     """E-D12.5: |CL + ΔCL_est − CL_resolve| ≤ 0.1 % of CL_resolve (AR 10, NACA 2412, α 2°,
-    8 spanwise, cosine chordwise)."""
+    8 spanwise, cosine chordwise). The re-solve uses the NACA mean line; since the #118 review
+    the adapter states the estimate in two parts, the discretisation error against the meshed
+    mid-point camber and the camber-definition difference to the mean line, so ΔCL_est is
+    their sum."""
     from aeroforge.solvers.aero.asb3d import lattice_diagnostics
 
     ap, af = _flat_wing()
     v, cl, _ = _vlm(ap, nc)
-    est = lattice_diagnostics(v, ap.s_ref, ap.c_ref)["dCL"]
+    diag = lattice_diagnostics(v, ap.s_ref, ap.c_ref)
+    est = diag["dCL"] + diag["dCL_camber_def"]
     ex = exact_resolve(v, af)
     print(f"nc {nc}: ASB {cl:.5f} est {cl + est:.5f} (ΔCL {est:+.5f}) re-solve {ex:.5f} "
           f"diff {(cl + est) / ex - 1:+.4%}")
@@ -211,10 +215,11 @@ def test_d12_avl_r2_convergence_criterion_still_fails_as_specified():
     wing (``doc(tail=False, fin=False, taper=False)``) through this branch's adapter: spanwise 4,
     chordwise 4/16/32, α 2°. The uncambered control converges (≤ 1 %); the cambered wing still
     changes by more than 1 % between 16 and 32, so its strict xfail (raises=AssertionError)
-    remains correct. Also checks that the cambered results at 4 and 16 panels carry the camber
-    flag. At 32 panels the flag's estimate, taken since #118 against the NACA mean line rather
-    than AeroSandbox's mid-point camber, is below 1 % of CL, and the collocation-normal
-    result confirms it (CL 0.33828 against 0.33996, −0.49 %)."""
+    remains correct. The camber flag, estimated against the camber the lattice meshes, is on at
+    4, 16 and 32 panels (at 32: +1.37 % still to come; CL does rise 0.33828 → 0.34313 to 128,
+    +1.43 %) and off at 64 and 128, where the result is also within 1 % of the mean-line
+    (collocation) result (+0.33 %, +0.93 %), so no camber-definition flag either (#118
+    review: the estimate against the NACA mean line flagged 128 panels again)."""
     import verify_aero_r4_d12_lattice as lat
 
     def cl(foil, c):
@@ -223,15 +228,17 @@ def test_d12_avl_r2_convergence_criterion_still_fails_as_specified():
                 derivatives=False)
         return scalar(o.values, "CL"), {f.code for f in o.flags}
 
-    cam = [cl("n2412", c) for c in (4, 16, 32)]
+    cam = [cl("n2412", c) for c in (4, 16, 32, 64, 128)]
     flat = [cl("n0012", c) for c in (16, 32)]
     print("cambered", [round(x[0], 5) for x in cam], f"16→32 {cam[2][0] / cam[1][0] - 1:+.2%}",
           "flat", [round(x[0], 5) for x in flat])
     assert abs(flat[1][0] / flat[0][0] - 1) <= 0.01
     assert abs(cam[2][0] / cam[1][0] - 1) > 0.01
-    assert all("asb.vlm_camber_discretisation" in f for _, f in cam[:2])
-    assert "asb.vlm_camber_discretisation" not in cam[2][1]
+    assert all("asb.vlm_camber_discretisation" in f for _, f in cam[:3])
+    assert not any(c in f for _, f in cam[3:]
+                   for c in ("asb.vlm_camber_discretisation", "asb.vlm_camber_definition"))
+    assert cam[4][0] / cam[2][0] - 1 > 0.01  # the flag at 32 was right: CL still moves
     o = run("asb.vlm", lat.d12_wing("n2412", True), [fc(V=30.0, alpha_deg=2.0)],
-            options={"chordwise_resolution": 32, "spanwise_resolution": 4,
+            options={"chordwise_resolution": 128, "spanwise_resolution": 4,
                      "camber_normals": "collocation"}, derivatives=False)
-    assert abs(cam[2][0] / scalar(o.values, "CL") - 1) <= 0.01
+    assert abs(cam[4][0] / scalar(o.values, "CL") - 1) <= 0.01

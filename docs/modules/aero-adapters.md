@@ -62,7 +62,10 @@ Options: `spanwise_resolution` (10), `chordwise_resolution` (10),
 `align_trailing_vortices_with_wind` (false), `camber_normals` (`"panel_mean"`, AeroSandbox's
 rule, or `"collocation"`; "VLM: lattice checks and cambered wings", below) and
 `allow_uncored_overlap`. The AeroSandbox adapters refuse any other option key with
-`SolverInputError`, so a misspelt key no longer runs the default.
+`SolverInputError`, so a misspelt key no longer runs the default. AVL's lattice options
+(`nchord`, `cspace`, `nspan`, `sspace`, `nspan_by_surface`, `vortex_core`) are the exception:
+a graph that switches its `aero_lattice` or `aero_derivatives` adapter from `avl` to an
+AeroSandbox adapter still passes them, so they are accepted, ignored and named in a warning.
 
 ### AeroBuildup (`asb.aerobuildup`)
 Workbook-style component buildup. Per wing section: geometric angle from the local velocity
@@ -314,7 +317,9 @@ AVL variable equals the AeroForge deflection in degrees). The notes record these
 1. **VLM**: inviscid/incompressible; no fuselage; control deflections not modelled (rejected).
    With the default `camber_normals = "panel_mean"`, cambered surfaces converge at first order
    in the chordwise panel size: the error is estimated and flagged
-   (`asb.vlm_camber_discretisation`), not corrected; `"collocation"` removes it. An ill-conditioned
+   (`asb.vlm_camber_discretisation`), not corrected; NACA 4-digit sections are meshed on the
+   mid-point camber of their ordinates, and the difference to the NACA mean line is estimated
+   and flagged too (`asb.vlm_camber_definition`); `"collocation"` removes both. An ill-conditioned
    lattice is flagged (`asb.vlm_lattice_ill_conditioned`) and a non-physical result raises
    `SolverError` ("VLM: lattice checks and cambered wings", below).
 2. **AeroBuildup — induced drag acts at the reference point.** `run()` adds `D_induced` to the
@@ -523,13 +528,37 @@ error, and with it the CL error, is first order; uniform spacing does not change
 camber line the two slopes are equal, and uncambered surfaces such as NACA 0012 converge at
 second order. AeroSandbox also derives the camber line from the airfoil coordinates, which
 differs slightly from the analytic mean line of a NACA section.
-* `asb3d.lattice_diagnostics` computes the first-order effect of switching to the slope at the
-  collocation point, using the LU factors already built for the condition check, and returns ΔCL
-  and ΔCm in the adapter's coefficient definition.
-* Results with |ΔCL| > 1 % of CL or |ΔCm| > 0.002 carry `asb.vlm_camber_discretisation`
-  (unvalidated). The message gives the estimate and the chordwise refinement factor the
+* `asb3d.lattice_diagnostics` computes two first-order effects with the LU factors already
+  built for the condition check, as ΔCL and ΔCm in the adapter's coefficient definition:
+  * `dCL`, `dCm`: switching each normal to the slope, at the collocation point, of the camber
+    the lattice meshes (`_camber.meshed_camber_line`: AeroSandbox's mid-point camber of the
+    ordinates, as a spline). This is the discretisation error; it tends to zero under
+    refinement.
+  * `dCL_camber_def`, `dCm_camber_def`: on NACA 4-digit sections, turning the normals from
+    that mid-point camber to the NACA mean line the section is defined by. Refinement does not
+    reduce it.
+* `asb.vlm_camber_discretisation` (unvalidated) is set when |dCL| > 1 % of CL or
+  |dCm| > 0.002. Its message gives the estimate and the chordwise refinement factor the
   first-order estimate predicts would meet the threshold.
-* The result itself is not corrected: the estimate is first order in the slope change.
+* `asb.vlm_camber_definition` (unvalidated) is set when the definition difference alone
+  exceeds those tolerances, or when the sum of the two does and the definition part is the
+  larger. Its message gives both parts and names `camber_normals = "collocation"`, which meshes
+  the mean line. The discretisation flag then names collocation too, not refinement.
+* The result itself is not corrected: the estimates are first order in the slope change.
+* Measured on the AR-10 NACA 2412 wing (α 2°, spanwise 4, native AeroSandbox `naca2412`, as
+  `translate` builds a NACA project airfoil). At 8 / 16 / 32 / 64 / 128 panels:
+  * CL was 0.34738 / 0.35876 / 0.36442 / 0.36744 / 0.37007;
+  * `dCL` was +0.02227 / +0.01073 / +0.00504 / +0.00202 / −0.00054 (ratios 2.08, 2.13, 2.50);
+  * `dCL_camber_def` was −0.00313 … −0.00323 (−0.9 % of CL);
+  * the sum reaches the collocation solve (CL 0.36630 at 128 panels) to < 2e-4.
+  
+  The discretisation flag is on to 32 panels and off from 64. At 128 panels the definition
+  flag is set (total −1.02 %); before this split the single estimate, taken against the mean
+  line, was −1.02 % and flagged 128 panels as a discretisation error that refinement would
+  halve. Beyond 64 panels the panel-mean CL rises by more than `dCL` predicts (+0.7 % from 64
+  to 128 against −0.15 %): the panels near the leading edge are then about as fine as the
+  ordinates, and the piecewise-linear camber AeroSandbox meshes departs from its spline. The
+  sum of the two estimates still matches the collocation solve.
 * At the default resolution (10 × 10 per section) cambered wings are typically flagged; meeting
   the 1 % threshold on a cambered wing typically needs about 64 chordwise panels. The default
   stays at 10 because the dense influence matrix grows with the square of the panel count.
@@ -578,11 +607,12 @@ On D12 the panel-mean rule's successive differences halve (ratios 2.03, 2.01, 1.
 row rises by about 1e-4 relative; the uncambered NACA 0012, on which both rules are identical,
 rises the same way (+0.011 % at 128 and +0.028 % at 192 panels against 64), so this comes from
 the lattice at very fine cosine spacing, not from the normals; it is not investigated further
-here. With the option, `lattice_diagnostics` reports ΔCL = ΔCm = 0 and the result carries no
-camber flag. The estimate for the panel-mean rule uses the same slope; against the actual
-difference of the two solves it agrees to < 1 % on NACA 2412 and E387 at 10, 64 and 128 panels,
-where the former h = 1e-6 difference of the piecewise-linear camber had the wrong sign on
-NACA 2412 from 64 panels (+0.0019 against −0.0011). The default stays `"panel_mean"`: changing
+here. With the option, `lattice_diagnostics` reports zero for both estimates and the result
+carries no camber flag. For the panel-mean rule, the sum of the two estimates agrees with the
+actual difference of the two solves to < 5 % on NACA 2412 and E387 at 10, 64 and 128 panels
+(`test_panel_mean_estimate_matches_the_collocation_solve`). The former h = 1e-6 difference of
+the piecewise-linear camber had the wrong sign on NACA 2412 from 64 panels (+0.0019 against
+−0.0011). The default stays `"panel_mean"`: changing
 it changes asb.vlm results and benchmark scores, and needs a criterion fixed in advance and
 judged on wings not yet run (#118).
 

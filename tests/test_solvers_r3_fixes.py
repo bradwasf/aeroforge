@@ -523,11 +523,11 @@ def _flat_ar10(foil):
 def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
     """Independent check of the root cause and of the estimate: AeroSandbox's own lattice and
     kernel, re-solved with every normal from the camber slope at the collocation point. The
-    corrected CL is within 0.1 % of CL_asb + the adapter's first-order estimate, and the
-    estimate is zero for a symmetric airfoil. The slope is the NACA 2412 mean line's, the
-    curve AeroSandbox generated the section from (#118: a 1e-6 central difference of the
-    piecewise-linear ``local_camber`` is not a slope estimate near the leading edge, and its
-    limit differs from the mean line by about 1 %)."""
+    slope is the NACA 2412 mean line's, the curve AeroSandbox generated the section from. The
+    re-solved CL is within 0.1 % of CL_asb + the adapter's two first-order estimates: the
+    discretisation error against the meshed mid-point camber (``dCL``) and the difference from
+    that camber to the mean line (``dCL_camber_def``, #118 review). Both are zero for a
+    symmetric airfoil."""
     import aerosandbox as asb
     from aerosandbox.aerodynamics.aero_3D.singularities.uniform_strength_horseshoe_singularities import (
         calculate_induced_velocity_horseshoe,
@@ -539,7 +539,8 @@ def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
                                 op_point=asb.OperatingPoint(velocity=1, alpha=2),
                                 spanwise_resolution=8, chordwise_resolution=nc)
     cl_asb = float(v.run()["CL"])
-    est = lattice_diagnostics(v, 10.0, 1.0)["dCL"]
+    diag = lattice_diagnostics(v, 10.0, 1.0)
+    est = diag["dCL"] + diag["dCL_camber_def"]
     c, lv, rv = v.collocation_points, v.left_vortex_vertices, v.right_vortex_vertices
     u, vv, ww = calculate_induced_velocity_horseshoe(
         x_field=c[:, :1], y_field=c[:, 1:2], z_field=c[:, 2:],
@@ -554,20 +555,27 @@ def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
     g = np.linalg.solve(u * n[:, :1] + vv * n[:, 1:2] + ww * n[:, 2:], -(n @ vinf))
     cl_exact = 2 * float(np.sum(g * (rv[:, 1] - lv[:, 1]))) / 10.0
     assert abs(cl_asb + est - cl_exact) <= 1e-3 * cl_exact, (cl_asb, est, cl_exact)
-    assert est > 0.02 * cl_asb  # the error is real: ≥ 2 % at 8 and 16 chordwise panels
+    assert diag["dCL"] > 0.02 * cl_asb  # the error is real: ≥ 2 % at 8 and 16 chordwise panels
     v0 = asb.VortexLatticeMethod(airplane=_flat_ar10("naca0012"),
                                  op_point=asb.OperatingPoint(velocity=1, alpha=2),
                                  spanwise_resolution=8, chordwise_resolution=nc)
     v0.run()
-    assert lattice_diagnostics(v0, 10.0, 1.0)["dCL"] == 0.0
+    d0 = lattice_diagnostics(v0, 10.0, 1.0)
+    assert d0["dCL"] == 0.0 and d0["dCL_camber_def"] == 0.0
 
 
 def test_d12_camber_discretisation_flag_and_first_order_decay():
     """Cambered wing at the default chordwise resolution 10: flagged (unvalidated) with the
-    estimate in the message; the estimate's change halves per chordwise doubling (first
-    order); the uncambered wing is not flagged. The estimate itself tends to a non-zero limit
-    (#118): the lattice meshes AeroSandbox's mid-point camber of the ordinates, the estimate
-    is taken against the NACA mean line, and the two differ by about 1 % in CL."""
+    estimate in the message; the uncambered wing is not flagged. The discretisation estimate,
+    taken against the camber the lattice meshes (AeroSandbox's mid-point camber), itself
+    halves per chordwise doubling and tends to zero (first order; it was taken against the NACA
+    mean line before the #118 review and tended to about −1 % instead), while the
+    camber-definition difference to the mean line stays (−0.88 … −0.87 % of CL). At 128 panels
+    the discretisation flag is not raised again; the definition flag is, because the total
+    difference to the mean-line result exceeds 1 % of CL, and it names
+    camber_normals='collocation', not refinement. Measured (spanwise 4): CL 0.34738 / 0.35876 /
+    0.36442 / 0.36744 / 0.37007, dCL +0.02227 / +0.01073 / +0.00504 / +0.00202 / −0.00054,
+    dCL_camber_def −0.00313 … −0.00323 at 8 … 128 panels."""
     from aeroforge.solvers.aero import asb3d
 
     def est(nc, foil="n2412"):
@@ -581,12 +589,23 @@ def test_d12_camber_discretisation_flag_and_first_order_decay():
     assert asb3d.FLAG_CAMBER_BC not in _codes(est(10, "n0012"))
     import aerosandbox as asb
 
-    d = []
-    for nc in (8, 16, 32, 64):
+    d, dd, cl, fl = [], [], [], []
+    for nc in (8, 16, 32, 64, 128):
         v = asb.VortexLatticeMethod(airplane=_flat_ar10("naca2412"),
                                     op_point=asb.OperatingPoint(velocity=1, alpha=2),
                                     spanwise_resolution=4, chordwise_resolution=nc)
-        v.run()
-        d.append(asb3d.lattice_diagnostics(v, 10.0, 1.0)["dCL"])
-    r = [(d[i] - d[i + 1]) / (d[i + 1] - d[i + 2]) for i in range(2)]
-    assert all(1.7 < x < 2.6 for x in r), (r, d)  # measured 2.03, 1.88
+        cl.append(float(v.run()["CL"]))
+        diag = asb3d.lattice_diagnostics(v, 10.0, 1.0)
+        d.append(diag["dCL"])
+        dd.append(diag["dCL_camber_def"])
+        fl.append(asb3d.lattice_flags(diag, cl[-1], "asb.vlm"))
+    r = [d[i] / d[i + 1] for i in range(3)]
+    assert all(1.9 < x < 2.6 for x in r), (r, d)  # the estimate itself: 2.08, 2.13, 2.50
+    assert abs(d[4]) < 0.002 * cl[4], d  # → 0: −0.15 % of CL at 128 panels
+    assert all(-0.0095 < x / c < -0.0085 for x, c in zip(dd, cl, strict=True)), dd
+    codes = [[f.code for f in x] for x in fl]
+    assert codes[:3] == [[asb3d.FLAG_CAMBER_BC]] * 3 and codes[3] == []
+    assert codes[4] == [asb3d.FLAG_CAMBER_DEF]  # no refinement re-flag at 128 panels
+    assert "camber_normals='collocation'" in fl[4][0].message
+    # the two estimates together reach the mean-line result (CL 0.36630 at 128 panels)
+    assert abs(cl[4] + d[4] + dd[4] - 0.36630) < 2e-4

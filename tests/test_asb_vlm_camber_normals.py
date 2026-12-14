@@ -143,19 +143,23 @@ def test_e387_collocation_normals_converge():
 
 
 def test_panel_mean_estimate_matches_the_collocation_solve():
-    """The D12 estimate (``lattice_diagnostics`` dCL / dCm, first order in the slope change)
-    against the actual difference of the two solves. With the h = 1e-6 slope it had the
-    wrong sign on NACA 2412 from 64 panels (+0.0019 / +0.0038 / +0.0028 against
-    −0.0011 / −0.0024 / −0.0036)."""
+    """The D12 estimates (``lattice_diagnostics``: the discretisation error against the meshed
+    camber plus, on a NACA section, the camber-definition difference to the mean line; first
+    order in the slope change) against the actual difference of the two solves. With the
+    h = 1e-6 slope the estimate had the wrong sign on NACA 2412 from 64 panels
+    (+0.0019 / +0.0038 / +0.0028 against −0.0011 / −0.0024 / −0.0036)."""
     afs = _airfoils()
     for name in ("naca2412", "e387"):
         for nc in (10, 64, 128):
             v, rm = _solve(afs[name], nc, "panel_mean")
             _, rc = _solve(afs[name], nc, "collocation")
             d = asb3d.lattice_diagnostics(v, 8.0, 1.0)
+            est_cl, est_cm = d["dCL"] + d["dCL_camber_def"], d["dCm"] + d["dCm_camber_def"]
             act_cl, act_cm = float(rc["CL"] - rm["CL"]), float(rc["Cm"] - rm["Cm"])
-            assert abs(d["dCL"] - act_cl) <= 0.05 * abs(act_cl) + 2e-5, (name, nc, d, act_cl)
-            assert abs(d["dCm"] - act_cm) <= 0.05 * abs(act_cm) + 2e-5, (name, nc, d, act_cm)
+            assert abs(est_cl - act_cl) <= 0.05 * abs(act_cl) + 2e-5, (name, nc, d, act_cl)
+            assert abs(est_cm - act_cm) <= 0.05 * abs(act_cm) + 2e-5, (name, nc, d, act_cm)
+            if name == "e387":  # coordinates: the mesh camber is the camber, no definition gap
+                assert d["dCL_camber_def"] == 0.0
 
 
 def test_collocation_lattice_reports_no_camber_estimate():
@@ -213,6 +217,32 @@ def test_unknown_option_keys_are_refused(adapter):
                 "options": {"camber_normal": "collocation"},
             },
         )
+
+
+@pytest.mark.parametrize("adapter", ["asb.vlm", "asb.aerobuildup", "asb.liftingline"])
+def test_avl_lattice_keys_are_accepted_with_a_warning(adapter):
+    """A graph that switches aero_lattice / aero_derivatives from avl to an AeroSandbox adapter
+    keeps passing AVL's lattice options (#118 review N3): they are ignored and named in a
+    warning, and the run equals one without them."""
+    from aeroforge.solvers.aero.avl import DEFAULT_OPTIONS
+
+    assert set(asb3d.AVL_LATTICE_OPTIONS) == set(DEFAULT_OPTIONS) - {"allow_uncored_overlap"}
+    ap = _wing_airplane(asb.Airfoil("naca2412"))
+
+    def go(options):
+        return execute(
+            default_registry().get(adapter),
+            {"airplane": ap, "moment_ref_struct": [0.25, 0.0, 0.0]},
+            {"conditions": [FlightCondition(velocity=30.0, alpha=math.radians(2.0))],
+             "options": options})
+
+    out = go({"nchord": 16, "nspan": 32})
+    ref = go({})
+    assert any("['nchord', 'nspan'] are AVL lattice options" in w for w in out.warnings)
+    assert "nchord" not in out.settings["options"]
+    assert float(out["CL"][0]) == float(ref["CL"][0])
+    with pytest.raises(SolverInputError, match="unknown option"):  # others are still refused
+        go({"nchord": 16, "nchords": 16})
 
 
 def test_invalid_camber_normals_value_is_refused():

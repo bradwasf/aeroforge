@@ -218,7 +218,8 @@ class AeroSweepNode(AnalysisNode):
 
     type_id = "aero.sweep"
     #: 4: AeroSandbox adapter v6 (#118: camber_normals option, camber-discretisation
-    #: flag estimate, unknown solver options refused); 3 was #238, 2 #234
+    #: flag estimate, camber-definition flag, unknown solver options refused, AVL
+    #: lattice options dropped with a warning); 3 was #238, 2 #234
     version = "4"
     reads = AERO_READS
     produces = AeroSweepOutput
@@ -392,7 +393,8 @@ class AeroDerivativesNode(AnalysisNode):
 
     type_id = "aero.derivatives"
     #: 3: AeroSandbox adapter v6 (#118: camber_normals option, camber-discretisation
-    #: flag estimate, unknown solver options refused); 2 was #238
+    #: flag estimate, camber-definition flag, unknown solver options refused, AVL
+    #: lattice options dropped with a warning); 2 was #238
     version = "3"
     reads = AERO_READS
     needs = ("mass",)

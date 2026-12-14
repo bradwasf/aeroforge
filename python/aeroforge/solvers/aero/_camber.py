@@ -25,8 +25,9 @@ Two sources, chosen per airfoil:
   p = 0 is taken as 0.5, as the generator does.
 * ``"ordinate_spline"``: any other airfoil uses the camber AeroSandbox meshes, the mean of the
   two surfaces at equal x, with each surface interpolated by a cubic spline instead of
-  linearly. The spline parameter is θ = arccos(1 − 2 (x − x_LE)/(x_TE − x_LE)), in which a
-  round leading edge (y ∝ √(x − x_LE)) is smooth; dz/dx = (dz/dθ) (dθ/dx). Each surface must
+  linearly. The spline parameter is t = √((x − x_LE)/(x_TE − x_LE)), in which a round
+  leading edge (y ∝ √(x − x_LE)) is smooth and the trailing edge regular;
+  dz/dx = (dz/dt) / (2 (x_TE − x_LE) t). Each surface must
   be single-valued in x (strictly increasing from its leading-edge point after exact
   repeats are dropped); otherwise the slope is undefined and ``SolverInputError`` is raised.
   The midpoint camber is a different curve from a mean line built normal to the camber
@@ -52,6 +53,7 @@ __all__ = [
     "CamberLine",
     "camber_line",
     "camber_slope",
+    "meshed_camber_line",
     "naca4_mean_line",
     "naca4_mean_line_slope",
     "smooth_camber_airfoil",
@@ -182,6 +184,16 @@ def camber_line(af: Any) -> CamberLine:
             "naca4_mean_line",
         )
     return _ordinate_spline(af)
+
+
+def meshed_camber_line(af: Any) -> CamberLine:
+    """The camber line the vortex lattice meshes for ``af``: the line of an airfoil made by
+    :func:`smooth_camber_airfoil` (collocation normals), otherwise AeroSandbox's own
+    ``local_camber``, the x-matched mid-point of the ordinates, as an ordinate spline (also
+    for NACA 4-digit sections, whose analytic mean line :func:`camber_line` gives instead).
+    Raises ``SolverInputError`` when a surface is not single-valued in x."""
+    line = getattr(af, "_aeroforge_camber_line", None)
+    return line if line is not None else _ordinate_spline(af)
 
 
 def camber_slope(af: Any) -> tuple[SlopeFn, str]:

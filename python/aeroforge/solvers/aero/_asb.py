@@ -661,7 +661,9 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: which changes AeroBuildup/LiftingLine outputs for native input with swept-hinge controls;
 #: 6: #118 asb.vlm ``camber_normals`` option, the camber-discretisation estimate (and so its
 #: flag) from a spline or analytic camber slope instead of a 1e-6 difference of the
-#: piecewise-linear camber, unknown option keys refused.
+#: piecewise-linear camber, plus a camber-definition estimate and flag for NACA sections meshed
+#: on their ordinates (``asb.vlm_camber_definition``); unknown option keys refused, except AVL
+#: lattice keys, which are dropped with a warning.
 ADAPTER_VERSION = 6
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
