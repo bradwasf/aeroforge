@@ -1527,11 +1527,27 @@ SHA-256 hashes are recorded in the JSON.
   Used for:
   - the static thrust and torque of 2-, 3-, 4- and 5-bladed untwisted NACA 0015 rotors (Tables I–IV);
   - the NACA 0015 section data at Re ≈ 2.4e5 (Table VI);
-  - the coefficient definitions (PDF p. 20; twice the modern C_T and C_Q).
+  - the coefficient definitions (PDF p. 20; twice the modern C_T and C_Q);
+  - the assumptions of its analysis (PDF p. 5), its vortex-cylinder result w = ½ dΓ/dz (eq. 2,
+    PDF p. 6, used as a closed-form check in `tests/verify_dynamics_rotor_tn626_prescribed_wake.py`),
+    the equivalence with momentum theory (PDF p. 9) and its remark on the slipstream contraction
+    (PDF p. 22, printed p. 20), quoted in docs/modules/dynamics.md §6.
   These values were transcribed by hand from page images into
   `data/reference/rotor-naca-tn626/source-data.json` and are compared in
   `tests/verify_dynamics_rotor.py` (`validation/scripts/rotor_naca_tn626.py`).
   — Verified: transcription cross-checked against the printed T_σ and Q_σ columns.
+- [RAMASAMY2010] M. Ramasamy, N. P. Gold and M. J. Bhagwat, "Rotor Hover Performance and
+  Flowfield Measurements with Untwisted and Highly-twisted Blades", 36th European Rotorcraft
+  Forum, Paris, 2010, paper 836. NASA Ames / US Army AFDD,
+  https://rotorcraft.arc.nasa.gov/Publications/files/RamasamyGB_ERF10_836.pdf (accessed
+  2026-12-14). Used for: Landgrebe's generalized hover tip-vortex geometry as restated there
+  (PDF p. 10, eqs. 1–3: z/R = k1ψ_w before the first blade passage and k2 after it,
+  r/R = A + (1 − A)e^(−γψ_w), k1 = −0.25(C_T/σ + 0.001θ_tw), k2 = −(1.41 + 0.0141θ_tw)√(C_T/2),
+  γ = 0.145 + 27C_T, A = 0.78), and its statement that for untwisted blades the Landgrebe and
+  Kocurek–Tangler models correlate well with the measured k1, k2 (PDF p. 11, Fig. 12). The
+  equations are typed into `validation/scripts/rotor_tn626_prescribed_wake.py` (a study, not the
+  element). — Verified: text layer read. Landgrebe's original report (USAAMRDL TR 71-24) and its
+  inboard-sheet geometry were not retrieved and are not used.
 - [JSBSIM-1.3.3] (above) is also the oracle for the round-2 cross-check,
   `validation/scripts/jsbsim_crossval_r2.py` and `tests/verify_dynamics_jsbsim_r2.py`.
 

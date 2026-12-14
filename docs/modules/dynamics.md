@@ -420,10 +420,14 @@ with 4° ≤ θ ≤ 10°. It overpredicts the 4-bladed rotor at 4° and 5° and 
 and 6° by 12–18 %: uniform momentum inflow with κ = 1 underpredicts the inflow at low θ/σ. Over
 all rows with θ ≥ 2° the model/data ratio is 1.13–1.24 for θ/σ ≤ 0.66 and 0.99–1.08 for
 θ/σ ≥ 2 (the 1.06 and 1.08 are at θ = 12°, above the asserted range). The 1.39 at θ/σ = 0.21 is
-θ = 1°, where a pitch error of 0.05° is already 5 % of θ. TN 626 (PDF p. 20, printed p. 18)
-attributes the excess of its own analysis at θ_σ < 3.5 to "neglecting the slipstream
-contraction". `validation/scripts/rotor_tn626_rootcause.py` evaluates candidate corrections with
-the same a-priori inputs and the same bands:
+θ = 1°, where a pitch error of 0.05° is already 5 % of θ. TN 626's own analysis assumes an
+infinite number of blades, no tip effects and no slipstream contraction (PDF p. 5, printed
+p. 3), and its inflow is the momentum result (PDF p. 9). It reports agreement "except for small
+values of θ_σ" (PDF p. 21, printed p. 19). It then names "neglecting the slipstream contraction"
+as the only assumption that "might account for the thrust and torque discrepancies", adding
+that "further study is required" (PDF p. 22, printed p. 20).
+`validation/scripts/rotor_tn626_rootcause.py` evaluates candidate corrections with the same
+a-priori inputs and the same bands:
 
 - Prandtl's tip-loss function in an annular BEMT, the TN 626 Table VI section curve, and the
   tip-loss factor B = 1 − √(2C_T)/N_b with the inflow over the full disk or over B²A each leave
@@ -438,6 +442,20 @@ the same a-priori inputs and the same bands:
   This is recorded as a sensitivity: no κ was taken from a source that was read, and the
   element uses κ only in the power. Moving it into the thrust inflow would change the thrust
   of every rotor with κ > 1 in every flight state. The element is unchanged.
+- A prescribed wake restores what TN 626 neglected: finite blades, the slow descent of each tip
+  vortex until the next blade passes, and contraction
+  (`validation/scripts/rotor_tn626_prescribed_wake.py`). The model and its acceptance criterion
+  were fixed before the comparison: the bands above, plus < 2 % core sensitivity and < 0.5 %
+  discretization error. It is a lifting line per blade whose trailed filaments follow Landgrebe's
+  generalized hover tip-vortex geometry (k1 = −0.25 C_T/σ, k2 = −1.41√(C_T/2), A = 0.78,
+  γ = 0.145 + 27 C_T; [RAMASAMY2010] eqs. 1–3), with every filament contracting like the tip
+  vortex. It fails. It overpredicts more than the element does: 17 of 19 points are outside the
+  band, and the worst is the 5-bladed rotor at 4° at 1.676. That rotor's torque at 4° is 1.155,
+  and the core sensitivity is 2.7 %. With a rigid wake descending at √(C_T/2) the same lifting
+  line gives the element's pattern (1.172 at that point). Landgrebe's slow initial descent alone
+  raises it to 1.377, and the contraction to 1.676. Both reduce the inflow over the outer blade.
+  For these untwisted rotors the wake geometry measured on other rotors moves the prediction away
+  from the data. The TN 626 xfails stay.
 
 ## 7. Buoyancy element
 `F_ned = −ρ(h)·Vol·g_ned`, applied at the centre of buoyancy, so `M = r_cb × F`. Added (apparent)
