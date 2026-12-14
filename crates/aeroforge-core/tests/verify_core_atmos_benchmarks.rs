@@ -889,9 +889,51 @@ fn scalar_fn(name: &str) -> fn(f64) -> f64 {
     }
 }
 
-/// Bound of C10: 8ε(|f(x+h)| + |f(x−h)|)/(2|h|) + 8ε|f′|.
-fn c10_bound(fp: f64, fm: f64, h: f64, d: f64) -> f64 {
-    8.0 * EPS * (fp.abs() + fm.abs()) / (2.0 * h.abs()) + 8.0 * EPS * d.abs()
+/// Bound of C10: 8ε(m(x+h) + m(x−h))/(2|h|) + 8ε|f′|, where `m` is the sum of the magnitudes
+/// of the terms of `f` whose computed values may differ between platforms (`|f|` for a single
+/// libm call or a single product).
+///
+/// Derivation. Write `f = Σ tᵢ`. Another platform's libm (and `powi`) may return each term
+/// with a different rounding, `tᵢ(1 + δᵢ)` with `|δᵢ| ≤ 2ε`; the sum then rounds at different
+/// places, adding at most `ε` times each partial sum, so `|Δf| ≤ c ε Σ|tᵢ| = c ε m` with a
+/// small `c` (the factor 8 leaves room for it). The quotient `(f(x+h) − f(x−h))/(2h)` moves by
+/// at most `(|Δf(x+h)| + |Δf(x−h)|)/(2h)`, and its own subtraction and division round once
+/// more, which `8ε|f′|` covers. `|Δf|` scales with `m`, not with `|f|`: where the terms
+/// cancel (C10b gradient at point 2: 0.16 − 0.99 + 0.80 = −0.024), a bound from `|f|` is 80
+/// times too tight and a one-ulp libm difference can exceed it (issue #217; the SciPy
+/// reference check, `tests/verify_core_atmos_reference_data.py`, uses the same bound).
+fn c10_bound(mp: f64, mm: f64, h: f64, d: f64) -> f64 {
+    8.0 * EPS * (mp + mm) / (2.0 * h.abs()) + 8.0 * EPS * d.abs()
+}
+
+/// C10b vector function: `[x₀²x₁ + sin x₂, exp(x₀x₂) − x₁³]` (the SciPy script's `vec_fun`).
+fn c10b_vec(x: &[f64], out: &mut [f64]) {
+    out[0] = x[0] * x[0] * x[1] + x[2].sin();
+    out[1] = (x[0] * x[2]).exp() - x[1].powi(3);
+}
+
+/// Term magnitudes `m` of the two components of [`c10b_vec`] (see [`c10_bound`]).
+fn c10b_vec_terms(x: &[f64]) -> [f64; 2] {
+    [
+        (x[0] * x[0] * x[1]).abs() + x[2].sin().abs(),
+        (x[0] * x[2]).exp().abs() + x[1].powi(3).abs(),
+    ]
+}
+
+/// The three terms of the C10b scalar function (the SciPy script's `scal_fun`).
+fn c10b_scal_terms(x: &[f64]) -> [f64; 3] {
+    [x[0] * x[0] * x[1], x[2].sin(), (0.3 * x[0] * x[2]).exp()]
+}
+
+/// C10b scalar function: `x₀²x₁ + sin x₂ + exp(0.3 x₀x₂)`.
+fn c10b_scal(x: &[f64]) -> f64 {
+    let t = c10b_scal_terms(x);
+    t[0] + t[1] + t[2]
+}
+
+/// Term magnitude `m` of [`c10b_scal`].
+fn c10b_scal_m(x: &[f64]) -> f64 {
+    c10b_scal_terms(x).iter().map(|t| t.abs()).sum()
 }
 
 /// C10a/C10b: central differences vs SciPy `approx_derivative(method="3-point")`.
@@ -915,23 +957,19 @@ fn numdiff_matches_scipy_approx_derivative() {
             let (x, ds) = (row[0], row[1]);
             let d = numdiff::derivative(func, x);
             let h = numdiff::central_step(x);
-            let ratio = (d - ds).abs() / c10_bound(func(x + h), func(x - h), h, ds);
+            // one libm call or one product: m = |f|
+            let ratio = (d - ds).abs() / c10_bound(func(x + h).abs(), func(x - h).abs(), h, ds);
             eprintln!(
                 "[verify] C10a {name} x={x}: crate {d:.17e}, SciPy {ds:.17e}, |Δ|/bound = {ratio:.3}"
             );
             worst = worst.max(ratio);
         }
     }
-    let vec_f = |x: &[f64], out: &mut [f64]| {
-        out[0] = x[0] * x[0] * x[1] + x[2].sin();
-        out[1] = (x[0] * x[2]).exp() - x[1].powi(3);
-    };
-    let scal_f = |x: &[f64]| x[0] * x[0] * x[1] + x[2].sin() + (0.3 * x[0] * x[2]).exp();
     for (k, p) in rows(&nd["points"]).iter().enumerate() {
         let jr = fv(&nd["jacobian"][k]);
         let gr = fv(&nd["gradient"][k]);
-        let j = numdiff::jacobian(vec_f, p, 2);
-        let g = numdiff::gradient(scal_f, p);
+        let j = numdiff::jacobian(c10b_vec, p, 2);
+        let g = numdiff::gradient(c10b_scal, p);
         let mut wj = 0.0_f64;
         let mut wg = 0.0_f64;
         for c in 0..3 {
@@ -939,14 +977,12 @@ fn numdiff_matches_scipy_approx_derivative() {
             let (mut pp, mut pm) = (p.clone(), p.clone());
             pp[c] += h;
             pm[c] -= h;
-            let (mut fp, mut fm) = ([0.0; 2], [0.0; 2]);
-            vec_f(&pp, &mut fp);
-            vec_f(&pm, &mut fm);
+            let (mp, mm) = (c10b_vec_terms(&pp), c10b_vec_terms(&pm));
             for r in 0..2 {
-                let b = c10_bound(fp[r], fm[r], h, jr[3 * r + c]);
+                let b = c10_bound(mp[r], mm[r], h, jr[3 * r + c]);
                 wj = wj.max((j[(r, c)] - jr[3 * r + c]).abs() / b);
             }
-            let b = c10_bound(scal_f(&pp), scal_f(&pm), h, gr[c]);
+            let b = c10_bound(c10b_scal_m(&pp), c10b_scal_m(&pm), h, gr[c]);
             wg = wg.max((g[c] - gr[c]).abs() / b);
         }
         eprintln!(
@@ -956,4 +992,44 @@ fn numdiff_matches_scipy_approx_derivative() {
     }
     eprintln!("[verify] C10 worst |Δ|/bound = {worst:.3}");
     assert!(worst <= 1.0, "C10 worst ratio {worst}");
+}
+
+/// C10b bound self-check (issue #217): moving every term of the scalar function by one ulp,
+/// in every combination of directions at `x + h` and `x − h`, keeps the central difference
+/// within [`c10_bound`] built from the term magnitudes. A bound built from `|f|` does not: at
+/// point 2 the terms cancel to −0.024 and the worst one-ulp move exceeds it.
+#[test]
+fn c10b_bound_covers_one_ulp_term_differences() {
+    let nd = &data()["numdiff"];
+    let ulp = |t: f64, up: bool| if up { t.next_up() } else { t.next_down() };
+    let (mut worst, mut worst_f) = (0.0_f64, 0.0_f64);
+    for p in rows(&nd["points"]) {
+        for c in 0..3 {
+            let h = numdiff::central_step(p[c]);
+            let (mut pp, mut pm) = (p.clone(), p.clone());
+            pp[c] += h;
+            pm[c] -= h;
+            let (tp, tm) = (c10b_scal_terms(&pp), c10b_scal_terms(&pm));
+            let g0 = (c10b_scal(&pp) - c10b_scal(&pm)) / (2.0 * h);
+            let b = c10_bound(c10b_scal_m(&pp), c10b_scal_m(&pm), h, g0);
+            let b_f = c10_bound(c10b_scal(&pp).abs(), c10b_scal(&pm).abs(), h, g0);
+            for bits in 0..64_u32 {
+                let dir = |i: u32| bits & (1 << i) != 0;
+                let fp = ulp(tp[0], dir(0)) + ulp(tp[1], dir(1)) + ulp(tp[2], dir(2));
+                let fm = ulp(tm[0], dir(3)) + ulp(tm[1], dir(4)) + ulp(tm[2], dir(5));
+                let dg = ((fp - fm) / (2.0 * h) - g0).abs();
+                worst = worst.max(dg / b);
+                worst_f = worst_f.max(dg / b_f);
+            }
+        }
+    }
+    eprintln!("[verify] C10b one-ulp term moves: |Δ|/bound = {worst:.3} (|f| bound: {worst_f:.3})");
+    assert!(
+        worst <= 1.0,
+        "C10b one-ulp term moves exceed the term bound: {worst}"
+    );
+    assert!(
+        worst_f > 1.0,
+        "the |f| bound was expected to be too tight here: {worst_f}"
+    );
 }
