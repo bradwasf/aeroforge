@@ -475,12 +475,13 @@ defaults to `http://127.0.0.1:47610`.
 6. Lets Playwright start the real API, which also serves `dist` (`--ui-dir`), and the Vite dev UI,
    on the chosen ports. The API's output goes to `web/.cache/e2e-api.log`.
 
-Nothing is mocked. There are two Playwright projects:
+Nothing is mocked. There are two Playwright projects, and a third on request:
 
 | Project | UI | Specs |
 | --- | --- | --- |
-| `dev` | Vite dev server on the UI port, proxying `/api` | all |
-| `served` | the built UI on the API's own origin | `security.spec.ts` |
+| `dev` | Vite dev server on the UI port, proxying `/api` | all but `verify_web_desktop_engines.spec.ts` |
+| `served` | the built UI on the API's own origin | `security.spec.ts`, `layout.spec.ts`, `verify_web_desktop_engines.spec.ts` |
+| `served-webkit` (only with `AEROFORGE_E2E_WEBKIT=1`; needs `npx playwright install webkit`) | the built UI on the API's own origin in WebKit, the engine of the desktop app's window | `verify_web_desktop_engines.spec.ts` |
 
 `e2e/fixtures.ts` signs every `page` in the way a user does. It mints a launch code with the token
 from the token file, which is what `aeroforge ui` does, and opens `<ui>/#launch=<code>`. It also gives
@@ -498,7 +499,7 @@ from the token file, which is what `aeroforge ui` does, and opens `<ui>/#launch=
 | B6 | A tab without a token, or with a used link, shows the sign-in screen and makes no further API calls. |
 | B7 | `aeroforge ui` (with `BROWSER` recording the URL) opens a redirect page holding a code, not the token, and the IDE signs in. Runs in `served` only, because the CLI opens the launch origin. |
 | B8 | The served UI has the exact CSP header. A report is downloaded through the UI from a `blob:` URL and carries its CSP meta tag. Report files need the token. |
-| B9 | The server log contains the launch URL but never the token. |
+| B9 | The server log never contains the token, nor a live launch code (the start-up link goes to the owner-only `launch-url-<port>` file). |
 
 The other specs:
 - **`workflow.spec.ts`** runs this flow:
