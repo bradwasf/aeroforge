@@ -401,7 +401,8 @@ class MacDriver:
 class WinDriver:
     """Windows: the NSIS per-user installer (installMode currentUser, no admin), run silently.
 
-    NOT YET EXERCISED (no Windows host here): written against Tauri's NSIS template behaviour
+    NOT YET EXERCISED (no Windows desktop build has been run; the hosted Windows runners run the
+    Python tests only): written against Tauri's NSIS template behaviour
     (per-user install under %LOCALAPPDATA%, HKCU uninstall key named after the product, silent
     mode ``/S``, uninstaller ``uninstall.exe``). The workflow / VM run is its first execution.
     """

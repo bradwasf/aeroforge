@@ -284,7 +284,8 @@ and need a `version` bump. Ready for an independent re-check towards **numerical
 verified**. `aeroforge.project`: M5 is closed within the approval-integrity threat model, and the log is
 crash-consistent and fails closed. Approvals may be described as a boundary against
 API, MCP and file-level actors, **not** against code running as the owner. The Windows
-`msvcrt` lock path has not been tested (no Windows runner).
+`msvcrt` lock path has not been tested (no Windows runner). (Update 2026-12-13: it has since
+passed on Windows x64 and arm64, [run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476); see the status section below.)
 
 ## Re-check round 3 (fix round 2)
 
@@ -1358,7 +1359,11 @@ Observations (not defects):
 
   The Known limits are complete and honest. **Numerically verified** for the revision store
   and log within the approval-integrity threat model. Two conditions:
-  * the Windows `msvcrt` lock path is still untested;
+  * the Windows `msvcrt` lock path is still untested (update 2026-12-13: it has since passed on
+    Windows x64 and arm64 in [run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476): `msvcrt` exclusion between processes,
+    a blocking wait and release by a killed holder in `tests/test_windows_only.py`, and the
+    project-store tests, which take the project lock through it; this report's status is
+    unchanged);
   * R5-4 (minor) is open in the result store (`project/results.py`).
 * **`graph`:** stays **implemented** until R5-1, R5-2 and R5-3a are resolved. Then it is
   eligible for numerically verified, with R5-3b, R5-5 and R5-6 listed as minor.

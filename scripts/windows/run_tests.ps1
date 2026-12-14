@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-  AeroForge Windows test run (issue #25, #90 Windows items): the script of the approved
-  Windows VM session described in docs/platforms.md ("Windows test plan").
+  AeroForge Windows test run (issue #25, #90 Windows items), described in docs/platforms.md
+  ("Windows test plan"): run by .github/workflows/windows-tests.yml on GitHub-hosted runners,
+  or by hand on a Windows machine.
 
 .DESCRIPTION
   Run from the repository root of a clean checkout, in Windows PowerShell 5.1 or PowerShell 7:

@@ -5,9 +5,10 @@ Worker: [docs/execution/worker.md](../../docs/execution/worker.md).
 
 This is an implementer's report. The numbers below are copied from runs on 2026-12-11 on
 `macOS-27.2.1-arm64-arm-64bit-Mach-O`, CPython 3.13.18, psutil 7.2.2. The host was loaded
-(load average 9–10 on 18 cores), so wall times are upper bounds. **No Windows run was
-made.** Every Windows path (`msvcrt` locks, Job Objects) is untested on Windows until the VM
-run, and is tested here only for dispatch, limit fields and structure layout.
+(load average 9–10 on 18 cores), so wall times are upper bounds. No Windows run was made for
+these numbers: here the Windows paths (`msvcrt` locks, Job Objects) are tested only for
+dispatch, limit fields and structure layout. They have since passed on Windows x64 and arm64;
+see "Windows run (2026-12-13)" below.
 
 Nothing in this layer computes a physical quantity, so there are no reference solutions.
 The checks below are about behaviour. Each one either holds exactly or fails, with a bound
@@ -18,9 +19,9 @@ fixed in the test before it was run.
 | Part | Status |
 |---|---|
 | Portable locks (POSIX) | implemented, tested |
-| Portable locks (Windows `msvcrt`) | implemented; dispatch tested; **untested on Windows** |
+| Portable locks (Windows `msvcrt`) | implemented; dispatch tested; **tested on Windows x64 and arm64** ([run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476)) |
 | Process limits (POSIX `RLIMIT_CPU`/`RLIMIT_AS`, psutil tree sampling) | implemented, tested |
-| Process limits (Windows Job Object) | implemented; fields and layouts tested; **untested on Windows** |
+| Process limits (Windows Job Object) | implemented; fields and layouts tested; **tested on Windows x64 and arm64** ([run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476)), except the end of node processes when the service itself is killed |
 | Per-node CPU/memory limits | implemented, tested |
 | Pre-run per-node refusal | implemented, tested |
 | Checkpointing (`fold`/`map`) | implemented, tested bit-identical after crash and `kill -9` |
@@ -84,12 +85,12 @@ and reported in `limit_notes`.
 | Locks: POSIX default backend is `flock` | `test_default_backend_is_flock_on_posix` | exact |
 | Locks: another process holding the lock is seen; release works | `test_flock_try_lock_sees_another_process_and_release` | exact |
 | Locks: "unsupported" is an `OSError`, not "held" | `test_flock_unsupported_is_an_oserror_not_held` | exact |
-| Locks: Windows branch locks byte 0 at offset 0 and maps `EACCES`/`EDEADLOCK` to held | `test_windows_branch_locks_byte_0_and_reports_held` (stand-in `msvcrt`) | exact; **not run on Windows** |
+| Locks: Windows branch locks byte 0 at offset 0 and maps `EACCES`/`EDEADLOCK` to held | `test_windows_branch_locks_byte_0_and_reports_held` (stand-in `msvcrt`) | exact; the stand-in test is POSIX-only; the real `msvcrt` branch is tested on Windows ("Windows run (2026-12-13)") |
 | Locks: other Windows errors propagate | `test_windows_branch_other_errors_propagate` | exact |
 | Locks: every call site goes through `aeroforge.portable`; no direct `flock`/`msvcrt.locking`/`setrlimit` elsewhere | `test_call_sites_use_the_portable_module`, `test_no_direct_flock_or_msvcrt_calls_outside_the_portable_module` | source scan, exact |
 | Limits: mechanism plan per platform, and psutil fallback said out loud | `test_plan_per_platform`, `test_plan_without_psutil_falls_back_and_says_so` | exact |
 | Limits: Job Object limit fields and flags | `test_job_limit_fields` | exact |
-| Limits: Job Object structure sizes match the x64 ABI (64/144/48 B) | `test_job_struct_layouts_match_the_x64_abi` | exact; **not run on Windows** |
+| Limits: Job Object structure sizes match the x64 ABI (64/144/48 B) | `test_job_struct_layouts_match_the_x64_abi` | exact; also passed on Windows x64 and arm64 ("Windows run (2026-12-13)") |
 | Limits: `RLIMIT_CPU` kills a busy child with SIGXCPU | `test_apply_rlimits_cpu_kills_a_busy_child_with_sigxcpu` | exact |
 | Limits: a grandchild's memory counts, and `kill_tree` reaches it | `test_tree_monitor_counts_a_grandchild_and_kill_tree_reaches_it` | exact |
 | Limits: the solver runner's RSS watchdog sees a grandchild that left the process group | `test_runner_rss_watchdog_sees_a_grandchild_that_left_the_group` | exact |
@@ -162,10 +163,59 @@ The 16 skipped tests are all of `tests/test_windows_only.py`.
 | Engine with a stand-in job: the job bound stops a node whose sampled CPU stays low; the backstop is armed at limit + 1 s after the baseline; the job is closed | `test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting` | stopped in < 20 s (node would burn 30 s); measured ≥ 45 s |
 | Engine maps a job-time kill to `ResourceLimitExceeded` (`Job Object PerJobUserTimeLimit`); a node without a job runs and says why | `test_engine_reports_a_job_time_kill_as_a_cpu_limit`, `test_engine_records_why_a_node_has_no_job` | exact (the exit status is a POSIX stand-in, 24) |
 
+## Windows run (2026-12-13)
+
+[Run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476) of `.github/workflows/windows-tests.yml` (`scripts/windows/run_tests.ps1`)
+at commit `67f90e230a5dfe88eeafdab81e99e322ea0f414e`, on GitHub-hosted runners. No solver was
+installed (`AEROFORGE_TOOLS_DIR` empty). The `summary.txt` lines:
+
+```
+Windows: Microsoft Windows Server 2025 Datacenter build 26100 (AMD64)
+logical CPUs: 4
+python: 3.13.17 Windows-2025Server-10.0.26100-SP0 win-amd64
+windows-only : exit 0; tests 22, failures 0, errors 0, skipped 0
+portable : exit 0; tests 91, failures 0, errors 0, skipped 19
+result-store-sharing : exit 0; tests 96, failures 0, errors 0, skipped 2
+component-store-sharing : exit 0; tests 90, failures 0, errors 0, skipped 2
+suite (3 shards): tests 15920, failures 0, errors 0, skipped 1394
+suite-serial (3 shards): tests 6, failures 0, errors 0, skipped 5
+
+Windows: Microsoft Windows 11 Enterprise build 26200 (ARM64)
+logical CPUs: 4
+Windows arm64: not installed (no win_arm64 build): extras aero, cad, io; groups oracle
+python: 3.13.17 Windows-11-10.0.26200-SP0 win-arm64
+windows-only : exit 0; tests 22, failures 0, errors 0, skipped 0
+portable : exit 0; tests 91, failures 0, errors 0, skipped 19
+result-store-sharing : exit 0; tests 96, failures 0, errors 0, skipped 2
+component-store-sharing : exit 0; tests 90, failures 0, errors 0, skipped 2
+suite (3 shards): tests 15086, failures 0, errors 0, skipped 1581
+suite-serial (3 shards): tests 40, failures 0, errors 0, skipped 39
+```
+
+The suite lines are the sums of the three shards' lines. A shard whose serial tests were all
+skipped reports pytest's exit status 5 (no test ran). The 19 portable-code skips are the
+POSIX-only tests of those files (the `flock` and stand-in `msvcrt` tests, `RLIMIT_CPU`,
+`setsid`, re-parenting).
+
+What this layer's Windows paths were tested with, on both architectures:
+
+| Windows path | Tests that passed |
+|---|---|
+| `msvcrt` lock: exclusion between processes, a blocking lock past `LK_LOCK`'s 10 s give-up, release by a killed holder | `test_msvcrt_lock_excludes_another_process_and_is_released`, `test_msvcrt_blocking_lock_waits_past_lk_lock_give_up`, `test_a_dead_holder_releases_the_lock` |
+| The lock's call sites: home lock, project lock, component store lock | `test_home_lock_robust.py::test_a_second_holder_is_refused_and_the_lock_ends_with_its_holder`, `test_home_lock_heartbeat.py`, `test_graph.py::test_concurrent_engines_share_a_project_store`, the component-store-sharing gate |
+| Job Object: kill-on-close, accounting of exited processes, `ActiveProcessLimit`, `JobMemoryLimit`, `PerProcessUserTimeLimit`, `PerJobUserTimeLimit`, `open_tree_job` with a `multiprocessing` process | `test_kill_on_close_ends_the_whole_tree`, `test_job_accounting_counts_children_that_started_and_exited`, `test_active_process_limit_refuses_a_second_process`, `test_job_memory_limit_fails_an_allocation_beyond_it`, `test_per_process_cpu_limit_ends_a_busy_child`, `test_job_cpu_limit_ends_the_job_with_error_not_enough_quota`, `test_open_tree_job_assigns_a_multiprocessing_process` |
+| Job Object `ProcessMemoryLimit`, through the solver runner | `test_solvers_framework.py::test_run_subprocess_address_space_limit_platform_behaviour`, `verify_aero_framework.py::test_address_space_limit_platform_behaviour` |
+| Solver runner: timeout with a grandchild, CPU limit, resident-set watchdog, cancellation, no grandchild after a normal exit | `test_runner_timeout_kills_the_grandchild`, `test_runner_cpu_limit_via_the_job`, `test_run_subprocess_rss_watchdog`, `test_run_subprocess_cancel`, `test_no_orphan_left_after_normal_exit` |
+| Engine: node CPU counted through the job, the job backstop, memory limit by the psutil sampler, cancellation of a limited node | `test_short_lived_descendants_count_towards_a_node_cpu_limit`, `test_job_cpu_backstop_when_sampling_is_too_slow`, `test_execution_limits.py::test_memory_limit_kills_the_node`, `test_memory_budget_kills_a_node_over_its_share`, `test_cancel_kills_a_limited_node_promptly` |
+| Job structure layouts and limit fields on a real 64-bit Windows interpreter | `test_job_struct_layouts_match_the_x64_abi`, `test_job_struct_offsets_match_the_sdk_definitions`, `test_job_limit_fields` |
+| Checkpointing, including a bit-identical resume after the engine process or a node process is killed | `test_checkpoint.py` (result-store-sharing gate), among them `test_kill_9_of_the_engine_process_then_resume_is_bit_identical` and `test_kill_9_of_a_node_process_then_resume_is_bit_identical` |
+
 ## Not validated
 
-* Windows: everything specific to it (see the top of this report and the Windows
-  portability section). The VM plan is in `docs/platforms.md`.
+* Windows: the end of node processes when the service itself is killed (`TerminateProcess`;
+  no test kills the service with nodes running), the `tasklist` fallback without psutil, and
+  the desktop shell. The full list is in `docs/platforms.md`, "Windows test status
+  (2026-12-13)".
 * Simulation checkpointing: not implemented (the Rust 6-DOF scenario has no resume API yet).
 * Real analysis nodes do not use `ctx.checkpoint` yet; only the test nodes do.
 * `solver_mismatch` is tested only for a key that names a solver the node does not use. The

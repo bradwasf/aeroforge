@@ -45,10 +45,10 @@ yet.
 | Benchmark dataset and scorer | implemented | | [report](validation/reports/benchmarks-verification.md) |
 | Canonical aircraft model | numerically verified | | [report](validation/reports/model-graph-verification.md) |
 | Analysis graph | implemented | | [report](validation/reports/model-graph-verification.md) |
-| Execution layer (per-node CPU and memory limits, checkpoint and resume, portable locks) | implemented | The Windows paths (Job Objects, `msvcrt` locks) are untested on Windows. Per-node CPU time is a measured lower bound. | [report](validation/reports/execution.md) |
+| Execution layer (per-node CPU and memory limits, checkpoint and resume, portable locks) | implemented | The Windows paths (Job Objects, `msvcrt` locks) are tested on Windows x64 and arm64; the end of node processes when the service itself is killed is untested there ([docs/platforms.md](docs/platforms.md)). Per-node CPU time is a measured lower bound. | [report](validation/reports/execution.md) |
 | Monte Carlo statistics and optimisation workspace (t and order-statistic intervals, LHS/Sobol replicates, SciPy drivers through the graph) | implemented | Analytic and oracle cases by the implementer (Sellar cross-checked with OpenMDAO); trust-constr's KKT check fails one pre-registered case. No web panel yet. | [report](validation/reports/mc-optimisation.md) |
 | Remote compute worker | experimental | | [report](validation/reports/execution.md), [docs](docs/execution/worker.md) |
-| Project store (revisions, event log) | numerically verified | The Windows lock path is untested. | [report](validation/reports/model-graph-verification.md) |
+| Project store (revisions, event log) | numerically verified | The Windows lock path (`msvcrt`) is tested on Windows x64 and arm64: exclusion between processes in the lock module, and the project-store tests, which take the project lock through it ([docs/platforms.md](docs/platforms.md)). | [report](validation/reports/model-graph-verification.md) |
 | Service (HTTP API, MCP server) | numerically verified | | [report](validation/reports/service-verification.md) |
 | Web IDE | implemented | | [report](validation/reports/web-verification.md) |
 | Desktop app | implemented | | [report](validation/reports/desktop-verification.md) |
@@ -67,7 +67,9 @@ on the binaries ([docs/design/desktop-updater.md](docs/design/desktop-updater.md
 
 No desktop release has been published yet. From source, development and the local gate run on
 macOS on Apple silicon. Linux arm64 is exercised in containers for the solver and component
-builds. Linux x86_64 and Windows are not yet tested from source.
+builds. Windows x64 and arm64 are tested from source on GitHub-hosted runners: the locked
+install and the Python test suite, without AVL or XFOIL and without the desktop shell
+([docs/platforms.md](docs/platforms.md)). Linux x86_64 is not yet tested from source.
 
 ## Install from source
 

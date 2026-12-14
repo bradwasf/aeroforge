@@ -47,7 +47,9 @@ from aeroforge.service import AeroForgeService
 ROOT = Path(__file__).resolve().parents[1]
 POSIX = os.name != "nt"
 MACOS = sys.platform == "darwin"
-posix_only = pytest.mark.skipif(not POSIX, reason="POSIX permission bits (no Windows host here)")
+posix_only = pytest.mark.skipif(not POSIX, reason=(
+    "POSIX-only: permission bits, owners and symlinks (the UI-directory checks run on POSIX "
+    "only) or SIGTERM"))
 macos_only = pytest.mark.skipif(not MACOS, reason="macOS extended ACLs (chmod +a)")
 PORT = 47742  # names nothing; no test binds it
 

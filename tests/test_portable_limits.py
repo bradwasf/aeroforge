@@ -1,7 +1,7 @@
 """Portable process limits (issue #25): dispatch, Job Object fields, psutil tree monitor.
 
 Windows Job Object code is checked here only through its pure parts (dispatch, limit fields,
-structure layouts); it is untested on Windows until the VM run.
+structure layouts); ``tests/test_windows_only.py`` tests it on Windows.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 {
- "date_utc": "2026-12-13T12:59:08Z",
- "git_sha": "2357c950f50fbfdc6d95538fd5d8daee178cdf1a",
+ "date_utc": "2026-12-14T03:35:57Z",
+ "git_sha": "91d2a9a35d3b34dc5f09a3a9a8bee478aec80216",
  "python": "3.13.18",
  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
  "solver_versions": {

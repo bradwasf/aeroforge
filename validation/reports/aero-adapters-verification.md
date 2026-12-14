@@ -311,7 +311,9 @@ No implementation fixes were applied:
   consumer superposing δe + δr can exceed it; that is a consumer-side concern.
 * **D3.** The translation done before `t_start` is outside the budget (negligible).
 * **Windows path** (`execution.py`, `_WinJob`, `_run_subprocess_windows`), by inspection only;
-  it is untested because no Windows host is available.
+  it is untested because no Windows host is available. (Update 2026-12-13: the runner's Windows
+  path has since passed on Windows x64 and arm64 in [run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476); see
+  `aero-adapters-fixes.md`, D8.)
   * Struct layouts match the documented types: `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, class
     9, `KILL_ON_JOB_CLOSE` 0x2000.
   * The job is terminated on every normal path, and `CloseHandle` kills remaining members on

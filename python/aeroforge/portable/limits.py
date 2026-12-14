@@ -30,14 +30,17 @@ When psutil cannot be imported, resident-set sampling falls back to the direct c
 Sampling is periodic: a process can overshoot a resident-set limit between two samples,
 and the measured peak is the largest *sampled* value, not the true peak.
 
-**Windows status: implemented, untested on Windows.** The Job Object paths
+**Windows status: implemented, tested on Windows x64 and arm64.** The Job Object paths
 (:class:`WinJob`, :func:`open_tree_job`) are written to the Win32 documentation
 (``SetInformationJobObject`` with ``JOBOBJECT_EXTENDED_LIMIT_INFORMATION``,
-``QueryInformationJobObject`` with ``JobObjectBasicAccountingInformation``) and **have not
-been run on Windows** (no Windows host until the VM run, ``docs/platforms.md``). On other
-hosts only their dispatch (:func:`plan_limits`), the limit fields (:func:`job_limit_fields`),
-the structure layouts and the monitor's use of job accounting (with a stand-in job) are
-tested. ``tests/test_windows_only.py`` holds the checks the VM run must pass.
+``QueryInformationJobObject`` with ``JobObjectBasicAccountingInformation``). On Windows
+(GitHub-hosted runners, run https://github.com/bradwasf/aeroforge/actions/runs/49197995476)
+``tests/test_windows_only.py`` passed: kill-on-close, the accounting of exited processes, each
+limit (``PerProcessUserTimeLimit``, ``PerJobUserTimeLimit``, ``JobMemoryLimit``,
+``ActiveProcessLimit``) and :func:`open_tree_job`; ``ProcessMemoryLimit`` passed through the
+solver runner (``tests/test_solvers_framework.py``). On other hosts their dispatch
+(:func:`plan_limits`), the limit fields (:func:`job_limit_fields`), the structure layouts and
+the monitor's use of job accounting (with a stand-in job) are tested (``docs/platforms.md``).
 
 **Job accounting (Windows).** A process tree in a Job Object (:class:`TreeMonitor` with
 ``job=``) also gets the job's ``TotalUserTime + TotalKernelTime``: the exact CPU time of every
@@ -298,7 +301,8 @@ class TreeMonitor:
       TotalKernelTime`` of every process that has been in the job, terminated ones included
       (:meth:`WinJob.cpu_seconds_used`). Exact for processes inside the job; a process
       created in the instant before :meth:`WinJob.assign` is outside it. A query that fails
-      (``nan``) is ignored. Implemented, untested on Windows.
+      (``nan``) is ignored. Tested on Windows x64 and arm64
+      (``test_short_lived_descendants_count_towards_a_node_cpu_limit``).
 
     The monitor holds a psutil ``Process`` for ``pid`` from the start: :meth:`kill` only
     touches the tree of that process, never of an unrelated one that later got its PID.
@@ -640,14 +644,15 @@ def _job_structs(size_t: Any = None) -> tuple[type, type, type]:
     return BASIC, EXTENDED, ACCOUNTING
 
 
-class WinJob:  # pragma: no cover - exercised only on Windows (untested until the VM run)
+class WinJob:  # pragma: no cover - exercised only on Windows (tests/test_windows_only.py)
     """Win32 Job Object: tree termination (``KILL_ON_JOB_CLOSE``) plus optional limits
     (:func:`job_limit_fields`): per-process user time and committed memory, and, keyword-only,
     job-wide user time, job-wide committed memory and the number of active processes.
 
     Children a member creates with ``CreateProcess`` join the job (and every job above it)
     automatically; jobs nest on Windows 8 / Server 2012 and later, so a solver job created
-    inside a node's job is a child job of it. Implemented, untested on Windows."""
+    inside a node's job is a child job of it. Tested on Windows x64 and arm64
+    (``tests/test_windows_only.py``); nested jobs are not tested on their own."""
 
     def __init__(self, cpu_seconds: float | None = None, memory_bytes: int | None = None, *,
                  job_cpu_seconds: float | None = None, job_memory_bytes: int | None = None,

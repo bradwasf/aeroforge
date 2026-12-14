@@ -11,28 +11,78 @@ Windows test plan.
 
 | Part | Status |
 |---|---|
-| `import aeroforge` and every module, on Windows | **tested on Windows x64** (run 49051220216): every module imports natively (`test_every_module_imports_natively`); also checked by simulation on POSIX (`tests/test_windows_portability.py`) |
-| File locks, Windows branch (`msvcrt.locking`, `aeroforge.portable.locks`) | **tested on Windows x64** (run 49051220216): exclusion between processes, a blocking lock waiting past `LK_LOCK`'s 10 s give-up, release by a killed holder |
-| Job Objects (`WinJob`, `open_tree_job`, `aeroforge.portable.limits`) | **tested on Windows x64** (run 49051220216): kill-on-close, accounting, `ActiveProcessLimit`, `JobMemoryLimit`, both user-time limits, a `multiprocessing` process. The job-time exit status is `STATUS_QUOTA_EXCEEDED` (0xC0000044), not the documented 1816: **fixed** (below) |
-| Node CPU accounting through the job (#90) | **tested on Windows x64** (run 49051220216): short-lived descendants counted, the job backstop when sampling is too slow. A node process that died was reported as `BrokenPipeError`: **fixed** (below) |
-| Solver runner on Windows (`aeroforge.solvers.execution`) | **tested on Windows x64** (run 49051220216): the timeout kills a grandchild; the CPU limit works through the job. No real solver ran (none is built for Windows) |
-| Desktop paths: parent watch | **tested on Windows x64** (run 49051220216): the service started with `--exit-with-parent-pipe` stops when its stdin pipe closes and when its parent dies with the pipe still open. It used to **hang at start-up** on Windows (a read blocked on the stdin pipe stalled `import numpy`): **fixed** (below) |
-| Desktop paths: UI-directory pinning | **tested on Windows x64** (run 49051220216): `pin_ui_dir` runs (the directory checks themselves are POSIX-only) |
-| Desktop paths: token file, launch link | the launch link went into `NUL` instead of its owner-only file when stdout was `DEVNULL` (`isatty()` is true for `NUL`): **fixed** and tested on Windows x64. Token-file clean-up on shutdown is **untested on Windows** (the suite's tests stop the server with `terminate()`, which is `TerminateProcess` on Windows; the desktop shell closes the pipe instead) |
-| Desktop shell (Tauri) on Windows | **untested on Windows**: no desktop build or GUI session on the runner |
+| `import aeroforge` and every module, on Windows | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): every module imports natively (`test_every_module_imports_natively`); also checked by simulation on POSIX (`tests/test_windows_portability.py`) |
+| File locks, Windows branch (`msvcrt.locking`, `aeroforge.portable.locks`) | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): exclusion between processes, a blocking lock waiting past `LK_LOCK`'s 10 s give-up, release by a killed holder |
+| Job Objects (`WinJob`, `open_tree_job`, `aeroforge.portable.limits`) | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): kill-on-close, accounting, `ActiveProcessLimit`, `JobMemoryLimit`, both user-time limits, a `multiprocessing` process; `ProcessMemoryLimit` through the solver runner (run 49197995476, `test_run_subprocess_address_space_limit_platform_behaviour`). The job-time exit status is `STATUS_QUOTA_EXCEEDED` (0xC0000044), not the documented 1816: **fixed** (below) |
+| Node CPU accounting through the job (#90) | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): short-lived descendants counted, the job backstop when sampling is too slow. A node process that died was reported as `BrokenPipeError`: **fixed** (below) |
+| Solver runner on Windows (`aeroforge.solvers.execution`) | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): the timeout kills a grandchild; the CPU limit works through the job. In run 49197995476 also: the committed-memory limit fails a 400 MiB allocation under 128 MiB, the psutil resident-set watchdog kills a 400 MiB child under 100 MiB, cancellation, stdin delivery, and no grandchild left after a normal exit (`tests/test_solvers_framework.py`, `tests/verify_aero_framework.py`). No real solver ran (none is built for Windows) |
+| Desktop paths: parent watch | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): the service started with `--exit-with-parent-pipe` stops when its stdin pipe closes and when its parent dies with the pipe still open. It used to **hang at start-up** on Windows (a read blocked on the stdin pipe stalled `import numpy`): **fixed** (below) |
+| Desktop paths: UI-directory pinning | **tested on Windows x64 and arm64** (runs 49051220216, 49197995476): `pin_ui_dir` runs (the directory checks themselves are POSIX-only) |
+| Desktop paths: token file, launch link | the launch link went into `NUL` instead of its owner-only file when stdout was `DEVNULL` (`isatty()` is true for `NUL`): **fixed** and tested on Windows x64 and arm64 (`test_the_null_device_is_not_a_terminal`, `test_a_null_stdin_is_not_a_terminal`). Token-file and launch-link clean-up when the service's stdin pipe closes: **tested on Windows x64 and arm64** (run 49197995476, `test_server_exits_and_cleans_up_when_its_stdin_closes`: the server writes both files, its stdin is closed, it exits with status 0 and leaves no state file); also when its parent dies with the pipe still open (`test_server_exits_when_its_parent_dies_even_with_the_pipe_open`). The test closes the pipe itself; the desktop shell closing it is untested (next row) |
+| Desktop shell (Tauri) on Windows | **untested on Windows**: no desktop build, installer or GUI session runs on the hosted runners |
 | Solvers (AVL, XFOIL) on Windows | **not available**: no Windows builds are bundled yet; users can build them in MSYS2 (`docs/install/solvers.md`) |
 
-"Tested on Windows x64 (run 49051220216)" means the Windows-only and portable-code gates of
-`scripts/windows/run_tests.ps1` passed on a GitHub-hosted `windows-latest` runner: Windows
+"Tested on Windows x64 and arm64 (runs 49051220216, 49197995476)" means the named tests passed
+in the Windows-only and portable-code gates of `scripts/windows/run_tests.ps1` on GitHub-hosted
+runners: first on x64 in run 49051220216, then on x64 and arm64 in run 49197995476 (both gates
+and the whole suite, "Windows test status (2026-12-13)" below). Run 49051220216 was on a
+`windows-latest` runner: Windows
 Server 2025 Datacenter, build 26100, AMD64, 2 logical CPUs, runner image `win25-vs2026`
 version 20261207.335.1, Python 3.13.17, Rust 1.100.1, at commit 05ff8fe (workflow run
 49051220216). The same gates also passed on Windows arm64 (`windows-11-arm`): Windows 11
 Enterprise build 26200, ARM64, 4 logical CPUs, runner image `win11-vs2026-arm64` version
 20261207.238.1, native Python 3.13.17 (`win-arm64`), Rust 1.100.1 building the extension for
 `aarch64-pc-windows-msvc`, at commit 711dff3 (workflow run 49102510074), without the optional
-extras that have no arm64 build ("Windows arm64" below). **Untested**: consumer Windows 10/11,
-the desktop shell, and anything the gates do not exercise. "Untested on Windows" means the code is written to the
-Microsoft documentation and checked on POSIX through its pure parts only.
+extras that have no arm64 build ("Windows arm64" below). **Untested**: Windows 10, Windows 11
+Home and Pro desktop sessions, the desktop shell, and anything no Windows test exercises
+(listed below). "Untested on Windows" means the code is written to the Microsoft documentation
+and checked on POSIX through its pure parts only.
+
+## Windows test status (2026-12-13)
+
+Run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476) of
+`.github/workflows/windows-tests.yml`, at commit 67f90e2 (2026-12-14 02:22 UTC), on two
+GitHub-hosted runners: x64 (Windows Server 2025 Datacenter build 26100, 4 logical CPUs) and
+arm64 (Windows 11 Enterprise build 26200, 4 logical CPUs), Python 3.13.17, Rust 1.100.1.
+Counts are from the run's JUnit reports:
+
+| Step | x64 | arm64 |
+|---|---|---|
+| Gate: Windows-only tests (`tests/test_windows_only.py`) | 22 passed, 0 skipped | 22 passed, 0 skipped |
+| Gate: portable-code tests | 72 passed, 19 skipped (POSIX-only) | 72 passed, 19 skipped |
+| Gate: result-store sharing (#163) | 94 passed, 2 skipped | 94 passed, 2 skipped |
+| Gate: component-store sharing (#160, #161) | 88 passed, 2 skipped | 88 passed, 2 skipped |
+| Report: whole suite (`-m "not slow and not network"`, three shards) | 14,527 passed, 1,399 skipped, 0 failed, 0 errors | 13,506 passed, 1,620 skipped, 0 failed, 0 errors |
+
+The arm64 suite skips more because the extras without a `win_arm64` build are not installed
+there ("Windows arm64" below). A label in this repository says "tested on Windows" only for a
+code path a test named next to it exercised and passed in such a run.
+
+Still **untested on Windows**, because no Windows test exercises it:
+
+* the desktop shell (Tauri): no desktop build, NSIS installer or GUI session runs on the
+  hosted runners, so neither the shell's start and stop of the service nor its updater has run;
+* Windows 10, and Windows 11 Home and Pro desktop sessions (the runners are Windows Server 2025
+  Datacenter and Windows 11 Enterprise virtual machines);
+* the end of limited nodes when the service itself is killed (`TerminateProcess`): that closing
+  a job handle ends the node's whole tree is tested (`test_kill_on_close_ends_the_whole_tree`),
+  that the system closes those handles when the service dies is not;
+* two running service instances on one home (the home-lock refusal is tested in one process,
+  `test_home_lock_robust.py::test_a_second_holder_is_refused_and_the_lock_ends_with_its_holder`,
+  and `msvcrt` exclusion between processes in `test_windows_only.py`);
+* AVL and XFOIL on Windows: no Windows builds exist and the build scripts have not run in MSYS2
+  ([#169](https://github.com/bradwasf/aeroforge/issues/169)); the suite runs with no solver;
+* the Windows CFD builds (SU2 and the other CFD components;
+  `docs/modules/airfoil-cfd-builds.md`);
+* on Windows arm64 only: the AeroSandbox and NeuralFoil adapters, B-rep/STEP export, Parquet
+  export and the JSBSim and AeroSandbox oracles (their extras are not installed; they ran on
+  x64);
+* in the solver runner: the `tasklist` resident-set fallback without psutil, whether a console
+  child ends on `CTRL_BREAK_EVENT` within the grace period (the timeout tests check that the
+  tree ends, not which step ended it), and a child that survives `TerminateJobObject`
+  (reported in `limit_notes`);
+* code reached only by tests that skip on Windows: symlinks (they need Developer Mode or a
+  privilege), POSIX modes, FIFOs and signals.
 
 ## Audit: POSIX-only APIs
 
@@ -98,7 +148,11 @@ plus `kill -TERM` on POSIX, then `Child::kill` (`TerminateProcess`) after `STOP_
 Windows, `TerminateProcess` of the service does not end the processes it started. Node
 processes with limits are now in kill-on-close jobs, so they end when the service's handles
 close. Solver subprocesses of thread-executor nodes are in the solver runner's own
-kill-on-close jobs, which close with the service too. Untested on Windows.
+kill-on-close jobs, which close with the service too. Untested on Windows: no desktop build
+runs on the hosted runners. Of the parts, closing a job handle ending the whole tree is tested
+(`test_kill_on_close_ends_the_whole_tree`), and so is the service stopping when its stdin pipe
+closes (`test_server_exits_and_cleans_up_when_its_stdin_closes`); the shell itself, and the
+service being ended with `TerminateProcess`, are not.
 
 ## Windows Job Objects: semantics and differences
 
@@ -221,7 +275,7 @@ then runs:
    * `ActiveProcessLimit=1` refuses a second process;
    * `JobMemoryLimit=256 MiB` fails a 512 MiB allocation with `MemoryError`;
    * `PerProcessUserTimeLimit=1 s` ends a busy child;
-   * `PerJobUserTimeLimit=1 s` ends one with exit status 1816;
+   * `PerJobUserTimeLimit=1 s` ends one with exit status `STATUS_QUOTA_EXCEEDED` or 1816;
    * `open_tree_job` handles a `multiprocessing` process;
    * an `msvcrt` lock excludes another process, a blocking `lock()` waits past `LK_LOCK`'s
      10 s give-up (10 s < wait < 40 s), and a killed holder releases the lock;
@@ -229,7 +283,13 @@ then runs:
    * a node's CPU limit counts 30 short-lived children with sampling every 0.5 s
      (1.0 s < measured < 3.0 s);
    * the job backstop stops a node when sampling is too slow;
-   * UI-directory pinning runs.
+   * UI-directory pinning runs;
+   * graph keys: the DLLs next to the interpreter are its own, and every loaded image has the
+     identity of its file;
+   * component store with files in use: a replace waits for a reader to close the file, a
+     remove refuses a component with a file open, removing a running component defers
+     deleting its program, and so does a garbage collection of a running version, until a
+     later one empties the trash.
 2. **Gate: the portable-code tests** that also run on POSIX: `test_windows_portability.py`,
    `test_portable_limits.py`, `test_portable_locks.py`, `test_execution_limits.py`,
    `test_parent_watch.py`; and the tests of files one process replaces while others read

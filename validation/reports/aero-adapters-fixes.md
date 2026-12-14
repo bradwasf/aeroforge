@@ -17,7 +17,7 @@ implementer's report: the fixes need independent re-verification before any stat
 | D5 | open upstream; **documented + flagged** | AeroBuildup/LiftingLine manifest limitation; `unvalidated` flag on every deflected run |
 | D6 | **fixed** (supported) | per-panel sign inference on unmirrored wings; unbindable channels only block runs that command them |
 | D7 | **fixed** | δ axes checked against model limits; explicit, recorded extrapolation option |
-| D8 | **fixed** (POSIX); Windows path written, untested | group killed on every exit path before reaping; Job Object on Windows |
+| D8 | **fixed** (POSIX); Windows path tested on Windows x64 and arm64 (update 2026-12-13, below) | group killed on every exit path before reaping; Job Object on Windows |
 
 ## D1 — rudder parity on mirrored surfaces
 Semantics (docs/conventions.md "Mirrored control surfaces"): the port half is
@@ -114,6 +114,14 @@ call returned in 0.073 s, grandchild absent from `ps`). Windows: Job Object with
 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, terminated on every exit path; CPU/AS rlimits and the RSS
 watchdog reported as unavailable in `limit_notes`. **Not tested: no Windows host was available.**
 Previously the runner raised `NotImplementedError` on Windows.
+
+*Update 2026-12-13.* The Windows runner now also applies the CPU and committed-memory limits
+through the Job Object and runs the psutil resident-set watchdog (`docs/modules/solvers.md`).
+In [run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476), on Windows x64 and arm64, the D8 cleanup passed
+(`test_no_orphan_left_after_normal_exit`, `test_runner_timeout_kills_the_grandchild`), as did the
+limits (`test_runner_cpu_limit_via_the_job`,
+`test_run_subprocess_address_space_limit_platform_behaviour`, `test_run_subprocess_rss_watchdog`).
+No real solver ran there.
 
 ## Tests
 New: `tests/test_solvers_control_channels.py` (22 tests). Verifier tests: xfail removed for D1,
