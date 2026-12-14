@@ -218,10 +218,12 @@ backup.
   .lock                              exclusive lock for mutations (fcntl / msvcrt)
   .index.lock                        short lock ordering readers and writers of index/ and trust/
   sources.json                       configured remote sources (HTTPS index URLs), update setting
-  trust/keyset.json                  newest verified keyset (never moves back)
+  trust/keyset.json                  newest keyset verified by rotation, with the root it chains to
+                                     (never moves back; absent until the first rotation)
   trust/index-state.json             per source: highest index version accepted + its SHA-256
   index/<source>/index.json(.minisig) + keyset-*.json(.minisig)   last verified index
-  artifacts/sha256/<hex>             verified artifact archives (kept for repair and export-bundle)
+  artifacts/<name>(.minisig)         verified artifact archives under their signed file name, re-hashed
+                                     before reuse (kept for repair and export-bundle)
   objects/sha256/<hex>/              installed, immutable trees, content-addressed by artifact hash
   installed/<id>/<version>+<rev>.json install records: the commit point of an install
   acceptances/<id>/<version>+<rev>.json  licence acceptance records (terms SHA-256, time)
@@ -396,7 +398,8 @@ Archives are untrusted until verified, and verified archives are still extracted
   index_version, trust_root}` for result records. The graph puts it into each result's solver
   identity when the adapter layer is wired (§10.4).
 - Garbage collection runs **only** on the explicit `aeroforge components gc` command:
-  - it removes installed versions that no registered project lock references;
+  - it removes installed versions that no registered project lock references, except the
+    newest installed version of each component;
   - it removes cached artifacts of removed components;
   - a registered project whose directory is missing (for example an unmounted drive) still
     protects its pins unless the user passes `--forget-missing`;
