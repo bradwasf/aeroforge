@@ -16,18 +16,31 @@ import { UNITS } from './units';
 
 interface Ref {
   units: Record<string, { factor: number; dim: number[] }>;
+  /** other accepted spelling -> the reference unit it means (written from the symbols' meanings) */
+  aliases: Record<string, string>;
 }
 const ref = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../validation/reference/units/nist_sp811_factors.json', import.meta.url)), 'utf8'),
 ) as Ref;
 
 describe('P4: units.ts factors equal NIST SP 811 exact definitions', () => {
-  it('every other accepted symbol (an alias) equals one reference unit in factor and dimension', () => {
-    const refs = Object.values(ref.units);
-    const bad = [...UNITS.entries()]
-      .filter(([k]) => !(k in ref.units))
-      .filter(([, u]) => !refs.some((r) => Math.abs(u.factor - r.factor) <= 1e-15 * Math.abs(r.factor) && u.dim.join() === r.dim.join()))
-      .map(([k]) => k);
+  it('every accepted symbol is a reference unit or a listed alias', () => {
+    const unknown = [...UNITS.keys()].filter((k) => !(k in ref.units) && !(k in ref.aliases));
+    expect(unknown).toEqual([]);
+  });
+  it('every alias has its own target unit\'s factor (1e-15 relative) and dimension', () => {
+    const bad: string[] = [];
+    for (const [alias, target] of Object.entries(ref.aliases)) {
+      const u = UNITS.get(alias);
+      const r = ref.units[target];
+      if (!u) {
+        bad.push(`${alias}: missing`);
+        continue;
+      }
+      const rel = Math.abs(u.factor - r.factor) / Math.abs(r.factor);
+      if (!(rel <= 1e-15)) bad.push(`${alias} (= ${target}): ${u.factor} vs ${r.factor} (rel ${rel})`);
+      if (u.dim.join(',') !== r.dim.join(',')) bad.push(`${alias} (= ${target}): dim ${u.dim.join(',')} vs ${r.dim.join(',')}`);
+    }
     expect(bad).toEqual([]);
   });
   it('every factor within 1e-15 relative and every dimension equal', () => {

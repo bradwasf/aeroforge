@@ -1000,5 +1000,27 @@
     0
    ]
   }
+ },
+ "aliases": {
+  "lbm": "lb",
+  "degree": "deg",
+  "degrees": "deg",
+  "\u00b0": "deg",
+  "kts": "kt",
+  "knot": "kt",
+  "knots": "kt",
+  "fpm": "ft/min",
+  "sec": "s",
+  "hr": "h",
+  "ft2": "ft^2",
+  "sq ft": "ft^2",
+  "m2": "m^2",
+  "m3": "m^3",
+  "kmh": "km/h",
+  "kph": "km/h",
+  "mps": "m/s",
+  "kg m^2": "kg*m^2",
+  "slug ft^2": "slug*ft^2",
+  "US gal": "gal"
  }
 }

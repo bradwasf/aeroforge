@@ -1,10 +1,9 @@
-//! Independent verification of the service port choice (docs/modules/desktop.md, "How it
+//! Independent checks of the service port choice (docs/modules/desktop.md, "How it
 //! runs" step 4): the preferred port when it is free; otherwise a free loopback port; a
 //! fallback that worked before is tried first; a port a failed start already tried is never
 //! offered again; only valid (unprivileged, non-preferred) ports are remembered.
 //!
-//! Each test holds its own listeners on 127.0.0.1 to make a port busy. Expectations were
-//! committed before these tests ran.
+//! Each test holds its own listeners on 127.0.0.1 to make a port busy.
 
 use std::net::{Ipv4Addr, TcpListener};
 

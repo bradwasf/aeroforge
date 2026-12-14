@@ -237,6 +237,24 @@ test("P2.3: another local origin cannot frame the served UI", async ({
 }) => {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
+  // positive control: the same harness frames another local origin that does not forbid it
+  const plain = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<!doctype html><title>frameable page</title><p>ok</p>");
+  });
+  await new Promise<void>((r) => plain.listen(0, "127.0.0.1", r));
+  const other = `http://127.0.0.1:${(plain.address() as AddressInfo).port}`;
+  try {
+    await page.goto(`${foreign}/?frame=${encodeURIComponent(`${other}/`)}`);
+    await page.waitForTimeout(2000);
+    const control = page.frames().find((f) => f !== page.mainFrame());
+    expect(new URL(control!.url()).origin).toBe(other);
+    expect(await control!.evaluate(() => document.title)).toBe(
+      "frameable page",
+    );
+  } finally {
+    await new Promise<void>((r) => plain.close(() => r()));
+  }
   await page.goto(`${foreign}/?frame=${encodeURIComponent(`${API_ORIGIN}/`)}`);
   await page.waitForTimeout(2000);
   const child = page.frames().find((f) => f !== page.mainFrame());
@@ -260,6 +278,7 @@ test("P2.4: the served UI headers are valid per their specifications", async () 
   expect(h["x-content-type-options"]).toBe("nosniff");
   expect(REFERRER_POLICIES.has(h["referrer-policy"].trim())).toBe(true);
   expect(COOP_VALUES.has(h["cross-origin-opener-policy"].trim())).toBe(true);
+  expect(h["cross-origin-opener-policy"].trim()).toBe("same-origin"); // W214
   const names = h["content-security-policy"]
     .split(";")
     .map((d) => d.trim().split(/\s+/)[0])

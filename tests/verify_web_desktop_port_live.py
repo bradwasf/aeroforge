@@ -3,7 +3,7 @@
 
 Opt-in like the other live desktop modules: ``AEROFORGE_VERIFY_DESKTOP_WORK=W`` (a kept
 lifecycle work dir) on macOS. 127.0.0.1:47610 is held by this test's own recording listener
-(another program on the preferred port); expectations were committed before this ran:
+(another program on the preferred port):
 
 * G2a the app starts its service on another loopback port, keeps it in
   ``state/desktop/fallback-port``, uses ``api-token-<port>``, signs the IDE in on that origin,

@@ -1,4 +1,4 @@
-//! Independent verification of two desktop rules that had only implementer tests:
+//! Independent checks of two desktop rules:
 //!
 //! * desktop settings store (docs/design/desktop-updater.md §3.7, test U4): an older file is
 //!   backed up (backup bytes and manifest SHA-256 equal the original) before migrating; a
@@ -10,7 +10,7 @@
 //!   `Origin`; running jobs, `busy` or unsaved work (`dirty`) defer the install, as does an
 //!   unreachable or malformed answer; only an idle answer plus the user's confirmation allows it.
 //!
-//! Expectations were committed before these tests ran. Synthetic migration chains only.
+//! Synthetic migration chains only.
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener};
@@ -40,7 +40,7 @@ const V1: &[u8] =
     b"{\n  \"schema_version\": 1,\n  \"auto_check\": \"off\",\n  \"channel\": \"beta\"\n}\n";
 
 #[test]
-fn g3a_forward_migration_keeps_a_verified_backup_of_the_original() {
+fn g3a_forward_migration_keeps_a_checksummed_backup_of_the_original() {
     let d = tempfile::tempdir().unwrap();
     let s = Store::new(d.path(), "9.8.7");
     std::fs::write(&s.path, V1).unwrap();

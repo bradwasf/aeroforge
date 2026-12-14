@@ -72,6 +72,17 @@ UNITS: dict[str, tuple[F, tuple[int, ...]]] = {
     "kg/s": (F(1), MFLOW), "kg/h": (1 / HOUR, MFLOW), "lb/h": (LBM / HOUR, MFLOW),
 }
 
+# Other spellings the display accepts -> the unit they mean (written from the symbols' meanings:
+# NIST SP 811 symbols and common aviation/engineering spellings), never read from units.ts.
+ALIASES: dict[str, str] = {
+    "lbm": "lb", "degree": "deg", "degrees": "deg", "\u00b0": "deg",
+    "kts": "kt", "knot": "kt", "knots": "kt", "fpm": "ft/min", "sec": "s", "hr": "h",
+    "ft2": "ft^2", "sq ft": "ft^2", "m2": "m^2", "m3": "m^3",
+    "kmh": "km/h", "kph": "km/h", "mps": "m/s",
+    "kg m^2": "kg*m^2", "slug ft^2": "slug*ft^2", "US gal": "gal",
+}
+assert set(ALIASES.values()) <= set(UNITS)
+
 
 def main() -> None:
     out = Path(__file__).resolve().parents[2] / "validation" / "reference" / "units"
@@ -83,9 +94,10 @@ def main() -> None:
         "generator": "validation/scripts/gen_nist_unit_factors.py",
         "dimension_order": ["m", "kg", "s", "K", "A", "rad"],
         "units": rows,
+        "aliases": ALIASES,
     }
     (out / "nist_sp811_factors.json").write_text(json.dumps(doc, indent=1) + "\n")
-    print(f"{len(rows)} units written")
+    print(f"{len(rows)} units, {len(ALIASES)} aliases written")
 
 
 if __name__ == "__main__":

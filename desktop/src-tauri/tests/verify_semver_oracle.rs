@@ -1,4 +1,4 @@
-//! Independent verification: the updater's offer rule against node-semver.
+//! Independent check: the updater's offer rule against node-semver.
 //!
 //! Reference: `validation/reference/semver/precedence_node_semver.json`, 2,000 SemVer 2.0.0
 //! version pairs (including the §11 precedence example) with the precedence that node-semver
