@@ -56,16 +56,21 @@ SHA = "a" * 64
 
 def _policy_with(*entries: dict, inventories: list[dict] | None = None) -> la.Policy:
     """POLICY with these ``[[copyleft]]`` entries and, unless given, one ``[[copyleft_inventory]]``
-    per package listing exactly its entries' components (the S7 tests exercise the inventory)."""
+    per package listing exactly its entries' components (the S7 tests exercise the inventory) and,
+    for a package with an "absent" entry, the native binary ``<package>/a.so`` (S8)."""
     raw = copy.deepcopy(POLICY.raw)
     raw["copyleft"] = list(entries)
     if inventories is None:
         by_pkg: dict[tuple, list[str]] = {}
+        absent: set[tuple] = set()
         for e in entries:
             key = (e["package"], tuple(e["versions"]), tuple(e.get("wheel_tags", [])))
             by_pkg.setdefault(key, []).append(e["component"])
+            if e.get("mechanism") == "absent":
+                absent.add(key)
         inventories = [{"ecosystem": "python", "package": k[0], "versions": list(k[1]),
-                        "wheel_tags": list(k[2]), "components": v, "evidence": "test"}
+                        "wheel_tags": list(k[2]), "components": v, "evidence": "test",
+                        **({"native": [f"{k[0]}/a.so"]} if k in absent else {})}
                        for k, v in by_pkg.items()]
     raw["copyleft_inventory"] = inventories
     return la.Policy.from_dict(raw)
@@ -306,7 +311,7 @@ def test_s3_copyleft_wording_needs_an_entry_but_code_does_not_count():
 def test_s3_files_must_match_the_installed_package():
     pol = _policy_with(_offer())
     assert any("not installed" in p for p in so.coverage(pol, [_pkg(files=["libx/other.so"])]).problems)
-    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/libgpl*"])
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/libgpl*"], texts=["L"])
     pol = _policy_with(absent)
     res = so.coverage(pol, [_pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"},
                                  files=["libx/libgpl.dylib"])])
@@ -319,8 +324,10 @@ def test_s3_absent_covers_a_named_licence_only_while_its_files_are_absent():
     """A package's licence can name copyleft code its wheel does not ship (scipy's LICENSE names
     libquadmath, which the Linux aarch64 wheel lacks): an ``absent`` entry with that licence covers
     the leaf while none of its globs match, and is a problem once one does."""
-    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx.libs/libquadmath*"])
-    pkg = dict(expression="BSD-3-Clause AND LGPL-2.1-or-later")
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx.libs/libquadmath*"],
+                    texts=["LICENSE.txt"])
+    pkg = dict(expression="BSD-3-Clause AND LGPL-2.1-or-later",
+               texts={"LICENSE.txt": "libquadmath: LGPL-2.1-or-later"})
     assert so.coverage(_policy_with(), [_pkg(**pkg, files=["libx/a.so"])]).problems
     res = so.coverage(_policy_with(absent), [_pkg(**pkg, files=["libx/a.so"])])
     assert res.problems == [] and res.absent
@@ -328,10 +335,37 @@ def test_s3_absent_covers_a_named_licence_only_while_its_files_are_absent():
     assert any("says it is absent" in p for p in res.problems)
     # an absent entry for another licence does not cover the leaf
     other = _offer(mechanism="absent", sources=[], relink="", licence="GPL-3.0-or-later",
-                   files=["libx.libs/libquadmath*"])
+                   files=["libx.libs/libquadmath*"], texts=["LICENSE.txt"])
     assert so.coverage(_policy_with(other), [_pkg(**pkg, files=["libx/a.so"])]).problems
     # and without the installed file list nothing can be shown absent
     assert so.coverage(_policy_with(absent), [_pkg(**pkg)]).problems
+
+
+def test_s3_absent_licence_must_come_from_its_texts_alone():
+    """Issue #117: an "absent" entry covers a licence of the package's expression only while no
+    other licence text of the package mentions that licence family. A second LGPL text (code the
+    wheel may well ship) makes the leaf uncovered, and a text with copyleft wording that no entry
+    names fails a package that has no offer."""
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx.libs/libquadmath*"],
+                    texts=["LICENSE.txt"])
+    pol = _policy_with(absent)
+    own = {"LICENSE.txt": "libquadmath: LGPL-2.1-or-later"}
+    pkg = dict(expression="BSD-3-Clause AND LGPL-2.1-or-later", files=["libx/a.so"])
+    assert so.coverage(pol, [_pkg(**pkg, texts=own)]).problems == []
+    extra = {**own, "libx/vendored/COPYING": "GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1"}
+    res = so.coverage(pol, [_pkg(**pkg, texts=extra)])
+    assert any("ships LGPL-2.1-or-later object code" in p for p in res.problems), res.problems
+    assert any("'libx/vendored/COPYING' mentions LGPL" in p for p in res.problems), res.problems
+    # a GPL text of another family is not covered either: every copyleft text must be named
+    gpl = {**own, "libx/other/LICENSE": "GNU GENERAL PUBLIC LICENSE, version 3"}
+    res = so.coverage(pol, [_pkg(**pkg, texts=gpl)])
+    assert [p for p in res.problems if "'libx/other/LICENSE' mentions GPL" in p], res.problems
+    # a named text the package does not ship is an error
+    res = so.coverage(_policy_with({**absent, "texts": ["LICENSE.txt", "GONE"]}), [_pkg(**pkg, texts=own)])
+    assert any("names the licence text 'GONE'" in p for p in res.problems), res.problems
+    # an absent entry without `texts` does not load
+    with pytest.raises(ValueError, match="needs `texts`"):
+        so.load_entries(_policy_with({k: v for k, v in absent.items() if k != "texts"}))
 
 
 def test_s3_entry_for_another_wheel_does_not_cover():
@@ -361,7 +395,7 @@ def test_s3_desktop_crates_read_cargo_lock():
 def test_s3_absent_files_are_checked_on_disk_too(tmp_path):
     """Issue #102 (c): a file the "absent" entry forbids is refused when it is on disk but not
     in RECORD (planted, or left by a modified wheel), also as a symlink."""
-    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/.dylibs/libgpl*"])
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/.dylibs/libgpl*"], texts=["L"])
     pol = _policy_with(absent)
     root = tmp_path / "site-packages"
     (root / "libx" / ".dylibs").mkdir(parents=True)
@@ -383,7 +417,7 @@ def test_s3_absent_files_are_checked_on_disk_too(tmp_path):
 def _pillow_absent(**kw) -> dict:
     e = _offer(package="pillow", component="libimagequant", mechanism="absent", sources=[], relink="",
                licence="GPL-3.0-or-later", files=["PIL/.dylibs/libimagequant*"],
-               pil_features=["libimagequant"])
+               pil_features=["libimagequant"], texts=["LICENSE"])
     e.update(kw)
     return e
 
@@ -494,6 +528,9 @@ def test_s7_inventory_refusals():
     ({"ecosystem": "rust"}, "only ecosystem 'python'"),
     ({"extra": 1}, "unknown keys"),
     ({"components": "a"}, "list of non-blank strings"),
+    ({"acknowledged_texts": [{"text": "L"}]}, "needs a `text`, a `reason`"),
+    ({"acknowledged_texts": [{"text": "L", "reason": "r", "excluded": ["/abs"]}]}, "needs a `text`"),
+    ({"acknowledged_texts": [{"text": "L", "reason": "r", "other": 1}]}, "needs a `text`"),
 ])
 def test_s7_malformed_inventories_are_load_errors(change, message):
     inv = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx"],
@@ -764,3 +801,203 @@ def test_s9_every_bundled_gcc_runtime_library_is_offered():
     gcc_offers = {e.label for e in ENTRIES if e.mechanism == "offer" and set(e.wheel_tags) & LINUX_TAGS
                   and any(g.rsplit("/", 1)[-1].startswith(gcc) for g in e.files)}
     assert gcc_offers and gcc_offers <= used, gcc_offers - used
+
+
+@pytest.mark.parametrize("where", ["macos", "linux"])
+def test_s10_unrelated_gpl_text_in_an_absent_package_fails(where, request):
+    """Issue #117, on the real runtimes: Pillow's "absent" entry names GPL-3.0, LGPL-2.1 and
+    GPL-2.0 for libimagequant, FriBiDi and the xz tools. A GPL licence text of something else
+    added to the same package must not be acknowledged by it."""
+    pkgs = copy.deepcopy(request.getfixturevalue("runtime")[0]) if where == "macos" else _linux_packages()
+    assert so.coverage(POLICY, pkgs).problems == []
+    pillow = next(p for p in pkgs if la.normalize_name(p.name) == "pillow")
+    gpl = (REPO / "licenses" / "texts" / "gcc-14.2.0-COPYING3").read_text()
+    pillow.texts = {**pillow.texts, "PIL/vendored/libother/COPYING": gpl}
+    res = so.coverage(POLICY, pkgs)
+    assert res.problems and all("python:pillow@" in p for p in res.problems), res.problems
+    assert any("'PIL/vendored/libother/COPYING' mentions" in p for p in res.problems), res.problems
+
+
+def test_s11_the_written_offer_names_a_working_contact():
+    """Issue #102: the offer used to send readers to "the contact named in the repository's
+    README", which named none. It now names the repository's issue tracker itself."""
+    text = "\n".join(so.render("0.1.0", "aarch64-apple-darwin", so.Result(offers=[so.Offer(
+        "python", "libx", "1.0", "libx", "1.0", "LGPL-2.1-or-later", "`libx`",
+        [so.Source("https://example.org/x.tar.gz", SHA, "x.tar.gz", "src")])]), solvers=False))
+    flat = " ".join(text.split())
+    assert "Ask by opening an issue at https://github.com/bradwasf/aeroforge/issues" in flat, flat
+    assert "contact named in the repository's README" not in flat
+    # a durable fallback that needs no public issue (the repository's private reporting form)
+    assert ("If the issue tracker is closed or unavailable, ask privately through the repository's "
+            "Security tab (private vulnerability reporting) at "
+            "https://github.com/bradwasf/aeroforge/security/advisories/new.") in flat, flat
+    assert "@" not in flat.split("Written offer", 1)[1], "no e-mail address in the offer"
+
+
+# ---- S12: review of issue #117 -----------------------------------------------------------------
+@pytest.mark.parametrize(("text", "family"), [
+    ("you can redistribute it and/or modify it under the terms of the GNU General Public License "
+     "as published by the Free Software Foundation; either version 2", "GPL"),
+    ("This library is distributed under GPLv3.", "GPL"),
+    ("Licence: GPL v2+", "GPL"),
+    ("released under the General Public Licence, version 3", "GPL"),
+    ("This module is licensed under the GPL.", "GPL"),
+    ("Parts are under the GNU LGPL v2.1.", "LGPL"),
+    ("GNU Affero General Public License", "AGPL"),
+    ("Eclipse Public License - v 2.0", "EPL"),
+    ("SPDX-License-Identifier: EPL-1.0", "EPL"),
+    ("COMMON DEVELOPMENT AND DISTRIBUTION LICENSE (CDDL) Version 1.0", "CDDL"),
+    ("SPDX-License-Identifier: CDDL-1.1", "CDDL"),
+    ("European Union Public Licence v. 1.2", "EUPL"),
+    ("SPDX-License-Identifier: EUPL-1.2", "EUPL"),
+    ("governed by the CeCILL-C license under French law", "CECILL"),
+])
+def test_s12_copyleft_wording_forms_are_recognised(text, family):
+    """Issue #117 review: notice forms the first marker set missed ("... as published by the Free
+    Software Foundation", "GPLv3", "GPL v2+", "General Public Licence, version 3", "licensed under
+    the GPL", "GNU LGPL v2.1"), and the EPL, CDDL, EUPL and CeCILL families."""
+    assert so.marker_families({"COPYING": text}) == {"COPYING": {family}}
+    # an unacknowledged text with this wording fails a package that is otherwise permissive
+    res = so.coverage(_policy_with(), [_pkg("pkg", "MIT", texts={"COPYING": text})])
+    assert any("its licence texts mention copyleft licences" in p for p in res.problems), res.problems
+
+
+@pytest.mark.parametrize("text", [
+    "previously distributed under the GNU General Public License (GPL)",  # PSF history
+    "the GPL family of licences was considered and rejected",
+    "Apache License 2.0 with LLVM Exceptions. ---- LLVM Exceptions to the Apache 2.0 License ---- "
+    "In addition, if you combine or link compiled forms of this Software with software that is\n"
+    "licensed under the GPLv2 (\"Combined Software\") and if a court of competent jurisdiction "
+    "determines that the patent provision (Section 3), the indemnity provision (Section 9) or other "
+    "Section of the License conflicts with the conditions of the GPLv2, you may retroactively and "
+    "prospectively choose to deem waived or otherwise exclude such Section(s) of the License, but only "
+    "in their entirety and only with respect to the Combined Software.",
+])
+def test_s12_mentions_that_license_nothing_are_not_copyleft_wording(text):
+    """The LLVM exception's GPLv2 clause (libc++, pyarrow) names the GPL without licensing anything
+    under it; neither do the PSF history's or a passing mention of the GPL."""
+    assert so.marker_families({"LICENSE": text}) == {}
+
+
+def test_s12_an_absent_entry_needs_a_text_of_its_licence_family():
+    """Issue #117 review: an "absent" entry whose `texts` do not mention its licence family at
+    all (here an LGPL entry naming only an MPL text) does not account for the LGPL leaf."""
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx.libs/libquadmath*"],
+                    texts=["MPL.txt"])
+    pkg = _pkg(expression="BSD-3-Clause AND LGPL-2.1-or-later", files=["libx/a.so"],
+               texts={"MPL.txt": "Mozilla Public License Version 2.0"})
+    res = so.coverage(_policy_with(absent), [pkg])
+    assert any("LGPL-2.1-or-later" in p for p in res.problems), res.problems
+    # naming the text that describes the absent LGPL code covers it
+    ok = _offer(mechanism="absent", sources=[], relink="", files=["libx.libs/libquadmath*"],
+                texts=["LICENSE.txt"])
+    pkg.texts = {"LICENSE.txt": "libquadmath: GNU LESSER GENERAL PUBLIC LICENSE Version 2.1"}
+    assert so.coverage(_policy_with(ok), [pkg]).problems == []
+
+
+@pytest.mark.parametrize("where", ["macos", "linux"])
+def test_s12_a_new_native_library_in_an_absent_package_fails(where, request, tmp_path):
+    """Issue #117 review: Pillow's elected expression is MIT-CMU, so with a GPL heading inside the
+    licence text its absent entry already names, a new GPL library in the wheel passed every other
+    check. Every native binary of a package with an "absent" entry must now be on its inventory's
+    `native` list."""
+    pkgs = copy.deepcopy(request.getfixturevalue("runtime")[0]) if where == "macos" else _linux_packages()
+    pillow = next(p for p in pkgs if la.normalize_name(p.name) == "pillow")
+    assert pillow.elected == "MIT-CMU" and so.coverage(POLICY, pkgs).problems == []
+    lic = next(k for k in pillow.texts if k.endswith("LICENSE") and not k.startswith("AeroForge"))
+    pillow.texts = {**pillow.texts, lic: pillow.texts[lic] + "\n\nlibnewgpl\n\nGNU GENERAL PUBLIC "
+                    "LICENSE\nVersion 3, 29 June 2007\n"}
+    libs = "PIL/.dylibs" if where == "macos" else "pillow.libs"
+    pillow.files = [*pillow.files, f"{libs}/libnewgpl.dylib"]
+    res = so.coverage(POLICY, pkgs)
+    assert res.problems == [f"python:pillow@{pillow.version}: native binary '{libs}/libnewgpl.dylib' "
+                            "is not in its [[copyleft_inventory]] `native` list (a new library may "
+                            "hold copyleft code the 'absent' entry rules out)"], res.problems
+
+
+def test_s12_native_binaries_on_disk_count_and_globs_cover_only_extension_modules(tmp_path):
+    """A library planted on disk (not in RECORD) is found too, and a package with an "absent"
+    entry and no `native` list fails."""
+    absent = _offer(mechanism="absent", sources=[], relink="", files=["libx/libgpl*"], texts=["L"])
+    pkg = _pkg(expression="MIT", texts={"L": "GPL-3.0-or-later"}, files=["libx/a.so", "libx/m.py"])
+    pkg.root = tmp_path
+    (tmp_path / "libx" / "sub").mkdir(parents=True)
+    (tmp_path / "libx" / "a.so").write_bytes(b"x")
+    assert so.coverage(_policy_with(absent), [pkg]).problems == []
+    (tmp_path / "libx" / "sub" / "libother.so.1").write_bytes(b"planted")
+    res = so.coverage(_policy_with(absent), [pkg])
+    assert any("native binary 'libx/sub/libother.so.1'" in p for p in res.problems), res.problems
+    inv = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx"],
+           "evidence": "t"}
+    res = so.coverage(_policy_with(absent, inventories=[inv]), [pkg])
+    assert any("must list its native binaries in `native`" in p for p in res.problems), res.problems
+    # an extension-module glob covers the package's own modules, nested ones included
+    ext = {**inv, "native": ["libx/*.cpython-313-darwin.so"]}
+    (tmp_path / "libx" / "sub" / "libother.so.1").unlink()
+    (tmp_path / "libx" / "a.so").unlink()
+    (tmp_path / "libx" / "sub" / "m.cpython-313-darwin.so").write_bytes(b"x")
+    pkg.files = ["libx/m.py"]
+    assert so.coverage(_policy_with(absent, inventories=[ext]), [pkg]).problems == []
+
+
+@pytest.mark.parametrize("native", [["libx/*"], ["libx/.dylibs/*.dylib"], ["libx/lib*.so"], ["/abs/a.so"],
+                                    ["../a.so"], "libx/a.so"])
+def test_s12_native_lists_name_files_not_wildcards(native):
+    inv = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx"],
+           "evidence": "t", "native": native}
+    with pytest.raises(ValueError, match="`native` must list relative paths"):
+        so.load_inventories(_policy_with(inventories=[inv]))
+
+
+def test_s12_offer_packages_must_name_every_copyleft_text():
+    """Issue #117 review: the named-text check applies to packages with an offer as well. casadi
+    offers CasADi and four bundled libraries, yet its wheel carries the licences of more vendored
+    code (Ipopt, MUMPS, ...); a text no entry names fails unless the package's inventory
+    acknowledges it with a reason."""
+    entry = _offer(texts=["libx/COPYING.LIB"])
+    inv = {"ecosystem": "python", "package": "libx", "versions": ["1.0"], "components": ["libx"],
+           "evidence": "t"}
+    texts = {"libx/COPYING.LIB": "GNU LESSER GENERAL PUBLIC LICENSE Version 2.1",
+             "libx/vendored/solver/LICENSE": "Eclipse Public License - v 2.0"}
+    pkg = _pkg(files=["libx/libx.dylib"], texts=texts)
+    res = so.coverage(_policy_with(entry, inventories=[inv]), [pkg])
+    assert res.problems == ["python:libx@1.0: the licence text 'libx/vendored/solver/LICENSE' mentions "
+                            "EPL and no [[copyleft]] entry of the package names it in `texts` (nor its "
+                            "[[copyleft_inventory]] in `acknowledged_texts`)"], res.problems
+    acked = {**inv, "acknowledged_texts": [{"text": "libx/vendored/solver/LICENSE", "reason": "r"}]}
+    assert so.coverage(_policy_with(entry, inventories=[acked]), [pkg]).problems == []
+    # an acknowledged text the package does not ship
+    gone = {**inv, "acknowledged_texts": [{"text": "libx/other/LICENSE", "reason": "r"}]}
+    res = so.coverage(_policy_with(entry, inventories=[gone]), [pkg])
+    assert any("acknowledges the licence text 'libx/other/LICENSE', which the package does not ship"
+               in p for p in res.problems), res.problems
+
+
+def test_s12_acknowledged_excluded_code_must_be_excluded_by_the_override():
+    """An acknowledgement that says the code is removed from bundles names path prefixes; each
+    must start a bundle_exclude path of the package's override for its wheels (casadi's)."""
+    tag = "cp311-abi3-macosx_11_0_arm64"
+    pkg = _pkg("casadi", "LGPL-3.0-or-later", files=["casadi/libcasadi.3.7.dylib"], tags=[tag],
+               texts={"casadi/include/licenses/ipopt-external/LICENSE": "Eclipse Public License - v 2.0"})
+    pkg.version = "3.8.2"
+    entry = _offer(package="casadi", versions=["3.8.2"], component="CasADi", wheel_tags=[tag],
+                   licence="LGPL-3.0-or-later", files=["casadi/libcasadi.3.7.dylib"])
+    def inv(excluded):
+        return {"ecosystem": "python", "package": "casadi", "versions": ["3.8.2"], "wheel_tags": [tag],
+                "components": ["CasADi"], "evidence": "t", "acknowledged_texts": [{
+                    "text": "casadi/include/licenses/ipopt-external/LICENSE", "reason": "r",
+                    "excluded": excluded}]}
+    assert so.coverage(_policy_with(entry, inventories=[inv(["casadi/libipopt"])]), [pkg]).problems == []
+    res = so.coverage(_policy_with(entry, inventories=[inv(["casadi/libnotexcluded"])]), [pkg])
+    assert res.problems == ["python:casadi@3.8.2: [[copyleft_inventory]] acknowledges "
+                            "'casadi/include/licenses/ipopt-external/LICENSE' as code that bundles "
+                            "exclude, but no bundle_exclude path starts with 'casadi/libnotexcluded'"]
+
+
+def test_s12_the_policys_acknowledged_texts_name_excluded_code():
+    """Every acknowledged text of the real policy has a reason, and every one but the ProxQP
+    build-tooling licence is for code the override removes from bundles."""
+    acks = [(i.package, a) for i in so.load_inventories(POLICY) for a in i.acknowledged_texts]
+    assert acks and all(a["reason"] for _, a in acks)
+    unexcluded = {a["text"] for _, a in acks if not a.get("excluded")}
+    assert unexcluded == {"casadi/include/licenses/proxqp-external/cmake-module/LICENSE"}, unexcluded

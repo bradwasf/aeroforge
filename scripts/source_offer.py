@@ -17,9 +17,15 @@ how AeroForge meets that condition for each such component it ships:
   does not contain. ``files`` are globs that must match nothing in the installed package, neither
   in its RECORD nor on disk (a file planted next to the package counts), and ``pil_features``
   names ``PIL.features`` that the runtime's Pillow must report as not compiled in (code linked
-  statically into Pillow's extension has no file of its own). It also covers a source-conditioned
-  licence of the package's expression that it names, e.g. scipy's LGPL-2.1-or-later libquadmath,
-  which the Linux aarch64 wheel does not bundle.
+  statically into Pillow's extension has no file of its own). ``texts`` names the package's
+  licence texts that describe the absent code. The entry covers a source-conditioned licence of
+  the package's expression that it names (e.g. scipy's LGPL-2.1-or-later libquadmath, which the
+  Linux aarch64 wheel does not bundle) only while that licence comes from those texts alone: if
+  any other licence text of the package mentions the same licence family, the licence may well
+  belong to something the wheel *does* ship, and the entry no longer covers it (issue #117); nor
+  does it if none of its ``texts`` mentions that family. Because a licence text cannot show what
+  a newly added binary contains, the package's inventory must also list every native binary it
+  ships (``native``): one that is not on the list fails the check.
 
 ``[[copyleft_inventory]]`` lists, per package and version, the ``component`` of every
 ``[[copyleft]]`` entry that package must have (issue #102). Without it one entry for a package
@@ -27,6 +33,17 @@ silenced the copyleft-wording check for the whole package, so deleting a second 
 CSparse, Eigen or PIQP's LDL in casadi; Pillow's "absent" entry) went unnoticed. A package with
 any ``[[copyleft]]`` entry or copyleft wording must have exactly one inventory, and its entries
 must be exactly the inventory's components.
+
+An entry's ``texts`` (required for ``absent``, allowed for the others; its ``notices`` count too)
+name the licence texts, by the keys :class:`Package` ``texts`` uses, whose copyleft wording the
+entry accounts for. In every package with an entry, every licence text with copyleft wording must
+be named so: a new GPL text next to an "absent" entry is not silently acknowledged by it (issue
+#117), and neither is the licence of more vendored code next to an offer (casadi offers five
+components but carries the licences of Ipopt, MUMPS, the COIN-OR solvers, ...). A text that
+covers nothing shipped as object code is named instead in the inventory's
+``acknowledged_texts``, with the reviewed ``reason`` and, for code the package override's
+``bundle_exclude`` removes, ``excluded`` path prefixes that must each start an exclusion path. A
+named or acknowledged text the package does not ship is an error too.
 
 Rust crates of the desktop shell whose licence carries the condition are covered without an
 entry: crates.io serves each crate's source as ``<name>-<version>.crate`` and ``Cargo.lock``
@@ -37,7 +54,10 @@ build fails (``desktop/scripts/installer_notices.py``), when
 
 * its elected licence expression keeps a source-conditioned licence that no ``offer`` names,
   no ``election`` replaces and no verified ``absent`` entry names;
-* its licence texts mention copyleft licences (:data:`MARKERS`) and no entry acknowledges them;
+* its licence texts mention copyleft licences (:data:`MARKERS`) and no entry acknowledges them,
+  or, in a package with an entry, a text with such wording that no entry's ``texts`` or
+  ``notices`` names and its inventory does not acknowledge;
+* it has an "absent" entry and ships a native binary its inventory's ``native`` list omits;
 * an entry's ``files`` do not match the installed package (an offer or election that covers
   nothing, or an "absent" file that is present in RECORD or on disk, or an "absent" PIL feature
   that is compiled in or could not be checked);
@@ -72,17 +92,47 @@ SOURCE_CONDITIONED_PREFIXES = ("GPL-", "LGPL-", "AGPL-", "MPL-", "EPL-", "CDDL-"
 
 #: Copyleft wording in a licence text: an entry must acknowledge any package whose texts match.
 #: Plain "GNU General Public License" is not enough (the PSF licence history mentions it); the
-#: GPL's own heading, the LGPL/AGPL names, SPDX ids, the MPL and FreeType's dual licence are.
+#: GPL's own heading and its notice ("... as published by the Free Software Foundation"), a
+#: GPL/LGPL/AGPL name with a version ("GPLv3", "GPL v2+", "GNU LGPL v2.1", "General Public
+#: Licence, version 3"), "licensed under the GPL", the LGPL/AGPL names, SPDX ids, the MPL, EPL,
+#: CDDL, EUPL and CeCILL, and FreeType's dual licence are.
 MARKERS = re.compile(
-    r"GNU (?:LESSER|LIBRARY|AFFERO) GENERAL PUBLIC LICEN[CS]E"
-    r"|GNU GENERAL PUBLIC LICEN[CS]E,?\s+version"
+    r"GNU\s+(?:LESSER|LIBRARY|AFFERO)\s+GENERAL\s+PUBLIC\s+LICEN[CS]E"
+    r"|(?:GNU\s+)?(?:LESSER\s+|LIBRARY\s+|AFFERO\s+)?GENERAL\s+PUBLIC\s+LICEN[CS]E,?\s+(?:as\s+published|version|v\d)"
+    r"|\bGNU\s+(?:A|L)?GPL\b"
+    r"|\b(?:A|L)?GPL\s*v?\s*[123](?:\.[01])?\b\+?"
     r"|\b(?:A|L)?GPL-[123]\.[01]"
-    r"|\bMPL-[12]\.[01]|Mozilla Public Licen[cs]e"
+    r"|licen[cs]ed\s+under\s+(?:the\s+)?(?:terms\s+of\s+the\s+)?(?:GNU\s+)?(?:A|L)?GPL\b"
+    r"|\bMPL-[12]\.[01]|Mozilla\s+Public\s+Licen[cs]e"
+    r"|\bEPL-[12]\.0|Eclipse\s+Public\s+Licen[cs]e"
+    r"|\bCDDL-1\.[01]|Common\s+Development\s+and\s+Distribution\s+Licen[cs]e"
+    r"|\bEUPL-1\.[12]|European\s+Union\s+Public\s+Licen[cs]e"
+    r"|\bCeCILL\b"
     r"|\bFTL\b",
     re.IGNORECASE,
 )
 
+#: Passages that name a copyleft licence without licensing anything under it, removed before
+#: :data:`MARKERS` is applied: the LLVM exception's clause on combining with GPLv2 software
+#: (Apache-2.0 WITH LLVM-exception: libc++, pyarrow's vendored LLVM code).
+BENIGN = re.compile(
+    r"In\s+addition,\s+if\s+you\s+combine\s+or\s+link\s+compiled\s+forms\s+of\s+this\s+Software"
+    r"\s+with\s+software\s+that\s+is\s+licensed\s+under\s+the\s+GPLv2.*?Combined\s+Software\.",
+    re.IGNORECASE | re.DOTALL,
+)
+
+#: A native binary: the files a [[copyleft_inventory]] ``native`` list must account for.
+NATIVE = re.compile(r"\.(?:so|dylib|dll|pyd)$|\.so\.\d", re.IGNORECASE)
+#: A ``native`` glob may stand only for the package's own extension modules.
+_EXT_GLOB = re.compile(r"[^*?\[\]]+/\*\.(?:cpython|cp)\d*-[^*?\[\]]*\.(?:so|pyd)")
+
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+#: Where the written offer tells a third party to ask for the source (issue #102). The project
+#: publishes no e-mail address (SECURITY.md: vulnerabilities go through private reporting).
+CONTACT = "https://github.com/bradwasf/aeroforge/issues"
+#: The offer's fallback if the issue tracker is ever closed: the repository's private
+#: vulnerability reporting form (its Security tab), which needs no public issue.
+CONTACT_FALLBACK = "https://github.com/bradwasf/aeroforge/security/advisories/new"
 
 
 def source_conditioned(lic_id: str) -> bool:
@@ -116,11 +166,19 @@ class Entry:
     credit: str = ""
     notices: list[str] = field(default_factory=list)
     pil_features: list[str] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)
 
     def matches(self, name: str, version: str, tags: Iterable[str]) -> bool:
         if la.normalize_name(self.package) != la.normalize_name(name) or version not in self.versions:
             return False
         return not self.wheel_tags or bool(set(self.wheel_tags) & set(tags))
+
+    @property
+    def named_texts(self) -> set[str]:
+        """The licence-text keys this entry accounts for: ``texts``, and its ``notices`` (kept in
+        this repository for the entry's component, keyed ``AeroForge <path>`` as
+        installer_notices.py reads them)."""
+        return set(self.texts) | {f"AeroForge {n}" for n in self.notices}
 
     @property
     def label(self) -> str:
@@ -195,6 +253,12 @@ def load_entries(policy: la.Policy) -> list[Entry]:
             raise ValueError(f"{where}: `offered`/`elected` belong to an election")
         if mech == "absent" and not raw.get("files"):
             raise ValueError(f"{where}: an 'absent' entry needs `files` (globs that must match nothing)")
+        texts = raw.get("texts", [])
+        if not isinstance(texts, list) or not all(isinstance(t, str) and t.strip() for t in texts):
+            raise ValueError(f"{where}: `texts` must be a list of licence-text paths")
+        if mech == "absent" and not texts:
+            raise ValueError(f"{where}: an 'absent' entry needs `texts`: the package's licence texts "
+                             "that describe the absent code (its licence must come from them alone)")
         feats = raw.get("pil_features", [])
         if feats and (mech != "absent" or la.normalize_name(raw["package"]) != "pillow"):
             raise ValueError(f"{where}: `pil_features` belongs to an 'absent' entry of pillow")
@@ -209,7 +273,7 @@ def load_entries(policy: la.Policy) -> list[Entry]:
             sources=sources, offered=raw.get("offered", ""), elected=raw.get("elected", ""),
             relink=" ".join(str(raw.get("relink", "")).split()),
             credit=" ".join(str(raw.get("credit", "")).split()), notices=list(raw.get("notices", [])),
-            pil_features=list(feats),
+            pil_features=list(feats), texts=list(texts),
         ))
     return out
 
@@ -224,6 +288,16 @@ class Inventory:
     components: list[str]
     evidence: str
     wheel_tags: list[str] = field(default_factory=list)
+    #: Every native binary the package may ship (site-packages-relative paths; a glob only of the
+    #: form ``<dir>/*.cpython-<tag>.so`` for its own extension modules). Required for a package
+    #: with an "absent" entry: a native library the list does not name fails the check (issue
+    #: #117 review), since a licence text alone cannot show what a new binary contains.
+    native: list[str] = field(default_factory=list)
+    #: Licence texts with copyleft wording that no entry offers, elects or declares absent,
+    #: each with the reviewed ``reason`` and, for code that ``bundle_exclude`` removes from every
+    #: bundle, the ``excluded`` path prefixes, each of which must start at least one exclusion
+    #: path of the package's override for these wheel tags.
+    acknowledged_texts: list[dict[str, Any]] = field(default_factory=list)
 
     def matches(self, name: str, version: str, tags: Iterable[str]) -> bool:
         if la.normalize_name(self.package) != la.normalize_name(name) or version not in self.versions:
@@ -234,7 +308,8 @@ class Inventory:
 def load_inventories(policy: la.Policy) -> list[Inventory]:
     """The ``[[copyleft_inventory]]`` tables. Malformed ones are a ``ValueError`` (fail closed)."""
     out = []
-    keys = {"ecosystem", "package", "versions", "components", "evidence", "wheel_tags"}
+    keys = {"ecosystem", "package", "versions", "components", "evidence", "wheel_tags", "native",
+            "acknowledged_texts"}
     for i, raw in enumerate(policy.raw.get("copyleft_inventory", [])):
         where = f"[[copyleft_inventory]] #{i + 1} ({raw.get('package')!r})"
         if set(raw) - keys:
@@ -252,9 +327,25 @@ def load_inventories(policy: la.Policy) -> list[Inventory]:
             raise ValueError(f"{where}: `versions` must be exact version strings")
         if len(set(raw["components"])) != len(raw["components"]):
             raise ValueError(f"{where}: a component is listed twice")
+        native = raw.get("native", [])
+        if not isinstance(native, list) or not all(
+                _rel_ok(n) and (not any(c in n for c in "*?[]") or _EXT_GLOB.fullmatch(n))
+                for n in native):
+            raise ValueError(f"{where}: `native` must list relative paths (a glob only as "
+                             "<dir>/*.cpython-<tag>.so, for the package's own extension modules)")
+        acks = raw.get("acknowledged_texts", [])
+        if not isinstance(acks, list) or not all(
+                isinstance(a, dict) and set(a) <= {"text", "reason", "excluded"}
+                and isinstance(a.get("text"), str) and a["text"].strip()
+                and isinstance(a.get("reason"), str) and a["reason"].strip()
+                and isinstance(a.get("excluded", []), list)
+                and all(_rel_ok(x) for x in a.get("excluded", [])) for a in acks):
+            raise ValueError(f"{where}: each `acknowledged_texts` entry needs a `text`, a `reason` "
+                             "and optionally `excluded` path prefixes")
         out.append(Inventory(raw["ecosystem"], raw["package"], list(raw["versions"]),
                              list(raw["components"]), " ".join(str(raw["evidence"]).split()),
-                             list(raw.get("wheel_tags", []))))
+                             list(raw.get("wheel_tags", [])), list(native),
+                             [{**a, "reason": " ".join(a["reason"].split())} for a in acks]))
     return out
 
 
@@ -383,6 +474,41 @@ def pil_features(python: Path, names: Iterable[str]) -> dict[str, bool | None] |
     return got if isinstance(got, dict) and set(got) == set(names) else None
 
 
+def _family(hit: str) -> str:
+    """The licence family a :data:`MARKERS` match names: LGPL, AGPL, GPL, MPL, EPL, CDDL, EUPL,
+    CECILL or FTL (the prefix of the SPDX ids, :func:`_leaf_family`)."""
+    h = " ".join(hit.lower().split())
+    for fam, words in (("EPL", ("epl-", "eclipse")), ("CDDL", ("cddl", "common development")),
+                       ("EUPL", ("eupl", "european union")), ("CECILL", ("cecill",)),
+                       ("MPL", ("mpl-", "mozilla"))):
+        if any(w in h for w in words):
+            return fam
+    if "lesser" in h or "library" in h or re.search(r"\blgpl", h):
+        return "LGPL"
+    if "affero" in h or re.search(r"\bagpl", h):
+        return "AGPL"
+    if "general public" in h or re.search(r"\bgpl", h):
+        return "GPL"
+    return "FTL"
+
+
+def _leaf_family(lic_id: str) -> str:
+    return lic_id.split("-", 1)[0]
+
+
+def marker_families(texts: dict[str, str]) -> dict[str, set[str]]:
+    """``{text key: {licence family}}`` of every licence text with copyleft wording (code files
+    excluded as in :func:`marker_hits`)."""
+    out: dict[str, set[str]] = {}
+    for path, text in texts.items():
+        if path.endswith((".py", ".pyi")):
+            continue
+        fams = {_family(m.group(0)) for m in MARKERS.finditer(BENIGN.sub(" ", text))}
+        if fams:
+            out[path] = fams
+    return out
+
+
 def marker_hits(texts: dict[str, str]) -> list[str]:
     """Copyleft wording found in a package's licence texts, as ``"<match> (<file>)"``. Python
     sources that happen to sit in a ``licenses`` directory (e.g. packaging's SPDX id table) are
@@ -391,9 +517,46 @@ def marker_hits(texts: dict[str, str]) -> list[str]:
     for path, text in sorted(texts.items()):
         if path.endswith((".py", ".pyi")):
             continue
-        found = sorted({" ".join(m.group(0).split()) for m in MARKERS.finditer(text)})
+        found = sorted({" ".join(m.group(0).split()) for m in MARKERS.finditer(BENIGN.sub(" ", text))})
         hits += [f"{h} ({path.rsplit('/', 1)[-1]})" for h in found]
     return hits
+
+
+def _exclusion_problems(ref: str, policy: la.Policy, p: Package, invs: list[Inventory]) -> list[str]:
+    """An acknowledged text's ``excluded`` prefixes must each start an exclusion path of the
+    package's override for its wheel tags (the bundle gate then guarantees the code is gone)."""
+    out: list[str] = []
+    for inv in invs:
+        ov = policy.find_override("python", p.name, p.version)
+        paths = [e["path"] for e in ov.exclusions(p.wheel_tags)] if ov is not None else []
+        for a in inv.acknowledged_texts:
+            for x in a.get("excluded", []):
+                if not any(path.startswith(x) for path in paths):
+                    out.append(f"{ref}: [[copyleft_inventory]] acknowledges {a['text']!r} as code "
+                               f"that bundles exclude, but no bundle_exclude path starts with {x!r}")
+    return out
+
+
+def _native_problems(ref: str, p: Package, mine: list[Entry], invs: list[Inventory]) -> list[str]:
+    """A package with an "absent" entry must list its native binaries in its inventory; one
+    installed (in RECORD or on disk under the package's directories) that the list does not name
+    is a problem: it may hold exactly the copyleft code the entry says is absent."""
+    if not any(e.mechanism == "absent" for e in mine):
+        return []
+    inv = invs[0] if invs else None
+    if inv is None or not inv.native:
+        return [f"{ref}: has an 'absent' [[copyleft]] entry, so its [[copyleft_inventory]] must list "
+                "its native binaries in `native`"]
+    files = set(p.files or [])
+    if p.root is not None and p.files:
+        tops = sorted({f.split("/", 1)[0] for f in p.files if "/" in f and ".dist-info" not in f
+                       and not f.startswith("../")})
+        files |= set(disk_files(p.root, [f"{t}/*" for t in tops]))
+    native = sorted(f for f in files if NATIVE.search(f.rsplit("/", 1)[-1]))
+    extra = [f for f in native if not any(f == n or (any(c in n for c in "*?[") and
+                                                     fnmatch.fnmatchcase(f, n)) for n in inv.native)]
+    return [f"{ref}: native binary {f!r} is not in its [[copyleft_inventory]] `native` list (a new "
+            "library may hold copyleft code the 'absent' entry rules out)" for f in extra]
 
 
 def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Crate] = (),
@@ -407,7 +570,11 @@ def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Cr
     for p in packages:
         mine = [e for e in entries if e.matches(p.name, p.version, p.wheel_tags)]
         ref = f"python:{p.name}@{p.version}"
+        families = marker_families(p.texts)
         for e in mine:
+            for t in sorted(set(e.texts) - set(p.texts)):
+                res.problems.append(f"{ref}: [[copyleft]] {e.component!r} names the licence text {t!r}, "
+                                    "which the package does not ship")
             if e.mechanism == "absent":
                 hit = sorted(set(_globs_hit(e.files, p.files or []))
                              | set(_globs_hit(e.files, disk_files(p.root, e.files) if p.root else [])))
@@ -445,11 +612,16 @@ def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Cr
                               la.parse_spdx(e.offered)).render())
                           and lf.render() in {a.render() for a in la.leaves(la.parse_spdx(e.offered))}]
             # copyleft code the package's licence names but this wheel lacks: an "absent" entry
-            # whose licence has this leaf and whose globs match none of the installed files
+            # whose licence has this leaf, whose globs match none of the installed files, and whose
+            # `texts` are the only licence texts of the package that mention this licence family
+            # (otherwise the leaf may come from code the wheel ships; issue #117)
+            fam = _leaf_family(lf.id)
             absent_by = [e for e in mine if e.mechanism == "absent" and p.files is not None
                          and not _globs_hit(e.files, p.files)
                          and any(x.id == lf.id and x.exception == lf.exception
-                                 for x in la.leaves(la.parse_spdx(e.licence)))]
+                                 for x in la.leaves(la.parse_spdx(e.licence)))
+                         and any(fam in families.get(k, ()) for k in e.texts)
+                         and all(k in e.texts for k, fs in families.items() if fam in fs)]
             if not offered_by and not elected_by and not absent_by:
                 res.problems.append(
                     f"{ref}: ships {lf.render()} object code that no [[copyleft]] offer or "
@@ -461,6 +633,23 @@ def coverage(policy: la.Policy, packages: Iterable[Package], crates: Iterable[Cr
                 f"{' ...' if len(hits) > 4 else ''}) and no [[copyleft]] entry in "
                 "licenses/policy.toml says how they are met (offer, election or absent)")
         invs = [i for i in inventories if i.matches(p.name, p.version, p.wheel_tags)]
+        if mine:
+            # every entry accounts only for the texts it names (issue #117), offers included: a
+            # package with an offer (casadi) can vendor more copyleft code than it offers; texts
+            # that cover nothing shipped as object code are acknowledged, with a reason, in the
+            # package's inventory
+            acked = {a["text"] for i in invs[:1] for a in i.acknowledged_texts}
+            named = set().union(*(e.named_texts for e in mine)) | acked
+            for k in sorted(set(families) - named):
+                res.problems.append(
+                    f"{ref}: the licence text {k!r} mentions {'/'.join(sorted(families[k]))} and no "
+                    "[[copyleft]] entry of the package names it in `texts` (nor its "
+                    "[[copyleft_inventory]] in `acknowledged_texts`)")
+            for k in sorted(acked - set(p.texts)):
+                res.problems.append(f"{ref}: [[copyleft_inventory]] acknowledges the licence text "
+                                    f"{k!r}, which the package does not ship")
+            res.problems += _exclusion_problems(ref, policy, p, invs[:1])
+            res.problems += _native_problems(ref, p, mine, invs[:1])
         if len(invs) > 1:
             res.problems.append(f"{ref}: {len(invs)} [[copyleft_inventory]] tables match it (one expected)")
         elif not invs and (mine or hits):
@@ -582,8 +771,11 @@ def render(app_version: str, target: str, res: Result, *, solvers: bool) -> list
           "   who received this installer, as GPL-2.0 §3(b) requires (\"to give any third party\");",
           "   that includes anyone who possesses this installer (GPL-3.0 §6(b)) and the user who",
           "   received it (LGPL-2.1 §6(c)). These are the terms of a written offer under GPL-3.0",
-          "   §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). Ask through the contact named in the",
-          "   repository's README.", ""]
+          "   §6(b), GPL-2.0 §3(b) and LGPL-2.1 §6(c). Ask by opening an issue at",
+          f"   {CONTACT}.",
+          "   If the issue tracker is closed or unavailable, ask privately through the",
+          "   repository's Security tab (private vulnerability reporting) at",
+          f"   {CONTACT_FALLBACK}.", ""]
     relinks = [o for o in res.offers if o.relink]
     if relinks:
         L += ["### Replacing the LGPL libraries", "",

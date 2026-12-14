@@ -163,11 +163,16 @@ signature), which the release policy allows; the release notes carry the Gatekee
 instructions. When the maintainer has certificates:
 
 - **macOS** (Apple Developer Program, Developer ID Application certificate in your keychain, an
-  App Store Connect API key): on the `.app` in the dmg and in the `.app.tar.gz` update artifact,
-  `codesign --deep --force --options runtime --timestamp --sign "Developer ID Application: …"`,
-  then `xcrun notarytool submit <dmg> --key <AuthKey.p8> --key-id … --issuer … --wait` and
-  `xcrun stapler staple`. Re-create the update artifact from the signed `.app`, then run the
-  minisign step, so the update signature covers the platform-signed bytes.
+  App Store Connect API key): run `scripts/release/macos_sign.py --app <AeroForge.app> --identity
+  "Developer ID Application: …"`, first with `--dry-run`. It signs every Mach-O file of the bundle
+  inside-out with `--timestamp`: all `.so`/`.dylib` files, then every executable with
+  `--options runtime` (the interpreter copies `bin/python`, `python3` and `python3.13` also with
+  `desktop/macos/runtime.entitlements`, which turns library validation off so installed components
+  and replaced LGPL libraries still load), then the app. Never sign with `--deep`, which would
+  re-sign the interpreter without its entitlements (release/code-signing.md, "Signing order").
+  Build the dmg and the `.app.tar.gz` update artifact from the signed `.app`, then `xcrun
+  notarytool submit <dmg> --key <AuthKey.p8> --key-id … --issuer … --wait` and `xcrun stapler
+  staple`, then run the minisign step, so the update signature covers the platform-signed bytes.
 - **Windows**: sign the NSIS installers with `signtool sign /fd sha256 /tr <timestamp URL> /td sha256 …`
   (Azure Artifact Signing or an OV certificate) on the machine that holds the certificate, before
   the minisign step.
@@ -304,3 +309,25 @@ scripts/release.sh --test-key --no-gate          # optional: AEROFORGE_RELEASE_*
 | `scripts/release/release_tools.py` | version consistency, gate-log, bundling-check, checksum and minisign checks (tests: `tests/test_release_local.py`) |
 | `scripts/release/sign_release.py` | updater signing (unchanged; `--from-dir` is what the pipeline uses) |
 | `desktop/scripts/make_release.py`, `verify_release.py`, `package_updates.py`, `installer_notices.py`, `os_floor.py` | building blocks the pipeline and `build_target.sh` call |
+
+## Before the first public release (owner steps)
+
+The code and documents are ready for these; each one publishes something or creates key
+material, so each is the maintainer's own step, never an agent's:
+
+1. **Updater key.** Generate the production updater key offline and commit its public key as
+   `desktop/updater/pubkey.txt` (release/key-management.md); release builds refuse to build
+   without it.
+2. **Checksum key.** Generate the `SHA256SUMS` minisign key offline (above) and publish its public
+   key in the README and SECURITY.md, independently of any release.
+3. **Component trust root.** Generate the components key offline and commit the public keyset as
+   `python/aeroforge/components/trust/keyset.json` (docs/design/component-manager.md §4.3).
+   Without it a release build cannot install any component from the official source.
+4. **Publish the `cad` component and the signed index** (issue #94 item 2): rebuild and commit
+   the fragments, then `make_index.py`, sign, `check_release.py` and upload as
+   docs/design/component-manager.md §10 describes, the `cad` payload together with its
+   corresponding-source artifact. Then check, from a release build, that
+   `aeroforge components install cad` and a STEP export work.
+5. **Platform signing**, if certificates exist: sign the app with
+   `scripts/release/macos_sign.py` (every Mach-O inside-out, the interpreter copies with
+   `desktop/macos/runtime.entitlements`; above) and re-check step 4 on the signed draft.

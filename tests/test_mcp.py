@@ -260,3 +260,34 @@ def test_mcp_stdio_end_to_end(tmp_path):
     anyio.run(main)
     assert out["tools"] == READ | PROPOSE
     assert [p["id"] for p in out["projects"]["result"]] == ["stdio-demo"]
+
+
+def test_import_geometry_without_the_cad_component_returns_the_offer(svc, monkeypatch):
+    """Issue #94 item 3 over MCP: a STEP import without the on-demand ``cad`` component is the
+    typed ``component_required`` error whose ``details`` carry the whole install offer, as over
+    HTTP (docs/api.md), and nothing is imported."""
+    import base64
+    from pathlib import Path
+
+    import aeroforge.geometry.cad as cad
+    from aeroforge.optional import ComponentRequiredError
+
+    monkeypatch.setattr(cad, "cad_available", lambda: False)
+    step = (Path(__file__).parent / "data/geometry_import/reference/box_mm.step").read_bytes()
+
+    async def go(c):
+        return await c.call_tool("import_geometry", {
+            "project": "demo", "units": "mm",
+            "files": [{"name": "box.step", "content_base64": base64.b64encode(step).decode()}]})
+
+    before = svc.list_revisions("demo")
+    r = call(svc, script=go)
+    assert r.is_error, r.structured_content
+    err = r.structured_content["error"]
+    assert err["code"] == "component_required"
+    assert err["details"] == ComponentRequiredError("cad", "STEP import").offer()
+    assert set(err["details"]) == {"error", "component", "name", "feature", "features", "size",
+                                   "install_command", "dev_install_command",
+                                   "requires_user_action", "message"}
+    assert err["details"]["requires_user_action"] is True
+    assert svc.list_revisions("demo") == before

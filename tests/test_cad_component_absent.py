@@ -92,6 +92,38 @@ def test_c1_core_workflows_pass_offline_without_cad(tmp_path):
             assert "OCP" in ln or "'cad'" in ln, ln
     assert any("cad component absent" in ln or "'cad' extra" in ln for ln in skips), skips
     assert not any(store.iterdir()), "nothing may be downloaded or installed"
+    assert "cad-absent session" in out and "(self-check passed)" in out, out[:2000]
+
+
+@pytest.mark.parametrize("disable", ["check", "connect", "block"])
+def test_c1_the_plugin_refuses_to_start_when_its_guards_are_disabled(tmp_path, disable):
+    """Issue #94 item 5: C1's network refusal and import block check themselves, so a guard
+    replaced by a no-op (or a connect restored to the real one) fails the session instead of
+    passing silently."""
+    store = tmp_path / "store"
+    store.mkdir()
+    sabotage = {
+        "check": "plugin._check = lambda addr: None",
+        "connect": "import socket\nsocket.socket.connect = plugin._real_connect\n"
+        "socket.socket.connect_ex = plugin._real_connect_ex",
+        "block": "import sys\nsys.meta_path[:] = [f for f in sys.meta_path "
+        "if not isinstance(f, plugin._BlockCad)]",
+    }[disable]
+    code = (
+        "import cad_absent_plugin as plugin\n" + sabotage + "\n"
+        "try:\n    plugin.self_check()\nexcept RuntimeError as e:\n    print('REFUSED', e)\n"
+        "else:\n    print('PASSED')\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env=_env(store),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "REFUSED cad_absent_plugin self-check" in proc.stdout, proc.stdout + proc.stderr
 
 
 def test_c2_step_export_offers_the_component_and_downloads_nothing(tmp_path):

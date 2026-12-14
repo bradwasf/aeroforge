@@ -7,6 +7,7 @@ installed in the environment.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -886,9 +887,80 @@ def test_a_second_installed_copy_makes_the_package_need_review(
     assert any("2 installed copies" in r for r in got["reasons"]), got
 
 
-def test_openaerostruct_override_is_not_cleared_for_bundling(policy: la.Policy) -> None:
-    """Issue #86: openaerostruct's licence review covers pip installation for the oracle tests
-    only (oas-oracle group, never distributed), so its override says bundling is not cleared."""
-    oas = [o for o in policy.overrides if o.ecosystem == "python" and o.name == "openaerostruct"]
-    assert len(oas) == 1 and oas[0].bundling == la.NEEDS_REVIEW
+def test_no_policy_entry_is_left_needs_review(policy: la.Policy) -> None:
+    """Issues #86 and #117: the openaerostruct bundling review and the jsbsim data-file review
+    are resolved from the upstream files, with the evidence in each entry's notes."""
     assert not policy.errors
+    for o in policy.overrides:
+        assert o.status != la.NEEDS_REVIEW and o.bundling != la.NEEDS_REVIEW, o.name
+    by = {o.name: o for o in policy.overrides if o.ecosystem == "python"}
+    assert "Bundling review RESOLVED" in by["openaerostruct"].notes
+    assert "Data-file review RESOLVED" in by["jsbsim"].notes
+
+
+#: Licence wording in jsbsim's files, most specific first: (licence, pattern over the text with
+#: whitespace collapsed and ``#`` comment leaders removed).
+_JSBSIM_RULES = [
+    ("LGPL-2.1-or-later", r"Lesser General Public License.{0,200}version 2\.1 of the License, or "
+                          r"\(at your option\) any later version"),
+    ("LGPL-2.0-or-later", r"\bLGPL license v2 or later\b"),
+    ("GPL-3.0-or-later", r"GNU General Public License.{0,200}either version 3 of the License, or "
+                         r"\(at your option\) any later version"),
+    ("GPL-2.0-or-later", r"GNU General Public License.{0,200}either version 2 of the License, or "
+                         r"\(at your option\) any later version|\bGPL license version 2 or later\b"
+                         r"|licenseName\s*(?:=\s*\"|>)\s*GPL v2\+"),
+    ("(GPL-1.0-only OR GPL-2.0-or-later)",
+     r"licenseName\s*(?:=\s*\"|>)\s*GPL(?: \(General Public License\))?\s*[\"<]"),
+]
+#: Any licence wording at all: a file that has some must match one of the rules above.
+_ANY_LICENCE = re.compile(r"\bL?GPL|General Public Licen[cs]e|Lesser General|GNU Library|"
+                          r"licen[cs]ed under|licenseName|Creative Commons|\bMIT\b|"
+                          r"\bBSD\b|Apache|Mozilla|public domain", re.IGNORECASE)
+
+
+def _jsbsim_licence(text: str) -> str | None:
+    flat = " ".join(re.sub(r"(?m)^\s*#", " ", text).split())
+    return next((lic for lic, rx in _JSBSIM_RULES if re.search(rx, flat, re.I | re.S)), None)
+
+
+def test_jsbsim_expression_covers_its_licensed_files() -> None:
+    """Every file of the installed jsbsim wheel is read whole (comment headers as well as
+    <license> elements): each one with licence wording is classified, its licence is in the
+    entry's expression, and the policy notes name it."""
+    import importlib.metadata as im
+
+    try:
+        dist = im.distribution("jsbsim")
+    except im.PackageNotFoundError:
+        pytest.skip("jsbsim (oracle dependency group) is not installed")
+    assert dist.version == "1.3.3"
+    # the package's own licence texts and statements, covered by the evidence
+    package_level = {"jsbsim/LICENSE.txt", "jsbsim/__init__.pyi", "jsbsim/GeographicLib-LICENSE.txt",
+                     "jsbsim/libexpat-LICENSE.txt"}
+    found: dict[str, str | None] = {}
+    for f in dist.files or []:
+        rel, path = str(f).replace("\\", "/"), Path(str(dist.locate_file(f)))
+        if ".dist-info/" in rel or rel.endswith((".so", ".pyd", ".dylib", ".pyc")) or rel in package_level:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if _ANY_LICENCE.search(text):
+            found[rel.removeprefix("jsbsim/")] = _jsbsim_licence(text)
+    unclassified = sorted(k for k, v in found.items() if v is None)
+    assert unclassified == [], f"licence wording the review did not classify: {unclassified}"
+    by: dict[str, set[str]] = {}
+    for rel, lic in found.items():
+        by.setdefault(str(lic), set()).add(rel)
+    assert {k: len(v) for k, v in by.items()} == {
+        "(GPL-1.0-only OR GPL-2.0-or-later)": 12, "GPL-2.0-or-later": 21, "LGPL-2.1-or-later": 6,
+        "LGPL-2.0-or-later": 1, "GPL-3.0-or-later": 1}, by
+    assert by["GPL-3.0-or-later"] == {"script.py"}
+    raw = tomllib.loads((ROOT / "licenses" / "policy.toml").read_text(encoding="utf-8"))
+    jsb = next(o for o in raw["override"] if o["name"] == "jsbsim")
+    terms = jsb["expression"].split(" AND ")
+    notes = " ".join(jsb["notes"].split())
+    for lic, files in by.items():
+        assert lic in terms, lic
+        for rel in files:
+            if rel.endswith(".xml"):
+                assert Path(rel).stem in notes, rel  # every licensed data file is named
+    assert "40 of them carry licence" in " ".join(jsb["evidence"].split())
