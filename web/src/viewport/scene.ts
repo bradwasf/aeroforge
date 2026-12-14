@@ -314,8 +314,10 @@ export class ViewportScene {
 
   private render() {
     const r = this.renderer;
-    const w = r.domElement.width;
-    const h = r.domElement.height;
+    // setViewport/setScissor take CSS pixels (three.js applies the pixel ratio itself)
+    const size = r.getSize(new THREE.Vector2());
+    const w = size.x;
+    const h = size.y;
     r.setViewport(0, 0, w, h);
     r.setScissorTest(false);
     r.clear();
