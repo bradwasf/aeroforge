@@ -14,15 +14,17 @@ web/src
   state/      app.ts (single store: project, revision, selection, layout, console, live overlay)
               events.ts (pure reducer for service events → node overlay + cache invalidations)
               edit.ts (staged edits, preview, commit), runs.ts (run/cancel, budget refusal),
-              reports.ts (report job + polling): module state, so shortcuts work from any panel
+              reports.ts (report job + polling), studies.ts (study jobs + polling): module state, so
+              shortcuts work from any panel and jobs are followed while their tab is hidden
               uiprefs.ts (theme and display units kept by the service, cached locally)
   lib/        units.ts (unit table mirroring python/aeroforge/units.py), format.ts, frames.ts,
               model.ts (JSON-pointer helpers), dag.ts (layered layout), keys.ts, commands.ts, fuzzy.ts,
-              settings.ts (Settings: registry helpers, unit conversions, drafts, save outcomes)
+              settings.ts (Settings: registry helpers, unit conversions, drafts, save outcomes),
+              studies.ts (Studies panel: job progress, intervals, KKT fields, input parsing)
   components/ bits.tsx (Provenance, QuantityText, Unavailable, …), Split.tsx, CommandPalette.tsx,
               NewProjectDialog.tsx, Settings.tsx + settings/controls.tsx (the Settings sheet)
   panels/     Explorer, Parameters, GraphView + GraphEditor, Results, Plots, Compare, Requirements,
-              Report, Runs, Console, Assistant
+              Report, Studies, Runs, Console, Assistant
   viewport/   scene.ts (three.js scene), mesh.ts (payload decoder), Viewport.tsx
 ```
 
@@ -72,6 +74,29 @@ web/src
   `GET /api/runs/{id}` from 250 ms, doubling up to 2 s, until the job leaves `running`. The job's
   `result` is the report summary. The Report tab shows the job and its stage and can cancel it. The
   state lives in `state/reports.ts`, so a job keeps going while the tab is hidden.
+- **Studies.** The Studies tab lists a project's experiments and optimisations
+  (`…/experiments`, `…/optimisations`) and defines new ones from a JSON definition, which the
+  service validates (its error locations are shown). `POST …/runs` returns 202 with a job of kind
+  `experiment` or `optimisation`; `state/studies.ts` polls it like a report job and shows its
+  progress (`done/total` cases, or `evaluations` against the `max_evaluations` limit). Jobs are
+  tracked by job id: a running job of the study started elsewhere is picked up from the
+  project's job list and shown beside this window's, each with its own Cancel, and a job already
+  seen to finish is not followed again from a stale list. A failed poll is retried (1 s, doubling,
+  4 retries); a job that still cannot be read (404 after a service restart) is shown as "state
+  unknown", not as running. Lifecycle events
+  (`experiment.*`, `optimisation.*`) refetch the studies and the job list; per-case and
+  per-evaluation events do not. Monte Carlo statistics show the mean with its interval, the
+  quantiles with their intervals or the service's reason for none, failures by reason, the
+  replicate warnings and the cancelled cases; they can be recomputed at another confidence level
+  or other quantiles (`GET …/statistics`); a recomputation is shown only with the run it was
+  computed from (a fingerprint of the stored result), so another run's rows replace it. Quantile
+  levels are plain numbers; values are in the output's display unit. An optimisation shows its
+  `status`, termination and evaluation counts, and every field of its `kkt` result under its own
+  key, with values exactly as returned: strings verbatim, numbers unrounded (JavaScript's
+  shortest round-trip form), `true`/`false`/`null`, arrays and objects as JSON. The panel never
+  derives a verdict, so a new status or KKT field appears unchanged. Objective values, the best
+  feasible one included, are shown in the display unit. "Propose optimum as draft" calls
+  `POST …/draft`; the head does not move, and the draft is approved in the Explorer like any other.
 - **Run limits.** The service enforces the execution limits (per-node CPU time, memory and timeout,
   and the memory budget) while a run executes; a node over one fails, and the graph view shows its
   typed error. There is no pre-run estimate. The UI never sends `override_budget` (the service accepts

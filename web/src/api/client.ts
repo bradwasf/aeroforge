@@ -220,6 +220,45 @@ export const api = {
     return `/api/projects/${encodeURIComponent(project)}/export/${what}${q ? `?${q}` : ''}`;
   },
 
+  // --- studies: Monte Carlo / sweep experiments and optimisations (docs/modules/mc-optimisation.md)
+  listExperiments: (project: string) => call(http.GET('/api/projects/{project}/experiments', { params: { path: { project } } })),
+  /** Store a definition (the service validates it: 422 with `details` locations on errors). */
+  defineExperiment: (project: string, definition: Record<string, unknown>) =>
+    call(http.POST('/api/projects/{project}/experiments', { params: { path: { project } }, body: definition })),
+  getExperiment: (project: string, experiment: string) =>
+    call(http.GET('/api/projects/{project}/experiments/{experiment}', { params: { path: { project, experiment } } })),
+  /** Run every case: 202 with a job of kind `experiment` (never sends `override_budget`). */
+  runExperiment: (project: string, experiment: string) =>
+    call(http.POST('/api/projects/{project}/experiments/{experiment}/runs', { params: { path: { project, experiment } } })),
+  /** Statistics of a finished random-mode run, recomputed at another confidence or other quantiles. */
+  experimentStatistics: (project: string, experiment: string, opts: { confidence?: number | null; quantiles?: number[] | null } = {}) =>
+    call(
+      http.GET('/api/projects/{project}/experiments/{experiment}/statistics', {
+        params: {
+          path: { project, experiment },
+          query: { ...(opts.confidence != null ? { confidence: opts.confidence } : {}), ...(opts.quantiles?.length ? { quantiles: opts.quantiles } : {}) },
+        },
+      }),
+    ),
+  experimentExportUrl: (project: string, experiment: string, format: 'json' | 'csv') =>
+    `/api/projects/${encodeURIComponent(project)}/experiments/${encodeURIComponent(experiment)}/export?format=${format}`,
+  listOptimisations: (project: string) => call(http.GET('/api/projects/{project}/optimisations', { params: { path: { project } } })),
+  defineOptimisation: (project: string, definition: Record<string, unknown>) =>
+    call(http.POST('/api/projects/{project}/optimisations', { params: { path: { project } }, body: definition })),
+  getOptimisation: (project: string, optimisation: string) =>
+    call(http.GET('/api/projects/{project}/optimisations/{optimisation}', { params: { path: { project, optimisation } } })),
+  /** Run the study: 202 with a job of kind `optimisation`; never writes a revision. */
+  runOptimisation: (project: string, optimisation: string) =>
+    call(http.POST('/api/projects/{project}/optimisations/{optimisation}/runs', { params: { path: { project, optimisation } } })),
+  /** Offer the optimum of the last finished run as a draft revision (the head never moves). */
+  proposeOptimum: (project: string, optimisation: string, message: string | null) =>
+    call(
+      http.POST('/api/projects/{project}/optimisations/{optimisation}/draft', {
+        params: { path: { project, optimisation } },
+        body: message ? { message } : {},
+      }),
+    ),
+
   /**
    * Capability discovery for routes this client does not know at compile time (e.g. the
    * geometry mesh, delivered by the geometry module): reads the live service's OpenAPI

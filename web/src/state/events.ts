@@ -144,7 +144,13 @@ export function invalidationsFor(e: ServerEvent): string[] {
   if (domain === 'run' && kind !== 'started') return [`status:${p}`, `results:${p}`, `runs:${p}`, `constraints:${p}`, `mesh:${p}`];
   if (domain === 'graph' && (kind === 'finished' || kind === 'failed')) return [`results:${p}`];
   if (domain === 'report') return [`reports:${p}`];
-  if (domain === 'experiment') return [`experiments:${p}`];
+  // Study jobs (`experiment.*`, `optimisation.*`): results are written when the job ends, so
+  // only the lifecycle events refetch; per-case / per-evaluation progress is polled from the
+  // job (state/studies.ts) instead of refetching the study on every event.
+  if (domain === 'experiment' || domain === 'optimisation') {
+    if (kind === 'case' || kind === 'evaluation') return [];
+    return [`${domain}s:${p}`, `runs:${p}`];
+  }
   return [];
 }
 

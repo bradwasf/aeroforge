@@ -2,7 +2,7 @@
 import { createStore, useStore } from '../lib/store';
 import { emptyLive, reduceEvent, type LiveState, type ServerEvent } from './events';
 
-export type CenterTab = 'viewport' | 'graph' | 'plots' | 'compare' | 'requirements' | 'report';
+export type CenterTab = 'viewport' | 'graph' | 'plots' | 'compare' | 'requirements' | 'report' | 'studies';
 export type RightTab = 'parameters' | 'results' | 'assistant';
 export type BottomTab = 'console' | 'runs';
 /** Which region fills the screen in the narrow (phone) layout; ignored in the wide layout. */

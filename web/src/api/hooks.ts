@@ -19,6 +19,12 @@ export const useConstraints = (p: string | null, rev: string | null) =>
   useQuery(p ? `constraints:${p}:${r(rev)}` : null, () => api.checkConstraints(p as string, rev));
 export const useRuns = (p: string | null) => useQuery(p ? `runs:${p}` : null, () => api.listRuns(p as string));
 export const useReports = (p: string | null) => useQuery(p ? `reports:${p}` : null, () => api.listReports(p as string));
+export const useExperiments = (p: string | null) => useQuery(p ? `experiments:${p}` : null, () => api.listExperiments(p as string));
+export const useExperiment = (p: string | null, id: string | null) =>
+  useQuery(p && id ? `experiments:${p}:${id}` : null, () => api.getExperiment(p as string, id as string));
+export const useOptimisations = (p: string | null) => useQuery(p ? `optimisations:${p}` : null, () => api.listOptimisations(p as string));
+export const useOptimisation = (p: string | null, id: string | null) =>
+  useQuery(p && id ? `optimisations:${p}:${id}` : null, () => api.getOptimisation(p as string, id as string));
 export const useTemplates = () => useQuery('templates', api.listTemplates);
 export const useSolvers = () => useQuery('solvers', api.listSolvers);
 /** Every setting (`GET /api/settings`); invalidated by `settings.updated` events. */
