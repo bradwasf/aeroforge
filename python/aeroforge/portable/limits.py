@@ -185,20 +185,24 @@ def apply_rlimits(cpu_seconds: float | None, address_space_bytes: int | None,
     """Set ``RLIMIT_CPU`` / ``RLIMIT_AS`` on the calling process; returns failure notes.
 
     The CPU limit is rounded up to whole seconds (the kernel's unit) plus ``cpu_grace_s``.
+    Its hard limit is one second above the soft one: Linux sends ``SIGKILL`` instead of
+    ``SIGXCPU`` when the soft and hard limits are equal (the hard limit is checked first), and
+    callers recognise a CPU-limit kill by ``SIGXCPU``. The process still dies at the hard
+    limit if it handles or ignores ``SIGXCPU``.
     Only async-signal-safe-ish calls (no locks): usable between ``fork`` and ``exec``.
     """
     import resource
 
     notes: list[str] = []
-    for kind, label, val in (
-        (resource.RLIMIT_CPU, "RLIMIT_CPU",
-         None if cpu_seconds is None else math.ceil(cpu_seconds + cpu_grace_s)),
-        (resource.RLIMIT_AS, "RLIMIT_AS", address_space_bytes),
+    cpu = None if cpu_seconds is None else math.ceil(cpu_seconds + cpu_grace_s)
+    for kind, label, soft, hard in (
+        (resource.RLIMIT_CPU, "RLIMIT_CPU", cpu, None if cpu is None else cpu + 1),
+        (resource.RLIMIT_AS, "RLIMIT_AS", address_space_bytes, address_space_bytes),
     ):
-        if val is None:
+        if soft is None:
             continue
         try:
-            resource.setrlimit(kind, (int(val), int(val)))
+            resource.setrlimit(kind, (int(soft), int(hard)))
         except (ValueError, OSError, OverflowError) as e:  # too large for rlim_t: a note
             notes.append(f"{label} not applied: {e}")
     return notes

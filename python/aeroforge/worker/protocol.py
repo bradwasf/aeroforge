@@ -73,7 +73,10 @@ def decode_line(line: bytes) -> dict[str, Any]:
     """Parse one message (``ValueError`` if it is not a JSON object)."""
     if len(line) > MAX_LINE_BYTES:
         raise ValueError("message too large")
-    msg = json.loads(line.decode("utf-8"), parse_constant=_refuse_constant)
+    try:
+        msg = json.loads(line.decode("utf-8"), parse_constant=_refuse_constant)
+    except RecursionError:  # deeper than the parser can follow: refused, never a crash
+        raise ValueError("message nested too deeply") from None
     if not isinstance(msg, dict):
         raise ValueError("a message must be a JSON object")
     return msg

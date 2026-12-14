@@ -537,6 +537,14 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     globals, transitively. The same module held as a value (closure, class attribute, bare
     global) is hashed with all its globals;
   * imports inside function bodies (`import x` within `run`);
+  * **submodules not loaded yet when the key is computed** ([#185](https://github.com/bradwasf/aeroforge/issues/185)).
+    An attribute chain is followed through module namespaces without importing anything, so a
+    link that is a submodule not yet imported (`np.random` before `numpy.random` is loaded;
+    numpy loads it lazily; a package's PEP 562 `__getattr__`) is keyed as unresolved and the
+    code behind it is not keyed. The key then changes once the submodule is loaded, a
+    process node (or a node with limits) computed under the other key fails its identity
+    check, and an edit of a lazily loaded project submodule is not seen. Import such
+    submodules at module level (`import numpy.random`);
   * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
     walk does not otherwise reach);
   * **run-time patching** of the stdlib, of AeroForge, of an installed distribution or of a

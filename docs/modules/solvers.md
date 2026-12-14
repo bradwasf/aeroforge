@@ -87,13 +87,13 @@ Linux behaviour follows POSIX `setrlimit`.
 
 | Limit | Mechanism | macOS | Linux |
 |---|---|---|---|
-| `cpu_seconds` | `RLIMIT_CPU` in `preexec_fn` | enforced (`SIGXCPU`) | enforced |
+| `cpu_seconds` | `RLIMIT_CPU` in `preexec_fn` (hard limit one second above the soft one, so the kill is `SIGXCPU` on Linux too) | enforced (`SIGXCPU`) for **user time only**: system time is not counted | enforced (`SIGXCPU`; user + system time) |
 | `address_space_bytes` | `RLIMIT_AS` in `preexec_fn` | **not available**: `setrlimit` raises `ValueError('current limit exceeds maximum limit')` for `RLIMIT_AS`, `RLIMIT_DATA` and `RLIMIT_RSS`; the runner records `"RLIMIT_AS not applied: …"` in `limit_notes` | enforced (`MemoryError` in the child) |
-| `max_rss_bytes` | poll `ps -o rss=` of the child (on Windows the psutil process-tree watchdog, `tasklist` without psutil) every ≥ 0.1 s, kill group when exceeded | applied | applied |
+| `max_rss_bytes` | psutil process-tree watchdog (`TreeMonitor`, descendants that left the group included) every ≥ 0.1 s, kill group when exceeded; without psutil, `ps -o rss=` (`tasklist` on Windows) of the direct child | applied | applied |
 | `timeout_s` | parent wall clock, process-group kill (also while stdin is blocked) | applied | applied |
 | tree cleanup on normal exit | `killpg(SIGKILL)` before reaping the leader | applied | applied |
 
-Caveats: the RSS watchdog samples only the direct child and can overshoot between samples;
+Caveats: the RSS watchdog samples periodically and can overshoot between samples (without psutil it sees only the direct child);
 `preexec_fn` is not safe with threads that hold locks in the parent at fork time (CPython
 documents this); it only calls `setrlimit` and `os.write`.
 

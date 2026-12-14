@@ -31,8 +31,9 @@ the same sequence of floating-point operations whether or not the run was interr
 Encoded values: ``None``, ``bool``, ``int``, ``str``, ``float``, ``list``, ``tuple``,
 ``dict`` with ``str`` keys (stored as ``[key, value]`` pairs, so a resumed dict iterates in
 the order it was built: the result store writes JSON objects with sorted keys),
-``numpy.ndarray`` (numeric or bool dtypes) and NumPy scalars. Anything else raises
-``TypeError`` at :meth:`Checkpoint.save`. A checkpoint in the earlier
+``numpy.ndarray`` (numeric or bool dtypes) and NumPy scalars, each as that exact type.
+Anything else, subclasses included (an ``IntEnum`` member, a named tuple, an ``OrderedDict``,
+a masked array), raises ``TypeError`` at :meth:`Checkpoint.save`. A checkpoint in the earlier
 ``aeroforge.checkpoint/1`` encoding (dicts as JSON objects) is ignored with a warning.
 """
 
@@ -68,40 +69,48 @@ def ref_name(key: str) -> str:
 
 # --- exact encoding ----------------------------------------------------------------------
 def pack(obj: Any) -> Any:
-    """Encode ``obj`` as JSON-safe data that :func:`unpack` restores bit for bit."""
+    """Encode ``obj`` as JSON-safe data that :func:`unpack` restores bit for bit.
+
+    Types are matched exactly: a subclass (an ``IntEnum`` member, a named tuple, an
+    ``OrderedDict`` or ``defaultdict``, a masked array, ``numpy.matrix``) would come back as
+    its base type, without its class or extra state (a masked array without its mask), so a
+    resumed run could compute something else; it raises ``TypeError`` like any other
+    unsupported value."""
     import numpy as np
 
-    if obj is None or isinstance(obj, bool | str):
+    t = type(obj)
+    if obj is None or t is bool or t is str:
         return obj
-    if isinstance(obj, int) and not isinstance(obj, np.integer):
+    if t is int:
         return obj if -(2**53) <= obj <= 2**53 else {"$i": str(obj)}
-    if isinstance(obj, float) and not isinstance(obj, np.floating):
+    if t is float:
         return {"$f": struct.pack(">d", obj).hex()}
-    if isinstance(obj, np.ndarray):
+    if t is np.ndarray:
         if obj.dtype.kind not in "biufc":
             raise TypeError(f"checkpoint: array dtype {obj.dtype} is not supported")
         le = obj.dtype.newbyteorder("<")
         a = np.ascontiguousarray(obj, dtype=le)
         return {"$a": {"dtype": le.str, "shape": list(obj.shape),
                        "b64": base64.b64encode(a.tobytes()).decode("ascii")}}
-    if isinstance(obj, np.generic):
+    if isinstance(obj, np.generic) and t is obj.dtype.type:
         if obj.dtype.kind not in "biufc":
             raise TypeError(f"checkpoint: NumPy scalar {obj.dtype} is not supported")
         le = obj.dtype.newbyteorder("<")
         return {"$s": {"dtype": le.str,
                        "b64": base64.b64encode(np.asarray(obj, dtype=le).tobytes()).decode("ascii")}}
-    if isinstance(obj, tuple):
+    if t is tuple:
         return {"$t": [pack(v) for v in obj]}
-    if isinstance(obj, list):
+    if t is list:
         return [pack(v) for v in obj]
-    if isinstance(obj, dict):
-        if not all(isinstance(k, str) for k in obj):
+    if t is dict:
+        if not all(type(k) is str for k in obj):
             raise TypeError("checkpoint: dict keys must be str")
         # a list of [key, value] pairs, not a JSON object: JSON writers (the result store
         # writes sorted keys) need not keep an object's key order, and a resumed node must
         # iterate its dict in the order it built it
         return {"$d": [[k, pack(v)] for k, v in obj.items()]}
-    raise TypeError(f"checkpoint: cannot encode {type(obj).__name__}")
+    raise TypeError(f"checkpoint: cannot encode {t.__module__}.{t.__qualname__} (only the "
+                    "exact types listed in aeroforge.graph.checkpoint are encoded)")
 
 
 _HEX16 = re.compile(r"[0-9a-f]{16}")
