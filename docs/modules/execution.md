@@ -190,7 +190,12 @@ one computation, so a checkpoint could never be resumed.
   spelling, exactly their keys, a byte count that matches the shape and canonical base64.
   `{"$t": "abc"}`, `{"$i": " 12_3 "}`, `{"$i": 1.5}` and `<U1` or `|V8` arrays are refused
   (the checkpoint is then ignored with a warning). `unpack(pack(x))` is `x` bit for bit,
-  through JSON text.
+  through JSON text. `pack` encodes only the exact types `None`, `bool`, `int`, `float`,
+  `str`, `list`, `tuple`, `dict` with `str` keys, NumPy arrays and numeric or bool NumPy
+  scalars. Any other value raises `TypeError` at `save`, so a resume never returns a
+  different type. That includes subclasses: an `IntEnum` member, a named tuple, an
+  `OrderedDict` or `defaultdict`, a masked array or `np.matrix`, and `np.str_` values and
+  dict keys.
 * `fold(n, step, init, every=k)` and `map(n, fn, every=k)` run items in index order and save
   every `k` items. A resumed run is **bit-identical** to an uninterrupted one when each item
   depends only on its index and the node's inputs. For example, a Monte Carlo sample drawn

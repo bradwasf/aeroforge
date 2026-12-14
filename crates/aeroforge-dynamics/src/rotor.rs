@@ -798,12 +798,17 @@ impl RotorElement {
         let theta_eff = theta0 / 3.0 * (1.0 + 1.5 * mu2) + s.twist / 4.0 * (1.0 + mu2);
         let mut invalid = mu > s.mu_max;
         let margin = theta_eff - lc / 2.0;
+        let p0 = rho * self.area * vt * vt * vt * self.sigma * s.cd0 / 8.0;
         if margin.is_nan() || margin <= 0.0 {
             // BET thrust ≤ 0 even without induced inflow: the positive-thrust solution does
             // not exist; thrust set to zero (continuous: C_T → 0 at the boundary) and flagged.
+            // The spinning blades still absorb the profile power: P = T(V_c + κv_i) + P_0 with
+            // T = 0 (continuous with θe − λ_c/2 → 0⁺).
             return RotorState {
                 v_climb: v_c,
                 mu,
+                power: p0,
+                torque: p0 / omega,
                 invalid: true,
                 ..Default::default()
             };
@@ -842,7 +847,6 @@ impl RotorElement {
         if stall || !exact || ct <= 0.0 || li < 0.0 {
             invalid = true;
         }
-        let p0 = rho * self.area * vt * vt * vt * self.sigma * s.cd0 / 8.0;
         let power = thrust * (v_c + s.kappa * vi) + p0;
         RotorState {
             thrust,

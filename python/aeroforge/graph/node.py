@@ -3347,8 +3347,9 @@ class NodeLimits:
     A node with any limit runs in its own spawned process (as ``executor = "process"``),
     whatever its ``executor``, so the limit can be enforced and the node killed; the
     engine samples the process tree with psutil and, on POSIX, also sets ``RLIMIT_CPU`` in
-    the node process as a backstop. On Windows there is no OS backstop: the engine does not
-    put node processes in a Job Object, so psutil sampling alone enforces the limits. Exceeding a limit fails the node with
+    the node process as a backstop. On Windows the node process runs in a kill-on-close Job
+    Object whose job-wide user-time limit is the backstop (docs/modules/execution.md).
+    Exceeding a limit fails the node with
     :class:`~aeroforge.portable.limits.ResourceLimitExceeded` (a typed failure record);
     outputs are never truncated and nothing is retried at lower fidelity. Limits are not part
     of the cache key: they decide whether a result is produced, never what it is.
@@ -3373,8 +3374,9 @@ class NodeLimits:
 
     def __post_init__(self) -> None:
         c, m = self.cpu_seconds, self.memory_bytes
-        if c is not None and not (isinstance(c, int | float) and math.isfinite(c) and c > 0):
-            raise ValueError(f"cpu_seconds must be finite and > 0, got {c!r}")
+        if c is not None and not (isinstance(c, int | float) and not isinstance(c, bool)
+                                  and math.isfinite(c) and c > 0):
+            raise ValueError(f"cpu_seconds must be a finite number > 0, got {c!r}")
         if m is not None and not (isinstance(m, int) and not isinstance(m, bool) and m > 0):
             raise ValueError(f"memory_bytes must be an int > 0, got {m!r}")
 

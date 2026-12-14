@@ -61,6 +61,43 @@ class WorkerRefusal(Exception):
         self.code = code
 
 
+def _is_hex64(v: Any) -> bool:
+    return isinstance(v, str) and len(v) == 64 and all(c in "0123456789abcdef" for c in v)
+
+
+def _check_shapes(spec: dict[str, Any], kd: dict[str, Any]) -> None:
+    """Refuse (``invalid_spec``) a spec whose fields do not have the types the engine
+    writes, before any of them is used: a malformed spec from an authenticated client gets
+    a typed refusal, never a crash of the worker."""
+    def need(ok: bool, what: str) -> None:
+        if not ok:
+            raise WorkerRefusal("invalid_spec", what)
+
+    impl = kd.get("impl")
+    need(isinstance(impl, dict), "key_doc impl must be an object")
+    need(isinstance(kd.get("node_type"), str), "key_doc node_type must be a string")
+    need(isinstance(kd.get("version"), str), "key_doc version must be a string")
+    need(isinstance(kd.get("settings"), dict), "key_doc settings must be an object")
+    need(isinstance(kd.get("reads"), dict), "key_doc reads must be an object")
+    needs = kd.get("needs")
+    need(isinstance(needs, dict) and all(isinstance(r, str) and _is_hex64(k)
+                                         for r, k in needs.items()),
+         "key_doc needs must map role names to cache keys")
+    seed = kd.get("seed")
+    need(seed is None or (isinstance(seed, int) and not isinstance(seed, bool)),
+         "key_doc seed must be an integer or null")
+    need(kd.get("solver") is None or isinstance(kd.get("solver"), dict),
+         "key_doc solver must be an object or null")
+    up = spec.get("upstream")
+    need(isinstance(up, dict) and all(isinstance(u, dict) and isinstance(u.get("outputs"), dict)
+                                      for u in up.values()),
+         "upstream must map roles to objects with outputs")
+    need(spec.get("node") is None or isinstance(spec.get("node"), str),
+         "node must be a string or null")
+    need(spec.get("solver_preference") is None or isinstance(spec.get("solver_preference"), str),
+         "solver_preference must be a string or null")
+
+
 def _aeroforge_version() -> str:
     try:
         from importlib.metadata import version
@@ -113,7 +150,9 @@ class Worker:
         tok = msg.get("token")
         if msg.get("protocol") != PROTOCOL:
             raise WorkerRefusal("protocol_mismatch", f"this worker speaks {PROTOCOL}")
-        if not (isinstance(tok, str) and hmac.compare_digest(tok.encode(), self._token.encode())):
+        # A token is ASCII (hex); anything else, a lone surrogate included, is wrong.
+        if not (isinstance(tok, str) and tok.isascii()
+                and hmac.compare_digest(tok.encode(), self._token.encode())):
             raise WorkerRefusal("unauthorized", "wrong or missing worker token")
         self.authenticated = True
         return {"ok": True, "worker": {"protocol": PROTOCOL, "aeroforge": _aeroforge_version(),
@@ -125,7 +164,14 @@ class Worker:
         spec, spec_id = msg.get("spec"), msg.get("spec_id")
         if not isinstance(spec, dict) or not isinstance(spec_id, str):
             raise WorkerRefusal("invalid_spec", "need spec (object) and spec_id (string)")
-        if content_id(spec) != spec_id:
+        try:
+            spec_digest = content_id(spec)
+        except RecursionError:
+            raise WorkerRefusal("invalid_spec", "the spec is nested too deeply") from None
+        except (ValueError, UnicodeError):
+            raise WorkerRefusal("invalid_spec", "the spec cannot be written as exact JSON "
+                                "(a lone surrogate in a string)") from None
+        if spec_digest != spec_id:
             raise WorkerRefusal("spec_digest_mismatch", "spec_id is not the SHA-256 of the spec")
         if spec.get("schema") != JOB_SCHEMA:
             raise WorkerRefusal("invalid_spec", f"spec schema must be {JOB_SCHEMA}")
@@ -137,6 +183,7 @@ class Worker:
         if kd.get("schema") != KEY_SCHEMA:
             raise WorkerRefusal("key_schema_mismatch",
                                 f"key schema {kd.get('schema')!r}; this worker uses {KEY_SCHEMA}")
+        _check_shapes(spec, kd)
         cls = self.plugins.node_types.get(kd.get("node_type"))
         if cls is None:
             raise WorkerRefusal("unknown_node_type",
@@ -163,9 +210,7 @@ class Worker:
         elif kd.get("solver") is not None:
             raise WorkerRefusal("solver_mismatch", "the key names a solver the node does not use")
         upstream = self._upstream(spec.get("upstream"), kd)
-        settings = kd.get("settings")
-        if not isinstance(settings, dict):
-            raise WorkerRefusal("invalid_spec", "key_doc settings must be an object")
+        settings = kd["settings"]
         if cls.settings_model is not None:
             try:
                 cls.settings_model.model_validate(settings)
@@ -173,7 +218,7 @@ class Worker:
                 raise WorkerRefusal("invalid_spec", f"settings do not validate: {e}") from None
         name = spec.get("node") if isinstance(spec.get("node"), str) else cls.type_id
         resume = self._load_checkpoint(key)
-        payload = _Payload(node=cls, name=name, settings=settings, reads=kd.get("reads") or {},
+        payload = _Payload(node=cls, name=name, settings=settings, reads=kd["reads"],
                            upstream=upstream, seed=kd.get("seed"), solver=solver,
                            workdir=_WorkdirFactory(self.store / "runs", "job"), key=key,
                            resume=resume)
@@ -220,8 +265,8 @@ class Worker:
                 raise WorkerRefusal("unknown_node_type",
                                     f"upstream node type {u.get('node_type')!r} is not installed here")
             try:
-                out[role] = restore_outputs(ucls.produces, u.get("outputs") or {})
-            except ValueError as e:
+                out[role] = restore_outputs(ucls.produces, u["outputs"])
+            except (ValueError, TypeError) as e:
                 raise WorkerRefusal("invalid_spec", f"upstream {role!r} outputs: {e}") from None
         return out
 
@@ -270,7 +315,8 @@ def serve_stdio(worker: Worker, rfile: IO[bytes] | None = None,
     """Serve ``worker`` on a line-framed byte stream until EOF or ``bye`` (default: this
     process's stdin/stdout; file descriptor 1 is then pointed at standard error so nothing
     but protocol messages reaches the client). Returns the exit status: 0, or 2 after a
-    refused ``hello``."""
+    refused ``hello``, an undecodable line (``bad_message``) or an error while handling a
+    message (``internal_error``)."""
     if rfile is None or wfile is None:
         out_fd = os.dup(1)
         os.dup2(2, 1)  # node and solver output (fd 1) now goes to stderr
@@ -289,8 +335,16 @@ def serve_stdio(worker: Worker, rfile: IO[bytes] | None = None,
             return 2
         if msg.get("op") == "bye":
             return 0
-        resp = worker.handle(msg)
-        wfile.write(encode_line(resp))
+        try:
+            resp = worker.handle(msg)
+            data = encode_line(resp)
+        except Exception as e:  # never a traceback: answer, then end the session
+            wfile.write(encode_line({"ok": False, "error": {
+                "code": "internal_error",
+                "message": ascii(f"{type(e).__name__}: {e}")[:2000]}}))
+            wfile.flush()
+            return 2
+        wfile.write(data)
         wfile.flush()
         if not resp.get("ok") and resp["error"]["code"] in ("unauthorized", "protocol_mismatch"):
             return 2
