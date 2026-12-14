@@ -26,6 +26,7 @@ there is a Windows implementation; **POSIX-only** means the feature has no Windo
 | `solvers/execution.py:334` | `ps -o rss=` (watchdog without psutil) | `tasklist /FO CSV` (`:325`) | portable |
 | `graph/engine.py:794`, `:828` | `RLIMIT_CPU` backstop in the node process; `getrusage(RUSAGE_CHILDREN)` | the node process joins a kill-on-close Job Object (`:894`); the job-wide user-time limit is the backstop, and job accounting replaces `RUSAGE_CHILDREN` | portable (#90) |
 | `graph/engine.py:964` | exit status `-SIGXCPU` | exit status `STATUS_QUOTA_EXCEEDED` (0xC0000044) or `ERROR_NOT_ENOUGH_QUOTA` (1816, documented) from the job time limit (`portable/limits.py`, `JOB_TIME_EXIT_STATUSES`) | portable |
+| `graph/engine.py` (`_own_process_group`, `_kill_own_descendants`, `_kill_node_group`) | the node process leads its own process group; `killpg` of what is left of it on every exit path; descendants and group killed when the engine's process is gone (issue #186) | not needed: every node process is in a kill-on-close Job Object | POSIX-only (`os.name` guard) |
 | `graph/engine.py` (`_pipe_ready`) | `Connection.poll` true at end-of-file | `PipeConnection.poll` raises `BrokenPipeError` (`PeekNamedPipe`) | portable: treated as end-of-file |
 | `graph/node.py` (`_stdlib_dirs`) | the stdlib's extension modules under `lib-dynload` | `<prefix>\DLLs` | portable: keyed as the interpreter's own files, not project binaries |
 | `graph/node.py` (`_interpreter_files`) | `libpython` (`LDLIBRARY`) | the DLLs CPython ships next to its executable, by name (`python3.dll`, `python3XX.dll`, `vcruntime140*.dll`) | portable: the C runtime the interpreter ships is keyed as the interpreter's, not as a linked project library of every MSVC-built extension |
@@ -40,7 +41,7 @@ there is a Windows implementation; **POSIX-only** means the feature has no Windo
 | `server/uitree.py:119` | `os.getuid()` in `_me()` | placeholder principal; the UI-directory checks do not run on Windows (`POSIX` flag, `:91`) | portable: `pin_ui_dir` returns before calling it on Windows |
 | `server/uitree.py:287` | `os.getegid()`, POSIX ACL xattrs | not applicable | guarded (Linux only) |
 | `server/security.py:362` | token file owner and mode `0600` check | skipped on Windows; the file sits in the per-user profile | guarded |
-| `server/security.py:184`, `:190` | `chmod 0700` on the state directory, mode check of the new token file | skipped on Windows; the file sits in the per-user profile | guarded |
+| `server/security.py:210`, `:212`, `:223` | `chmod 0700` on the state directory or a directory the call created, write-mode check of a chosen directory (issue #186), mode check of the new token file | skipped on Windows; the file sits in the per-user profile | guarded |
 | `server/cli.py:97` | `SO_REUSEADDR` | `SO_EXCLUSIVEADDRUSE` | portable |
 | `ai/shellenv.py:74` | `pwd.getpwuid(os.getuid())` | not reached: Windows reads `PATH` from the registry (`:251`) | guarded (`ImportError` caught) |
 | `ai/shellenv.py:143`, `:163`, `:112` | login shell `-ilc`, `setsid`, `killpg`, `2>/dev/null` in a POSIX shell | not reached on Windows (`:251` returns first) | POSIX-only branch |

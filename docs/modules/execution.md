@@ -245,12 +245,28 @@ under "Gaps".
   a note, not only one with limits: "...: the node's process tree is not ended by the system
   if the service is killed". Solver subprocesses are in their own kill-on-close jobs
   (`run_subprocess`). Windows has no reaper: closing a job ends the whole tree.
+* **Process groups** (POSIX, issue #186): each node process leads a process group of its
+  own. Everything it starts joins that group unless it leaves it (the solver runner's
+  subprocesses start their own sessions).
+  * *Before the result.* The node process kills its remaining descendants (own-session
+    ones included) before it sends its result.
+  * *After the node process.* On every exit path the engine kills what is left of the
+    group, also when the node process has already exited and been reaped. A child whose
+    parent exited first is no longer a descendant, but it is still in the group. POSIX
+    `fork()` never gives a new process an ID that matches an active process group ID, so if
+    another process holds the node's PID, the group is gone and nothing is signalled.
+  * *Signals.* Out of the engine's group, a node process no longer gets a terminal's Ctrl-C.
+    `Engine.run` cancels its running nodes when it ends with an exception
+    (`KeyboardInterrupt` included). A watcher thread in each node process waits on the
+    multiprocessing parent sentinel; once the engine's process has exited (its parent PID
+    has changed), it kills its descendants and its group, itself included.
 
 Gaps:
 
 * The reaper exists only in supervised mode (`--exit-with-parent-pipe`, the desktop app). A
-  service started from a terminal and then killed with SIGKILL leaves its node processes
-  running until they finish.
+  service started from a terminal and then killed with SIGKILL leaves its solver
+  subprocesses running until they finish. Its node processes end with it (POSIX; see
+  "Process groups"), but not a descendant that left a node's group after its parent exited.
 * Some processes are not covered:
   * one started in the moment between its spawn and its report;
   * one whose start report was still unread when the service died (dropped by design, see
