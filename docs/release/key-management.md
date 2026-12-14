@@ -68,9 +68,10 @@ environment and never prints or logs them. Do not run it through a plain `uv run
 use `uv run --no-project --with cryptography`.
 
 Hygiene: sign on a machine you trust with an up-to-date OS; prefer a separate user account for
-releases; review every change to `.github/workflows/` and `desktop/` since the previous release
-before signing (you are vouching for the bytes the workflow built; `--compare` against your own
-build helps); keep write access to the repository to the maintainer.
+releases; review every change since the previous release (in particular `.github/`, `desktop/`
+and `scripts/release*`) before tagging and signing (you are vouching for the bytes the pipeline
+built; `sign_release.py --compare` against a second build helps); keep write access to the
+repository to the maintainer.
 
 ## 4. Rotation (planned)
 

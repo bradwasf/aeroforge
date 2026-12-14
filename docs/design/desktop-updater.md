@@ -10,7 +10,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 | # | Requirement | Where |
 |---|---|---|
 | R1 | Native Tauri v2 updater; Python service as sidecar with a packaged Python; licences; desktop Rust kept out of the main workspace | §2, §3.1–3.3, §7 |
-| R2 | Release-only GitHub Actions (tags + `workflow_dispatch`), least privilege, SHA-pinned, never triggered by us | §5 |
+| R2 | Releases are built only by the local pipeline `scripts/release.sh` on the maintainer's machine; no GitHub Actions workflow builds, signs or publishes a release (the only workflow, `windows-tests.yml`, runs tests on `windows-ci/**` branch pushes and by hand, read-only, never triggered by us) | §5 |
 | R3 | GitHub Releases host installers, signed update artifacts, SHA-256 sums, notes, `latest.json` per channel | §3.5, §5 |
 | R4 | One SemVer source of truth and a consistency check; stable and beta; notifications, progress, manual check, manual install | §3.5, §3.9, §3.10 |
 | R5 | minisign signature verification, HTTPS only; release builds refuse a missing, test or placeholder key | §3.4, §3.6 |
@@ -21,7 +21,7 @@ in the dependency source code at the pinned version, under `~/.cargo/registry/sr
 | R10 | Auto-check can be disabled; manual install; fully offline; silent failures | §3.9 |
 | R11 | No telemetry; document exactly what is sent; guard check | §3.10 |
 | R12 | An end-to-end lifecycle test of install, update, refusal, migration, rollback and uninstall | §6 |
-| R13 | Platform code-signing and notarisation documented; workflows work unsigned and hold no secrets (signing runs offline on the maintainer's machine) | §5.4, `docs/release/code-signing.md` |
+| R13 | Platform code-signing and notarisation documented; the pipeline works unsigned and no workflow holds a secret (signing runs offline on the maintainer's machine) | §5.4, `docs/release/code-signing.md` |
 | R14 | Private repository: the updater endpoint is unreachable without auth | §3.5, §8 |
 | R15 | Conventional install: no Python, compiler or essential solver installed by hand; GPL source; notices + SBOM; per-user, no global changes; uninstall keeps data; offline variant; measured sizes | §3.12–3.14, `docs/release/third-party.md`, `docs/release/sizes.md` |
 
@@ -120,8 +120,11 @@ webview.
 | Licence | PBS project MPL-2.0 (its `LICENSE`); CPython PSF-2.0; PBS builds against **libedit**, not GNU readline, and disables `_gdbm` (PBS docs, running.html). Measured on this host: libedit, OpenSSL 3.5 (Apache-2.0), SQLite (public domain). Tcl/Tk is removed from the bundle | GPL-2.0-or-later with bootloader exception (compatible) |
 | Size | larger (whole interpreter) | smaller |
 
-The runtime installs **every** extra of `pyproject.toml` (the whole audited lock: no functionality is
-dropped to shrink the installer). Every package that ships is judged by
+The runtime installs every extra of `pyproject.toml` except those listed in
+`EXCLUDED_EXTRAS` of `desktop/scripts/build_runtime.py`, each with its reason and the on-demand
+component that provides it instead. Today that is only `cad` (cadquery-ocp and vtk), the T23
+component `cad` (`packaging/components/cad.json`), installed when the user asks; without it only
+STEP export and STEP/IGES import are unavailable (`docs/release/sizes.md` §4). Every package that ships is judged by
 `scripts/license_audit.py` again, from the built runtime's own `dist-info`
 (`desktop/scripts/installer_notices.py`, §3.12). One modification: AeroSandbox's bundled UIUC
 airfoil coordinate directory (`aerosandbox/geometry/airfoil/airfoil_database/`) is removed, after
@@ -148,8 +151,11 @@ the licence audit (`cargo deny`) on the desktop lock too.
     plugin tests.
   - **Test build** (`--features throwaway-test-key`): takes the key from
     `AEROFORGE_TEST_UPDATER_PUBKEY`. The key must carry the test marker. The binary then shows
-    "TEST BUILD — not for distribution", accepts only loopback endpoints, and may load an extra
-    test CA. The release workflow refuses this feature.
+    "TEST BUILD — not for distribution", accepts loopback endpoints (`127.0.0.1`, `localhost`,
+    `[::1]`; `endpoints::loopback_allowed()`) **in addition to** the GitHub release hosts a
+    release build accepts, and may load an extra test CA. `scripts/release.sh` builds with this
+    feature only for `--test-key`, marks such a build `TEST-BUILD-NOT-FOR-RELEASE.txt`, and
+    `--publish` refuses it.
 - The runtime re-checks the embedded key with the same validator and disables the updater (with a
   visible reason) if it fails, so a binary built by other means cannot run the updater with a bad key.
 - Test keys are generated at test run time in a temp directory (`tauri signer generate --ci`), are
@@ -202,16 +208,18 @@ The protocol is the same for both:
 2. if it is **newer** than this build supports → **downgrade guard**: never write, start with the data
    untouched (desktop settings: in-memory defaults, read-only; home: the service is not started),
    and offer to restore a backup;
-3. if it is older → **backup** to `<data>/backups/<UTC timestamp>-<from>-to-<to>-<app version>/` with
+3. if it is older → **backup** to a new folder `<UTC timestamp>-v<from>-to-v<to>-<app version>/`
+   (for example `20261214T120000Z-v1-to-v2-9.8.7`; desktop settings under
+   `<data>/backups/desktop-settings/`, `settings.rs`; the home under its backups directory,
+   `aeroforge.project.datastore`, where the app version is omitted when unknown) with
    a `manifest.json` holding the SHA-256 of every file → **migrate** each step (pure functions) →
    write atomically (temp file + rename) → **verify** (re-read and validate);
 4. if any step fails → **restore** from the backup and verify the hashes; start with the
    pre-migration data and show the error.
 
 Rollback:
-- *App version*: reinstall the previous version (installers stay on GitHub Releases). On macOS and
-  Linux, the shell also keeps the previous app's update artifact only if the user asks — not by default
-  (size).
+- *App version*: reinstall the previous version (installers stay on GitHub Releases). The shell does
+  not keep the previous app's update artifact (there is no such setting).
 - *Data*: the previous version's downgrade guard detects the newer data and offers the pre-migration
   backup, which is in the old format. The restore is also available from the command line:
   `python -m aeroforge.project.datastore restore` and the Updates window. See `docs/release/recovery.md`.
@@ -335,7 +343,7 @@ Maintainer analytics are limited to GitHub's aggregate download counts
   - `desktop/src-tauri/Cargo.toml`;
   - `tauri.conf.json`.
 - `scripts/version.py set X.Y.Z` rewrites them all.
-- The release workflow additionally requires `tag == "v" + VERSION`.
+- `scripts/release.sh` additionally requires `tag == "v" + VERSION` (`scripts/release/release_tools.py versions`).
 
 ### 3.12 Installers: what ships and how it is checked (R15)
 Each installer contains, and the user installs nothing else by hand:
@@ -353,7 +361,7 @@ Each installer contains, and the user installs nothing else by hand:
   (measured member by member; Homebrew GCC 16.2's `libgcc.a` measures 11.0), so that is the
   solvers' real floor whatever their own `minos` says. `--strict` measures each binary together with those archives (`os_floor.py`) and fails if
   anything needs more than the stated minimums (§3.15). Windows: XFOIL/AVL are not built
-  yet (no Fortran toolchain in the workflow); the Updates window shows a guided install
+  yet (no Fortran toolchain on the Windows build VM); the Updates window shows a guided install
   (`docs/install/solvers.md`) until T23 components provide them;
 - **GPL compliance**: XFOIL/AVL (GPL-2.0-or-later) ship with their complete corresponding source in
   the same installer (`<runtime>/tools/source`: verified upstream tarballs, patches, build scripts,
@@ -364,8 +372,8 @@ Each installer contains, and the user installs nothing else by hand:
   (`cargo metadata`), every Python distribution in the built runtime, CPython and the libraries PBS
   links, the npm production closure of the IDE, the solvers and the GCC runtime (with the Runtime
   Library Exception), and the modifications. Output: `licenses/THIRD_PARTY_NOTICES.md`,
-  `licenses/sbom.cdx.json` (CycloneDX 1.5) and `licenses/LICENSE` inside the app; the workflow also
-  attaches the notices and SBOM to the release. The step fails on a licence violation, an
+  `licenses/sbom.cdx.json` (CycloneDX 1.5) and `licenses/LICENSE` inside the app; `scripts/release.sh`
+  also attaches the notices and SBOM of each target to the release. The step fails on a licence violation, an
   unacknowledged needs-review, or a test-only package in the runtime.
 
 Isolation (all platforms): no global changes. The app does not touch the system Python, `PATH`,
@@ -414,8 +422,8 @@ assumption: `desktop/scripts/os_floor.py` reads Mach-O `LC_BUILD_VERSION`/`LC_VE
 version needs, PE version fields and wheel platform tags. The values are stated once, in
 `desktop/platform-minimums.json` (equal to #38's `packaging/components/platform-policy.json`, which
 becomes the single source when it merges), and `tests/test_platform_minimums.py` keeps every
-statement equal to it: `tauri.conf.json` `minimumSystemVersion`, `build_solvers.py`, the release
-runners, the Linux Dockerfile, the release notes and this document.
+statement equal to it: `tauri.conf.json` `minimumSystemVersion`, `build_solvers.py`, the Linux
+build container (the Dockerfile), the release notes and this document.
 
 Measured 2026-12-10 (macOS: arm64 builds on this host; Linux: aarch64 build in the Ubuntu 22.04
 baseline container; Windows: the locked wheels and CPython for `x86_64-pc-windows-msvc`):
@@ -426,7 +434,7 @@ baseline container; Windows: the locked wheels and CPython for `x86_64-pc-window
 | WebView | system WKWebView | WebKitGTK 4.1, the system's (deb/rpm dependency) | WebView2 ≥ 110: Windows 10 or later |
 | CPython 3.13 (python-build-standalone) | 11.0 | ≤ 2.34 | PE fields ≤ 6.2 |
 | Wheels | 11.0 (most), 12.0 (pyarrow), 14.0 (numpy, scipy) | ≤ 2.34; libstdc++ `GLIBCXX_3.4.22` | PE fields ≤ 6.0 |
-| AeroForge native extension | 11.0 | 2.34 | (built on the runner) |
+| AeroForge native extension | 11.0 | 2.34 | (built on the Windows build machine) |
 | XFOIL/AVL (`build_solvers.py`, GCC runtime linked statically) | **26.0**: every object in Homebrew GCC 16.2's `libgfortran.a` and `libquadmath.a` (its `libgcc.a`: 11.0) | ≤ the build host (2.35 on the baseline) | not built yet |
 | Solver component payloads (#38) | **26.0** (same GCC runtime) | **2.38** (`gcc:14` build image) | — |
 | **Minimum (maximum of the above)** | **macOS 26.0** | **glibc 2.38** | **Windows 10** |
@@ -436,8 +444,8 @@ the four Intel Macs that run macOS 26 qualify (it is the last macOS for Intel); 
 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, RHEL 10; not Ubuntu 22.04, Debian 12 or
 RHEL 9). The Linux build host stays Ubuntu 22.04 (glibc 2.35): never newer than the floor, so the
 build cannot raise it, and still maintained; no maintained image has exactly glibc 2.38 (Ubuntu 24.04 has 2.39; Ubuntu 23.10
-and Fedora 39 are end-of-life). Enforcement: `build_solvers.py --strict`, the release workflow's
-floor step on every target's output (on Linux the runtime, the shell and the package payloads), lifecycle L14 on
+and Fedora 39 are end-of-life). Enforcement: `build_solvers.py --strict`, the floor step of
+`scripts/release/build_target.sh` on every target's output (on Linux the runtime, the shell and the package payloads), lifecycle L14 on
 fresh macOS builds, and the Linux container's floor stage. Lowering a minimum later means
 rebuilding on older toolchains, never reducing solver fidelity.
 
@@ -458,10 +466,10 @@ rebuilding on older toolchains, never reducing solver fidelity.
 | T2 | Tampered/compromised manifest offers an *older* signed build (rollback) | strict-greater comparator; `requireSignedVersion` binds the signature to the announced version | — |
 | T3 | Freeze attack (manifest withheld or kept stale) | the manifest is unsigned and has no expiry in Tauri's format; the "last successful check" time is shown | users may miss updates during an attack; documented |
 | T4 | Attacker replaces a release asset on GitHub (account or token compromise) | the artifact signature fails without the offline key; the key is never on GitHub (no secret, no job) | a stolen key **and** asset write together defeat this → key hygiene (§4.3) |
-| T5 | Malicious dependency or build script exfiltrates the signing key in CI | the key never reaches CI (signing runs offline on the maintainer's machine); the workflow reads no secrets. Locally, `sign_release.py` runs outside the project environment (`uv run --no-project`), with `npm ci --ignore-scripts` and the pinned CLI | the pinned tauri CLI and the maintainer's machine are trusted |
-| T6 | Workflow tampering (unpinned or modified actions; a token with `workflow` scope) | every action pinned by full commit SHA; `permissions: {}` at the top level, `contents: read` per job, `contents: write` only in `release`; tags and `workflow_dispatch` only; no secrets to steal | a tampered workflow can build tampered *unsigned* artifacts: the maintainer reviews workflow changes before signing and can `--compare` with their own build |
-| T7 | CI publishes a release without approval | CI creates only a **draft**; the stable manifest is reachable only after a human publishes; the beta pointer moves only by maintainer command | — |
-| T8 | Placeholder, test or missing public key shipped | `build.rs` refusal (§3.4); runtime re-check; workflow guard step | — |
+| T5 | Malicious dependency or build script exfiltrates the signing key | the key never reaches GitHub (signing runs offline on the maintainer's machine); no workflow reads a secret. Locally, `sign_release.py` runs outside the project environment (`uv run --no-project`), with `npm ci --ignore-scripts` and the pinned CLI | the pinned tauri CLI and the maintainer's machine are trusted |
+| T6 | Tampering with the build (modified build scripts; a token with `workflow` or `repo` scope) | no workflow builds or uploads release artifacts; release builds run only from a fresh `git archive` of the tagged commit on the maintainer's machine (`scripts/release.sh`); the remaining test workflow is read-only (`contents: read`), SHA-pinned and holds no secret | a tampered commit builds tampered artifacts: the maintainer reviews the changes since the previous release before tagging and signing |
+| T7 | A release is published without approval | `scripts/release.sh --publish` creates only a **draft**, after the maintainer types the tag; the stable manifest is reachable only after a human publishes; the beta pointer moves only by maintainer command | — |
+| T8 | Placeholder, test or missing public key shipped | `build.rs` refusal (§3.4); runtime re-check; preflight of `scripts/release.sh` (the key file must exist) | — |
 | T9 | Update interrupts a simulation or loses unsaved edits | activity check, deferral, explicit confirmation, drain + re-check before the stop, restart after a failed install, every registered IDE draft reported (§3.8) | work done outside the IDE (CLI against the same home) is not reported; a tab whose report lapsed is not seen |
 | T10 | Update corrupts or migrates data irreversibly | backup + verify + restore; downgrade guard (§3.7) | disk full during backup → migration aborted, data untouched |
 | T11 | Local process or web page abuses the API used for activity checks | the service's existing Host/Origin/token guard; the token never leaves the shell and the IDE tab | — |
@@ -476,8 +484,8 @@ rebuilding on older toolchains, never reducing solver fidelity.
 - **Backups**: `age` (or `gpg --symmetric`) encrypted copies on two offline media; the passphrase is
   stored separately.
 - **Use**: only on the maintainer's machine, by `scripts/release/sign_release.py` (key from a
-  file path, password from a prompt). Never a GitHub secret of any kind (on GitHub Free a private repository has no reviewer-protected environments, and a token with
-  the `workflow` scope can run any workflow with the repository's secrets).
+  file path, password from a prompt). Never a GitHub secret of any kind (a token with the
+  `workflow` scope can run any workflow with the repository's secrets).
 - **Rotation**: Tauri embeds one public key. Rotation steps:
   1. release **R_t**, signed with the **old** key, that embeds the **new** public key;
   2. wait until most users have R_t;
@@ -490,71 +498,84 @@ rebuilding on older toolchains, never reducing solver fidelity.
 
 ## 5. Release pipeline (R2, R3, R7, R13)
 
-`.github/workflows/release.yml`.
+The release pipeline is local: `scripts/release.sh`, documented step by step in
+[`docs/release.md`](../release.md). It runs on the maintainer's machine and nothing in the cloud
+builds, signs or publishes a release. (The GitHub Actions workflow `.github/workflows/release.yml`
+that this section used to describe was removed; it had been superseded by the local pipeline.)
 
 ### 5.1 Triggers and permissions
-- `on: push: tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']` and `workflow_dispatch`
-  (dispatch runs verify, build and lifecycle only; it **never** signs or creates a release).
-- `permissions: {}` at the workflow level; each job asks for `contents: read`; only `release` asks
-  for `contents: write`.
-- `concurrency` per ref. No `pull_request` or `push` to branches (development checks remain local via `scripts/check.sh`).
+- The maintainer starts the pipeline by hand on a clean checkout of a local tag that points at
+  `HEAD`. Nothing triggers it, and it never creates or pushes a tag.
+- It needs no GitHub permission until `--publish`, which uses the maintainer's own `gh` login to
+  create a **draft** release (`gh release create --draft --verify-tag`), after the tag is on
+  `origin` at the same commit and the maintainer has typed the tag to confirm.
+- Development checks stay local (`scripts/check.sh`). The only workflow left,
+  `.github/workflows/windows-tests.yml`, runs the Windows test suite on pushes to `windows-ci/**`
+  branches and by hand (`workflow_dispatch`); it has a read-only token, every action pinned by
+  full commit SHA, and no secret, and it builds, signs and publishes nothing.
 
-### 5.2 Jobs
-1. `verify` (Linux): runs the following checks:
-   - version consistency, and tag = VERSION;
-   - production public key present and valid;
-   - no-telemetry check;
-   - the full `scripts/check.sh`.
-2. `build` (matrix):
+### 5.2 Steps
+1. **Preflight** (everything is checked and every failure listed before anything is built):
+   - `uv sync` from the lock; a clean working tree; the tag exists locally and points at `HEAD`;
+   - version consistency: tag = `v` + VERSION = `Cargo.toml` = `pyproject.toml` = `tauri.conf.json`
+     (`release_tools.py versions`) plus `scripts/version.py check`;
+   - the release notes `docs/release/notes/<version>.md`;
+   - the production public key `desktop/updater/pubkey.txt` **exists and is not empty** (release
+     builds only). The key's validity (decodable minisign Ed25519 key, no placeholder, no test
+     marker, not a documentation key) is checked by `build.rs` when each target is built (§3.4), so
+     a bad key stops the first build;
+   - issue #60's installer bundling check, the components bundle (release builds), the third-party
+     notices are up to date, each `--import` directory's build metadata, and, with `--publish`, the
+     tag on `origin` at `HEAD`.
+2. **Licence report** (`scripts/license_audit.py`) and the **gate**: the full `scripts/check.sh`
+   (which includes the no-telemetry check), run through `scripts/release/gate.sh`, or the log of a
+   full gate of this exact commit (`--gate-log`).
+3. **Builds**, each from a fresh `git archive` of the tagged commit, by
+   `scripts/release/build_target.sh`:
 
-   | Target | Runner |
+   | Target | Where it is built |
    |---|---|
-   | `aarch64-apple-darwin` | `macos-26` (its Homebrew GCC targets the stated minimum, macOS 26.0) |
-   | `x86_64-apple-darwin` | `macos-26-intel`. macOS 26 is the last macOS for Intel Macs, and only four Intel models run it (16-inch MacBook Pro 2019, 13-inch MacBook Pro 2020 with four Thunderbolt 3 ports, 27-inch iMac 2020, Mac Pro 2019), so with the 26.0 minimum the Intel build serves only those; it stays while GitHub offers an Intel runner |
-   | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` (glibc 2.35: the newest maintained image not newer than the glibc 2.38 floor; 24.04 has 2.39, and the images with exactly 2.38 are end-of-life) |
-   | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` (same; listed for private repositories) |
-   | `x86_64-pc-windows-msvc` | `windows-2022` (builds for the Windows 10 floor) |
+   | `aarch64-apple-darwin` | natively, on an Apple-silicon Mac (its Homebrew GCC targets the stated minimum, macOS 26.0) |
+   | `x86_64-apple-darwin` | an Intel Mac (not built by the pipeline yet). macOS 26 is the last macOS for Intel Macs, and only four Intel models run it (16-inch MacBook Pro 2019, 13-inch MacBook Pro 2020 with four Thunderbolt 3 ports, 27-inch iMac 2020, Mac Pro 2019), so with the 26.0 minimum the Intel build serves only those |
+   | `aarch64-unknown-linux-gnu` | the local Docker image `aeroforge-desktop-linux-test:22.04` (`desktop/docker/Dockerfile`, Ubuntu 22.04 with glibc 2.35: the newest maintained Ubuntu not newer than the glibc 2.38 floor; 24.04 has 2.39, and the releases with exactly 2.38 are end-of-life); deb and rpm, no AppImage |
+   | `x86_64-unknown-linux-gnu` | the same Dockerfile built as a local amd64 image; blocked until the x86_64 wheels have their own licence inventory (`docs/release.md`) |
+   | `x86_64-pc-windows-msvc` | the Windows VM, by hand with `build_target.sh`, then brought in with `--import` (builds for the Windows 10 floor) |
 
-   These are the targets of `licenses/policy.toml` `release_targets`. Each build job:
+   These are the targets of `licenses/policy.toml` `release_targets`. Each build:
    - builds the Python runtime, the web dist and the bundles (after `chmod -R go-w` on the UI and
      runtime, so the installed UI is no more writable than the service's own code);
-   - produces installers and update artifacts that are **unsigned** (macOS: ad-hoc);
-   - uploads them as workflow artifacts.
+   - produces installers and update artifacts that are **unsigned** (macOS: ad-hoc), the notices
+     and SBOM, the corresponding third-party source and the OS-floor report.
+4. **Artifacts**: `desktop/scripts/make_release.py --unsigned` writes the manifest template
+   `latest.unsigned.json` and `SHA256SUMS`, checked again by `release_tools.py verify-sums`.
+5. **Signing**, only with key files the maintainer supplies at run time
+   (`scripts/release/sign_release.py --from-dir … --no-upload`: signs each update artifact with
+   `tauri signer sign --app-version`, writes `latest.json` and a new `SHA256SUMS`, and verifies
+   everything with `verify_release.py` against `desktop/updater/pubkey.txt`; then minisign signs
+   `SHA256SUMS`). Without keys the run prints an **UNSIGNED ARTIFACTS** banner; the draft can be
+   signed later with `sign_release.py --tag`.
+6. **`--publish`** (maintainer only): a **draft** release (prerelease for `-beta`/`-rc`) with every
+   asset. It never publishes the draft, and it refuses to create one without a passing lifecycle
+   report of this commit (`--lifecycle-report`) or an explicit `--skip-lifecycle REASON`, which is
+   written into the draft's release notes (`docs/release.md`, "The lifecycle gate").
 
-   No secrets.
-3. `lifecycle` (`macos-26` and `windows-2022`): `lifecycle_test.py` with all three stages; builds
-   N and N+1 with a throwaway key generated in the job, serves them over local HTTPS with a
-   throwaway CA trusted only by the test binary, and runs the suite (§6). Linux has no driver yet
-   (§8).
-4. `release` (Linux, tags only, needs build + lifecycle): `python3 -I
-   desktop/scripts/make_release.py --unsigned` (standard library, no project build) writes the
-   manifest template `latest.unsigned.json` and `SHA256SUMS`; `gh release create --draft
-   --verify-tag` creates a **draft** (prerelease for `-beta`/`-rc`) with every asset. No secret.
-5. On the maintainer's machine, `scripts/release/sign_release.py`: downloads the draft, verifies
-   `SHA256SUMS` and the template (version, URLs, platform ↔ file, hashes), optionally compares with
-   a local build, signs each update artifact with `tauri signer sign --app-version`, writes
-   `latest.json` and a new `SHA256SUMS`, verifies everything with `verify_release.py` against
-   `desktop/updater/pubkey.txt`, and uploads after confirmation. It never publishes.
+The lifecycle test (§6.2) is not run by `scripts/release.sh` (it needs two release builds of its
+own); the maintainer runs it on macOS 26 and in the Windows VM before publishing
+(`docs/release/process.md`, "Checklist before publishing") and passes its report to `--publish`.
 
 ### 5.3 Maintainer approval gate (works on every plan)
-- CI only ever creates an **unsigned draft** release. Drafts are visible only to users with write
+- The pipeline only ever creates a **draft** release. Drafts are visible only to users with write
   access, and nothing in an unsigned draft is accepted by an installed app.
 - The maintainer:
-  - signs the draft locally (§5.2 step 5);
-  - downloads it again and verifies it (sums, signatures, smoke install);
+  - signs the artifacts locally (§5.2 step 5);
+  - downloads the draft again and verifies it (sums, signatures, smoke install);
   - **publishes it by hand** (web UI or `gh release edit vX --draft=false`);
   - for beta, runs `desktop/scripts/promote_beta.py vX` (verifies again, refuses a downgrade,
     dry run unless `--yes`).
 - The stable manifest becomes reachable at the moment of publishing.
-- The required-reviewer environment protection is optional. GitHub: "If you are on a GitHub Free,
-  GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories",
-  and "Users with GitHub Free plans can only configure environments for public repositories"
-  (docs.github.com, Deployments and environments; Managing environments, read 2026-12-10). Where
-  the plan supports it, an environment can be added to the `release` job; it does not replace
-  offline signing.
 
 ### 5.4 Code signing (summary; details in `docs/release/code-signing.md`)
-Not set up; nothing was purchased and the workflow holds no secrets. Releases are published unsigned
+Not set up; nothing was purchased and no workflow holds a secret. Releases are published unsigned
 until certificates exist, and the release notes tell users how to open them: on macOS,
 open the app once, then System Settings → Privacy & Security → "Open Anyway" (Control-click/right-
 click → Open no longer bypasses Gatekeeper since macOS 15); on Windows, SmartScreen's "More info" →
@@ -584,7 +605,7 @@ detached GPG signatures made locally.
 | U9 | desktop fmt, clippy `-D warnings`, cargo test; cargo-deny licences on the desktop lock | clean |
 | U10 | web launch handoff and dirty reporting (vitest) | an `aeroforge:launch` event with a well-formed code starts the exchange, a malformed one is ignored; dirty PUT on staging/unstaging |
 
-### 6.2 Lifecycle (`desktop/scripts/lifecycle_test.py`; macOS and Windows, locally, in the workflow or in a VM)
+### 6.2 Lifecycle (`desktop/scripts/lifecycle_test.py`; macOS and Windows, locally or in a VM)
 Setup:
 - Generate a throwaway minisign key (marked test) and a throwaway CA plus server certificate for
   `127.0.0.1`, all in a temp dir.
@@ -631,15 +652,15 @@ installation that is not one of its own test versions.
   measures the deb (the rpm carries the same files) against the stated glibc minimum.
 - Runs: desktop crate fmt, clippy and tests, and the Python and Rust migration unit tests.
 
-### 6.4 Run by the release workflow
-- Windows (NSIS install mode, app exit during install).
-- macOS x86_64 and Linux x86_64.
+### 6.4 Not yet run
+- Windows (NSIS install mode, app exit during install): in the Windows VM (§6.5).
+- macOS x86_64 and Linux x86_64: no build host for them yet (§5.2).
 
 ### 6.5 Windows lifecycle in a VM
 What a run in a Windows VM needs (procedure in `docs/release/testing.md`):
 1. **Installer artifacts**: the `prepared/` directory from `--stages build,prepare` run **on
    Windows** (the NSIS test installers N and N+1 are Windows builds; they cannot be cross-built on
-   macOS). Either the workflow's `lifecycle` job (its artifact) or a Windows build machine.
+   macOS): a Windows build machine or the Windows VM.
 2. **Test keys**: none in the guest. `prepared/` holds only signatures and public data plus a
    2-day throwaway TLS certificate/key for 127.0.0.1; the minisign test keys stay on the build side
    and are deleted there.
@@ -660,7 +681,7 @@ What a run in a Windows VM needs (procedure in `docs/release/testing.md`):
   features and a throwaway key generated in a temp directory that is deleted afterwards.
 
 The lifecycle test is too slow for every gate run (two release builds). It runs on demand with
-`desktop/scripts/lifecycle_test.py` and in the release workflow.
+`desktop/scripts/lifecycle_test.py`, before each release (§5.2).
 
 ## 8. Known limitations (accepted, documented)
 - The update manifest is not signed and has no expiry (freeze attack, T3).

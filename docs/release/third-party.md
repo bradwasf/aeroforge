@@ -47,7 +47,7 @@ Each failure names the package, its version, the extras that bring it in, and wh
 misspelt `bundling` value is a policy load error, so it cannot clear a package by accident. Test
 builds (lifecycle test, Docker checks) pass `--allow-licence-blockers` to `build_runtime.py`; the
 blockers are then recorded in `RUNTIME.json` and `installer_notices.py` still refuses the runtime.
-The release workflow never passes it.
+The release pipeline (`scripts/release.sh`, `scripts/release/build_target.sh`) never passes it.
 
 `bundle_exclude` paths apply to every wheel of the override. A wheel built for another platform
 names its files differently, so `platform_bundle_exclude` entries carry `wheel_tags` (a subset of
@@ -259,6 +259,6 @@ modified. Each removal is listed with its file count, bytes and reason in `RUNTI
 
 ## What the installers never contain
 
-Test keys, the lifecycle test plugin or any test-only package (the notices step and the workflow
-both refuse a runtime with test packages), development tools (pip included), third-party test
+Test keys, the lifecycle test plugin or any test-only package (the notices step refuses a runtime
+with test packages), development tools (pip included), third-party test
 suites, or the UIUC coordinate files.

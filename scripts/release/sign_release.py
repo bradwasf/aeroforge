@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Sign a draft release offline on the maintainer's machine (docs/release/process.md).
 
-The release workflow builds UNSIGNED artifacts into a DRAFT GitHub release, with ``SHA256SUMS``
-and the manifest template ``latest.unsigned.json``. The minisign updater key never enters GitHub.
-This script, run by the maintainer locally:
+``scripts/release.sh`` builds UNSIGNED artifacts with ``SHA256SUMS`` and the manifest template
+``latest.unsigned.json`` (and, with ``--publish``, uploads them into a DRAFT GitHub release). The
+minisign updater key never enters GitHub. This script, run by the maintainer locally, either
+signs during the pipeline (``--from-dir``, which release.sh passes) or signs a draft afterwards:
 
 1. downloads the draft's assets into a new empty directory (``gh release download``; the draft
    must still be a draft) — or takes them from ``--from-dir``;

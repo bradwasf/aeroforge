@@ -126,8 +126,14 @@ More documentation:
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) (GPL-3.0-or-later, DCO sign-off, local gate, cited sources,
-pre-registered tolerances) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities
-privately, as described in [SECURITY.md](SECURITY.md).
+pre-registered tolerances) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Contact: the project publishes no e-mail address; every contact goes through GitHub.
+- **security vulnerabilities**: privately, through GitHub private vulnerability reporting
+  (the repository's Security tab → "Report a vulnerability"), as described in
+  [SECURITY.md](SECURITY.md); never in a public issue;
+- **source code requests** under the written offer in an installer's third-party notices, and
+  any other question: an issue at <https://github.com/bradwasf/aeroforge/issues>.
 
 ## Licence
 GPL-3.0-or-later — see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

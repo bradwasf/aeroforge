@@ -5,7 +5,7 @@
 #   sbom/python-environment.cdx.json  the full development environment (.venv: all groups)
 #   sbom/rust/<crate>.cdx.json        each workspace crate, dependencies for all targets
 #
-# SBOMs are CI artifacts, not committed: they embed absolute paths (Rust bom-refs) and
+# SBOMs are local build outputs, not committed: they embed absolute paths (Rust bom-refs) and
 # platform-specific wheel contents, so a committed copy could never match every machine.
 # SOURCE_DATE_EPOCH is set to the HEAD commit time so timestamps are stable per commit.
 #

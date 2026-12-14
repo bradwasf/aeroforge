@@ -784,14 +784,15 @@ for security were additionally checked in the pinned source or by a test, as sta
   `docs/release/process.md`). — Verified: quotations copied from the pages.
 - [GH-RUNNERS] GitHub Docs, *GitHub-hosted runners* (labels macos-15, macos-15-intel,
   ubuntu-22.04-arm, windows-2022), https://docs.github.com/actions/using-github-hosted-runners —
-  Used for: the release matrix.
+  Used for: the former release matrix (the release workflow was removed; releases are built by
+  `scripts/release.sh`) and `windows-tests.yml`.
 - [GH-RELEASES] GitHub Docs/REST, *Releases* (draft releases, `latest` excludes prereleases and
   drafts, asset `download_count`), https://docs.github.com/rest/releases — Used for: the approval
   gate, channels, download counts.
 - [GH-HARDEN] GitHub Docs, *Security hardening for GitHub Actions* (pin actions to a full commit
   SHA, least-privilege `GITHUB_TOKEN`), https://docs.github.com/actions/security-for-github-actions
-  — Used for: `release.yml`. — Verified: action SHAs resolved read-only with `gh api` (tags listed
-  in the workflow comments).
+  — Used for: `windows-tests.yml` (and the former `release.yml`). — Verified: action SHAs
+  resolved read-only with `gh api` (tags listed in the workflow comments).
 - [MINISIGN] F. Denis, *minisign* signature and key formats, https://jedisct1.github.io/minisign/
   — Used for: `verify_release.py` (Ed25519, BLAKE2b-512 prehash `ED`, trusted-comment global
   signature). — Verified: against real `tauri signer` output (lifecycle work directory) and

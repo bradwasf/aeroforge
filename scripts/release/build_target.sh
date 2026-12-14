@@ -2,7 +2,7 @@
 # Build one release target on THIS machine (docs/release.md). Called by scripts/release.sh, which
 # runs it in a fresh `git archive` export of the tagged commit: natively for macOS, inside the
 # existing Linux image for Linux (scripts/release/linux_docker.sh), and by hand in Git Bash on the
-# Windows VM. These are the build steps of the former .github/workflows/release.yml `build` job.
+# Windows VM. It is the only place release installers are built (there is no CI release job).
 #
 #   build_target.sh --target TRIPLE --out DIR [--meta DIR] [--bundles LIST]
 #                   [--components-bundle FILE] [--dl-cache DIR] [--test-key] [--commit SHA]
@@ -162,8 +162,8 @@ if [[ $testkey == 1 ]]; then
 fi
 # macOS: tauri-bundler's bundle_dmg.sh lays out the dmg window by scripting Finder (AppleScript),
 # which times out without a logged-in GUI session or Automation permission (-1712, -1743). With
-# CI=true the bundler passes --skip-jenkins and skips only that cosmetic step, which is what the
-# former GitHub workflow got from its runner's CI=true. CI=true is set on this one command line
+# CI=true the bundler passes --skip-jenkins and skips only that cosmetic step (a hosted CI runner
+# sets CI=true itself). CI=true is set on this one command line
 # (macOS only), not exported, so no other step sees it (issue #83). Export
 # TAURI_BUNDLER_DMG_IGNORE_CI=true (Tauri's own switch) to get the Finder layout when running
 # interactively.
@@ -173,9 +173,9 @@ fi
 bundle=desktop/src-tauri/target/$target/release/bundle
 rm -rf "$bundle"
 if [[ $os == macos ]]; then
-  CI=true APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
+  CI=true APPLE_SIGNING_IDENTITY="-" tauri_build --bundles "$bundles"
 else
-  APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"
+  APPLE_SIGNING_IDENTITY="-" tauri_build --bundles "$bundles"
 fi
 cleanup; tk=""   # the throwaway private key is not needed after the build
 

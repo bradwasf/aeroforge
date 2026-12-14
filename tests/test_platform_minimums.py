@@ -20,7 +20,7 @@ sys.path.insert(0, str(DESKTOP / "scripts"))
 import os_floor  # noqa: E402
 
 M = json.loads((DESKTOP / "platform-minimums.json").read_text())
-#: glibc of the Ubuntu LTS releases a Linux release runner can be (GitHub-hosted runners)
+#: glibc of the Ubuntu LTS releases the Linux build container can be based on
 UBUNTU_GLIBC = {"22.04": "2.35", "24.04": "2.39"}
 
 
@@ -169,16 +169,18 @@ STATEMENTS: list[tuple[str, str, int, tuple[str, ...]]] = [
     ("docs/design/desktop-updater.md", r"macOS before (\S+) is unsupported, and on Intel only the "
      r"four Intel Macs that run macOS (\d+) qualify", 1, (M["macos"], MAJOR)),
     ("docs/design/desktop-updater.md", r"Linux needs glibc (\S+) or later \(", 1, (M["glibc"],)),
-    ("docs/design/desktop-updater.md", r"\| `aarch64-apple-darwin` \| `macos-(\d+)` \(its Homebrew "
-     r"GCC targets the stated minimum, macOS (\S+)\) \|", 1, (MAJOR, M["macos"])),
-    ("docs/design/desktop-updater.md", r"\| `x86_64-apple-darwin` \| `macos-(\d+)-intel`\. macOS "
-     r"(\d+) is the last macOS for Intel Macs", 1, (MAJOR, MAJOR)),
+    ("docs/design/desktop-updater.md", r"\| `aarch64-apple-darwin` \| natively, on an Apple-silicon Mac "
+     r"\(its Homebrew GCC targets the stated minimum, macOS (\S+)\) \|", 1, (M["macos"],)),
+    ("docs/design/desktop-updater.md", r"\| `x86_64-apple-darwin` \| an Intel Mac \(not built by the "
+     r"pipeline yet\)\. macOS (\d+) is the last macOS for Intel Macs, .*? so with the (\S+) minimum", 1,
+     (MAJOR, M["macos"])),
     ("docs/design/desktop-updater.md", r"not newer than the glibc (\S+) floor", 1, (M["glibc"],)),
-    ("docs/design/desktop-updater.md", r"3\. `lifecycle` \(`macos-(\d+)` and `windows-2022`\)", 1,
-     (MAJOR,)),
-    ("docs/release/process.md", r"\| `build` × 5 targets \| macos-(\d+), macos-(\d+)-intel, "
-     r"ubuntu-22\.04, ubuntu-22\.04-arm, windows-2022 \(stated platform minimums;", 1, (MAJOR, MAJOR)),
-    ("docs/release/process.md", r"\| `lifecycle` \| macos-(\d+), windows-2022 \|", 1, (MAJOR,)),
+    ("docs/design/desktop-updater.md", r"runs it on macOS (\d+) and in the Windows VM", 1, (MAJOR,)),
+    ("docs/release/process.md", r"\| `macos-arm64` \| natively, on an Apple-silicon Mac \| macOS (\S+) \|", 1,
+     (M["macos"],)),
+    ("docs/release/process.md", r"\| `linux-arm64` \| [^|]* \| glibc (\S+) \|", 1, (M["glibc"],)),
+    ("docs/release/process.md", r"\| `windows-x64` \| [^|]* \| Windows (\d+) \|", 1, (WIN,)),
+    ("docs/release/process.md", r"the lifecycle test on macOS (\d+) and in the Windows VM", 1, (MAJOR,)),
     ("docs/release/testing.md", r"on fresh builds with the stated minimum \(macOS (\S+)\)", 1,
      (M["macos"],)),
     ("docs/release/code-signing.md", r"On the supported macOS \((\S+) or later, the stated minimum\)", 1,
@@ -285,26 +287,28 @@ def test_any_single_drift_of_a_stated_minimum_is_caught():
         assert stated_minimum_errors({**docs, "docs/release/new.md": extra}), extra
 
 
-def test_release_runners_match_the_minimums():
-    wf = (REPO / ".github" / "workflows" / "release.yml").read_text()
-    major = M["macos"].split(".")[0]
-    # every runner label in a matrix `os:` or a job's `runs-on:`, quoted or not (DV-29)
-    labels = re.findall(r"""\b(?:os|runs-on):\s*["']?([\w.-]+)""", wf)
-    mac = {x for x in labels if x.startswith("macos-")}
-    assert mac == {f"macos-{major}", f"macos-{major}-intel"}, mac
-    linux = {re.sub(r"-arm$", "", x) for x in labels if x.startswith("ubuntu-")}
-    assert linux, wf
+#: ``FROM`` lines of the Linux build image, with or without flags (``--platform=…``) and a stage name
+_FROM = re.compile(r"^FROM\s+(?:--\S+\s+)*(\S+?)(?::([\w.-]+))?(?:\s+AS\s+\S+)?\s*$", re.M | re.I)
+
+
+def test_linux_build_image_matches_the_minimums():
+    """The local pipeline (scripts/release.sh, the only release path) builds Linux in the image
+    of desktop/docker/Dockerfile. Its Ubuntu must never be newer than the glibc floor (a newer
+    build host can raise what the build needs) and must be the closest maintained one to it (no
+    image with exactly glibc 2.38 is maintained); release.sh's default image tag names it."""
+    dockerfile = (DESKTOP / "docker" / "Dockerfile").read_text()
+    froms = _FROM.findall(dockerfile)
+    assert froms and len(froms) == len(re.findall(r"^FROM\b", dockerfile, re.M | re.I)), froms
+    assert all(img == "ubuntu" and v in UBUNTU_GLIBC for img, v in froms), froms
     floor = os_floor.vkey(M["glibc"])
-    for r in linux:
-        v = r.removeprefix("ubuntu-")
-        # never newer than the floor (a newer build host can raise what the build needs), and
-        # the closest maintained image to it (no image with exactly glibc 2.38 is maintained)
-        assert os_floor.vkey(UBUNTU_GLIBC[v]) <= floor, r
+    for _img, v in froms:
+        assert os_floor.vkey(UBUNTU_GLIBC[v]) <= floor, v
         closer = [u for u, g in UBUNTU_GLIBC.items()
                   if os_floor.vkey(UBUNTU_GLIBC[v]) < os_floor.vkey(g) <= floor]
-        assert not closer, (r, closer)
-    dockerfile = (DESKTOP / "docker" / "Dockerfile").read_text()
-    assert {f"ubuntu-{x}" for x in re.findall(r"^FROM ubuntu:([\d.]+)", dockerfile, re.M)} == linux
+        assert not closer, (v, closer)
+    release = (REPO / "scripts" / "release.sh").read_text()
+    tags = re.findall(r'LINUX_IMAGE="\$\{AEROFORGE_RELEASE_LINUX_IMAGE:-[\w.-]+:([\w.-]+)\}"', release)
+    assert tags == [froms[0][1]], tags
 
 
 def test_equal_to_the_component_policy_when_present():
@@ -325,8 +329,8 @@ BUILT = [DESKTOP / "runtime", DESKTOP / "runtime-lifecycle",
 def test_nothing_built_needs_more_than_the_minimums():
     present = [p for p in BUILT if p.exists()]
     if not present:
-        pytest.skip("no built runtime or app bundle in this checkout (the release workflow and "
-                    "lifecycle L14 measure fresh builds)")
+        pytest.skip("no built runtime or app bundle in this checkout (scripts/release/build_target.sh "
+                    "and lifecycle L14 measure fresh builds)")
     floors = os_floor.measure(present)
     over = os_floor.exceeding(floors, {k: M[k] for k in ("macos", "glibc", "windows")})
     assert not over, [(f.os, f.version, f.how, f.file) for f in over[:20]]

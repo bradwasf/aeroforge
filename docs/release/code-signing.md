@@ -3,8 +3,8 @@
 Separate from the updater signature (minisign, `key-management.md`), which protects *updates*.
 Platform signing tells the *operating system* who published the installer.
 
-**Status: not set up.** Nothing has been bought, and the release workflow holds no secrets of any
-kind (all signing runs offline on the maintainer's machine): it builds unsigned installers (macOS: ad-hoc signature). Releases are
+**Status: not set up.** Nothing has been bought, and no GitHub workflow holds a secret of any
+kind (all signing runs offline on the maintainer's machine): the local pipeline builds unsigned installers (macOS: ad-hoc signature). Releases are
 distributed through GitHub Releases on `bradwasf/aeroforge` and may be published unsigned;
 the [unsigned path](#unsigned-builds-what-users-do) below is what users follow then. Certificates
 may be bought later (Apple Developer Program: US$99 per year; Windows: Azure Artifact Signing or an

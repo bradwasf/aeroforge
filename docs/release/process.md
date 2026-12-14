@@ -1,13 +1,11 @@
 # Release process (maintainer)
 
-> **Superseded for building:** releases are now built, checked and (optionally) signed on the
-> maintainer's machine with `scripts/release.sh` ([../release.md](../release.md)), which replaces
-> the workflow described below. The workflow file is kept until the maintainer decides whether to
-> delete it. The signing, approval, beta-channel and download-count sections below still apply.
-
-The workflow is `.github/workflows/release.yml`. It runs **only** when the maintainer pushes a
-version tag, or starts it by hand (`workflow_dispatch`: verify, build and lifecycle tests only; it
-never signs or creates a release). No run happens unless the maintainer starts one.
+Releases are built, checked and (optionally) signed on the maintainer's machine with the local
+pipeline `scripts/release.sh`; its steps, targets and options are in [../release.md](../release.md).
+It is the only release path: no GitHub Actions workflow builds, signs or publishes a release (the
+former `.github/workflows/release.yml` was removed). Nothing runs unless the maintainer starts it,
+and it never publishes: `--publish` creates a **draft**, and publishing the draft is a separate,
+manual step (below).
 
 ## Prerequisites (once)
 
@@ -18,8 +16,8 @@ never signs or creates a release). No run happens unless the maintainer starts o
 - On the signing machine: `gh` logged in with write access, Node 24 and `npm ci --ignore-scripts`
   in `desktop/` (the project-local Tauri CLI that signs), and `uv` (or any Python 3.11+ with
   `cryptography`) for the verifier.
-- Platform code signing (Apple, Windows) is not set up; the workflow has no secrets and builds
-  unsigned installers (`code-signing.md`). It is optional: when the maintainer's machine has the
+- Platform code signing (Apple, Windows) is not set up; the pipeline builds unsigned installers
+  (`code-signing.md`). It is optional: when the maintainer's machine has the
   credentials, sign there before the minisign step; otherwise publish unsigned and keep the
   "unsigned build" instructions in the release notes.
 - Distribution is GitHub Releases on `bradwasf/aeroforge`: the release assets are what
@@ -31,30 +29,33 @@ never signs or creates a release). No run happens unless the maintainer starts o
 1. Choose the version: `X.Y.Z` (stable) or `X.Y.Z-beta.N` / `X.Y.Z-rc.N` (beta channel).
 2. `uv run python scripts/version.py set X.Y.Z` — rewrites every version field (VERSION is the
    single source of truth); `uv run python scripts/version.py check` must pass.
-3. Write `docs/release/notes/X.Y.Z.md` (the workflow fails without it). Say what changed, any data
+3. Write `docs/release/notes/X.Y.Z.md` (`scripts/release.sh` refuses to start without it). Say what changed, any data
    migration it performs, and known issues.
 4. Run the gate: `bash scripts/check.sh`. Optionally run the lifecycle test locally
    (`testing.md`).
 5. Commit, merge to `main`, then tag the merge commit and push the tag:
    `git tag -s vX.Y.Z -m "AeroForge X.Y.Z" && git push origin vX.Y.Z`.
 
-## What the workflow does
+## What the pipeline builds
 
-| Job | Runs on | Secrets | Output |
-|---|---|---|---|
-| `verify` | ubuntu-22.04 | none | version = tag, public key present, no-telemetry check, the full `scripts/check.sh` |
-| `build` × 5 targets | macos-26, macos-26-intel, ubuntu-22.04, ubuntu-22.04-arm, windows-2022 (stated platform minimums; each build measures its OS floor) | none | installers, **unsigned** update artifacts (macOS: ad-hoc signature), notices + SBOM per target; the bundled UI and runtime are made `go-w` before bundling |
-| `lifecycle` | macos-26, windows-2022 | none (throwaway keys generated in the job) | lifecycle report (L0–L14) |
-| `release` (tags only) | ubuntu-22.04 | none; `GITHUB_TOKEN` with `contents: write` | a **draft** release: unsigned artifacts, `latest.unsigned.json` (manifest template), `SHA256SUMS`, notes |
+`scripts/release.sh` builds each target from a fresh `git archive` of the tagged commit
+(`docs/release.md`, "Targets"):
 
-`permissions: {}` at the top, `contents: read` per job, `contents: write` only for `release`. Every
-action is pinned to a full commit SHA. No caches. **No job reads any secret**: the minisign key is
-never on GitHub, so neither a compromised build dependency nor anyone who can push a workflow
-change or a tag can sign anything.
+| Target | Where | Minimum it serves |
+|---|---|---|
+| `macos-arm64` | natively, on an Apple-silicon Mac | macOS 26.0 |
+| `linux-arm64` | the local Docker image of `desktop/docker/Dockerfile` (Ubuntu 22.04, never newer than the floor) | glibc 2.38 |
+| `windows-x64` | the Windows VM, by hand, then `--import` | Windows 10 |
+
+The macOS x86_64 and Linux x86_64 installers are not built yet (`docs/release.md`). The
+installers and update artifacts are **unsigned** until the maintainer supplies keys (below); the
+pipeline never reads a key from GitHub, and no GitHub job ever holds one.
 
 ## Signing: on the maintainer's machine
 
-After the workflow has created the draft (all jobs green; download the `lifecycle` reports):
+Normally the pipeline signs while it runs: set `AEROFORGE_RELEASE_UPDATER_KEY` (and
+`AEROFORGE_RELEASE_MINISIGN_KEY` for `SHA256SUMS`) or pass `--sign` (`docs/release.md`,
+"Signing"). A draft that was uploaded unsigned can be signed afterwards:
 
 ```
 cd desktop && npm ci --ignore-scripts && cd ..        # project-local Tauri CLI, no install scripts
@@ -75,8 +76,8 @@ file path you give; nothing reads it from the environment, prints or logs it.
 
 ## Approval: checking and publishing the draft
 
-CI never publishes. The draft is visible only to people with write access, and the stable manifest
-(`releases/latest/download/latest.json`) does not change until a human publishes.
+Nothing publishes automatically. The draft is visible only to people with write access, and the
+stable manifest (`releases/latest/download/latest.json`) does not change until a human publishes.
 
 Why a draft and not an environment with required reviewers: GitHub documents that "If you are on a
 GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public
@@ -85,13 +86,15 @@ repositories" (docs.github.com, "Deployments and environments" and "Managing env
 deployment", read 2026-12-10). This repository was private on the Free plan when this was written (it is public since
 2026-12-13, where environments are available); the draft is the
 approval gate, together with the maintainer's own signature: nothing an installed app accepts can
-exist before the maintainer has signed it locally. An environment with required reviewers could be
-added where the plan allows it; it would not replace offline signing, because a token with the
-`workflow` scope can change the workflow that names the environment.
+exist before the maintainer has signed it locally. Environments apply only to workflow jobs, and
+no workflow releases anything; an environment would not replace offline signing either, because a
+token with the `workflow` scope can change the workflow that names the environment.
 
 Checklist before publishing:
-1. Workflow: every job green, including both `lifecycle` jobs (download their reports).
-2. Signed with `sign_release.py` (above).
+1. `scripts/release.sh` finished with a passing gate; read `dist/vX.Y.Z/meta/REPORT.txt` (targets
+   built and not built, signing state, warnings). Run the lifecycle test on macOS 26 and in the
+   Windows VM (`testing.md`) on builds of this commit, and keep its reports.
+2. Signed: by the pipeline, or afterwards with `sign_release.py` (above).
 3. Download all assets of the draft again into a new empty directory:
    `gh release download vX.Y.Z --dir /tmp/vX.Y.Z` (works on drafts for users with write access).
 4. Verify: `uv run --no-project --with cryptography python desktop/scripts/verify_release.py

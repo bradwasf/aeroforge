@@ -13,6 +13,8 @@ Standard library only, except ``verify-minisig`` (needs ``cryptography``; run it
     release_tools.py verify-minisig --file F --sig F.minisig --pubkey P
     release_tools.py import-dir --dir D --version V --commit SHA [--release]  # a VM build to import
     release_tools.py remote-tag --tag T --commit SHA [--remote origin]        # tag on origin at SHA
+    release_tools.py lifecycle-report --report F --commit SHA  # a complete, passing lifecycle run
+    release_tools.py release-notes --notes F --out F2 [--skip-lifecycle REASON]
 
 ``versions`` reads the three manifests the release names (``Cargo.toml`` workspace version,
 ``pyproject.toml`` project version in its PEP 440 spelling, ``desktop/src-tauri/tauri.conf.json``)
@@ -24,6 +26,12 @@ commit and says the tree was clean, the mode was ``full`` and the environment va
 change pytest's scope were cleared (``pytest-env: cleared``); its last line is ``EXIT=0`` and the
 gate printed ``All checks passed.``. Any other log is refused, because nothing else ties a gate
 run to a commit.
+
+``lifecycle-report`` accepts only the JSON report of a complete ``desktop/scripts/lifecycle_test.py``
+run (stages build, prepare and run; no ``--only`` filter) on a clean tree at the release commit,
+with at least one result and no failure. ``release.sh --publish`` creates the draft only with
+such a report, or with ``--skip-lifecycle REASON``, which ``release-notes`` writes into the
+draft's release notes.
 """
 
 from __future__ import annotations
@@ -375,6 +383,53 @@ def verify_minisig(data: bytes, sig_text: str, pub_text: str) -> str:
 # --- CLI ------------------------------------------------------------------------------------------
 
 
+# --- lifecycle report (release.sh --publish) ---------------------------------------------------
+
+
+LIFECYCLE_STAGES = ["build", "prepare", "run"]
+
+
+def lifecycle_report_errors(text: str, commit: str) -> list[str]:
+    """Why ``text`` is not the report of a complete, passing lifecycle run on ``commit``."""
+    try:
+        r = json.loads(text)
+    except ValueError:
+        return ["not a lifecycle report (not JSON; write one with desktop/scripts/lifecycle_test.py "
+                "--report FILE)"]
+    if not isinstance(r, dict) or not isinstance(r.get("results"), list):
+        return ["not a lifecycle report (no results list)"]
+    errors = []
+    if r.get("commit") != commit:
+        errors.append(f"lifecycle test ran on commit {r.get('commit')!r}, not {commit!r}")
+    if r.get("tree_clean") is not True:
+        errors.append("lifecycle test ran on a working tree with uncommitted changes")
+    if sorted(r.get("stages") or []) != sorted(LIFECYCLE_STAGES):
+        errors.append(f"lifecycle stages {r.get('stages')!r}, not all of {LIFECYCLE_STAGES}")
+    if r.get("only"):
+        errors.append(f"lifecycle run limited to {r.get('only')!r} (--only)")
+    failed = [x.get("id", "?") for x in r["results"] if not (isinstance(x, dict) and x.get("pass") is True)]
+    if failed:
+        errors.append(f"{len(failed)} lifecycle case(s) failed: {', '.join(map(str, failed[:10]))}")
+    if not r["results"]:
+        errors.append("the report has no results")
+    if r.get("failed") != len(failed) or r.get("passed") != len(r["results"]) - len(failed):
+        errors.append("the report's passed/failed counts do not match its results")
+    return errors
+
+
+def release_notes(notes: str, skip_lifecycle: str | None) -> str:
+    """The draft release's notes: the committed notes, plus the reason when the lifecycle gate
+    was skipped (``release.sh --skip-lifecycle``), so the skip is visible on the release."""
+    if skip_lifecycle is None:
+        return notes
+    reason = " ".join(skip_lifecycle.split())
+    if not reason:
+        raise ValueError("--skip-lifecycle needs a reason")
+    return (notes.rstrip("\n") + "\n\n## Release checks\n\n"
+            "The update lifecycle test (desktop/scripts/lifecycle_test.py) was **not run** for this "
+            f"release. Reason given by the maintainer: {reason}\n")
+
+
 def _report(errors: list[str], ok: str) -> int:
     for e in errors:
         print(f"FAIL: {e}", file=sys.stderr)
@@ -412,6 +467,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--dir", type=Path, required=True)
     m = sub.add_parser("summary", help="verified file list with sizes and SHA-256")
     m.add_argument("--dir", type=Path, required=True)
+    lr = sub.add_parser("lifecycle-report", help="a complete, passing lifecycle run on the commit")
+    lr.add_argument("--report", type=Path, required=True)
+    lr.add_argument("--commit", required=True)
+    rn = sub.add_parser("release-notes", help="the draft's notes (records a skipped lifecycle test)")
+    rn.add_argument("--notes", type=Path, required=True)
+    rn.add_argument("--out", type=Path, required=True)
+    rn.add_argument("--skip-lifecycle", default=None)
     k = sub.add_parser("verify-minisig", help="check a minisign signature")
     k.add_argument("--file", type=Path, required=True)
     k.add_argument("--sig", type=Path, required=True)
@@ -428,6 +490,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _report([f"no gate log at {args.log}"], "")
         text = args.log.read_text(encoding="utf-8", errors="replace")
         return _report(gate_log_errors(text, args.commit), f"gate log {args.log}: full gate passed on {args.commit}")
+    if args.cmd == "lifecycle-report":
+        if not args.report.is_file():
+            return _report([f"no lifecycle report at {args.report}"], "")
+        text = args.report.read_text(encoding="utf-8", errors="replace")
+        return _report(lifecycle_report_errors(text, args.commit),
+                       f"lifecycle report {args.report}: complete run passed on {args.commit}")
+    if args.cmd == "release-notes":
+        try:
+            out = release_notes(args.notes.read_text(encoding="utf-8"), args.skip_lifecycle)
+        except ValueError as e:
+            return _report([str(e)], "")
+        args.out.write_text(out, encoding="utf-8")
+        return _report([], f"release notes written to {args.out}")
     if args.cmd == "import-meta":
         if not args.file.is_file():
             return _report([f"no build metadata at {args.file}"], "")

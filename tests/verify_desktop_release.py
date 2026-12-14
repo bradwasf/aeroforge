@@ -1,6 +1,7 @@
 """Adversarial checks of the T21 release pipeline.
 
-Static review of ``.github/workflows/release.yml`` (never run), the maintainer's verifier
+Static review of the release path (the local pipeline ``scripts/release.sh``, the only one: no
+GitHub Actions workflow builds, signs or publishes a release), the maintainer's verifier
 ``desktop/scripts/verify_release.py`` and ``promote_beta.py``'s version order.
 
 Expectations were committed before these tests ran (E5.1-E5.8, E1.18). Signing material here is
@@ -25,7 +26,9 @@ import yaml
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 REPO = Path(__file__).resolve().parent.parent
-WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+WORKFLOWS = REPO / ".github" / "workflows"
+RELEASE_SH = REPO / "scripts" / "release.sh"
+BUILD_TARGET = REPO / "scripts" / "release" / "build_target.sh"
 sys.path.insert(0, str(REPO / "desktop" / "scripts"))
 import promote_beta  # noqa: E402
 import verify_release  # noqa: E402
@@ -147,59 +150,52 @@ def test_promote_beta_order_is_semver_precedence():
 
 
 # ---------------------------------------------------------------------------------------------
-# E5.x workflow, static (the workflow is never run here)
+# E5.x release path, static: scripts/release.sh is the only release path (the GitHub Actions
+# release workflow was removed); the remaining workflows never release, sign or read a secret
 # ---------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def wf() -> dict:
-    doc = yaml.safe_load(WORKFLOW.read_text())
-    doc["on"] = doc.pop(True, doc.get("on"))  # YAML 1.1 reads the key `on` as boolean True
-    return doc
+def _workflows() -> dict[str, str]:
+    return {p.name: p.read_text() for p in sorted(WORKFLOWS.glob("*.y*ml"))}
 
 
-def test_triggers_are_tags_and_dispatch_only(wf):
-    assert set(wf["on"]) == {"push", "workflow_dispatch"}
-    assert set(wf["on"]["push"]) == {"tags"}
+def test_no_workflow_releases_signs_or_reads_a_secret():
+    """Offline signing policy (removes DV-1 and DV-6 by construction): no workflow creates or edits
+    a release, pushes a tag, signs anything or reads a secret; ``release.yml`` is gone."""
+    wfs = _workflows()
+    assert "release.yml" not in wfs and "release.yaml" not in wfs
+    for name, text in wfs.items():
+        assert not re.search(r"\bsecrets\.[A-Za-z_]", text), (name, "a secrets.<NAME> expression")
+        assert "gh release" not in text and "git push" not in text, name
+        for marker in ("TAURI_SIGNING_PRIVATE_KEY", "signer sign", "--key-file", "minisign -S",
+                       "APPLE_CERTIFICATE", "WINDOWS_CERTIFICATE", "APPLE_API_KEY"):
+            assert marker not in text, (name, marker)
+        doc = yaml.safe_load(text)
+        on = doc.get(True, doc.get("on"))  # YAML 1.1 reads the key `on` as boolean True
+        assert "release" not in (on or {}), name
+        assert doc.get("permissions") == {"contents": "read"}, name
 
 
-def test_top_level_permissions_empty_and_least_privilege_per_job(wf):
-    assert wf["permissions"] == {}
-    perms = {name: job.get("permissions") for name, job in wf["jobs"].items()}
-    # Offline signing policy: no `sign` job; the maintainer signs locally (sign_release.py)
-    assert perms == {"verify": {"contents": "read"}, "build": {"contents": "read"},
-                     "lifecycle": {"contents": "read"}, "release": {"contents": "write"}}
-
-
-def test_every_action_is_pinned_to_a_full_sha(wf):
-    uses = [s["uses"] for j in wf["jobs"].values() for s in j["steps"] if "uses" in s]
+def test_every_action_is_pinned_to_a_full_sha():
+    uses = [u for text in _workflows().values() for u in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.M)]
     assert uses and all(re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", u) for u in uses), uses
 
 
-def test_dispatch_can_never_release_and_a_tag_only_drafts(wf):
-    cond = wf["jobs"]["release"]["if"]
-    assert "github.event_name == 'push'" in cond and "github.ref_type == 'tag'" in cond
-    assert sorted(wf["jobs"]["release"]["needs"]) == ["build", "lifecycle"]
-    text = WORKFLOW.read_text()
-    assert "gh release create" in text and "--draft" in text
-    assert "--draft=false" not in text and "gh release edit" not in text
-
-
-def test_no_job_references_any_secret_or_signing_key(wf):
-    """Offline signing policy (removes DV-1 and DV-6 by construction): the workflow reads no secret at
-    all; the minisign key exists only on the maintainer's machine."""
-    text = WORKFLOW.read_text()
-    assert not re.search(r"\bsecrets\.[A-Za-z_]", text), "a secrets.<NAME> expression"
-    for name, job in wf["jobs"].items():
-        blob = json.dumps(job)
-        assert "TAURI_SIGNING_PRIVATE_KEY" not in blob, name
-        assert "signer sign" not in blob and "--key-file" not in blob, name
-
-
-def test_no_attacker_controlled_expression_in_shell(wf):
-    """Tag names, refs, PR/issue text and VERSION never reach a `run:` through `${{ }}`."""
+def test_no_attacker_controlled_expression_in_shell():
+    """Tag names, refs, PR/issue text and inputs never reach a `run:` through `${{ }}`."""
     risky = re.compile(r"\$\{\{\s*(github\.(event|head_ref|ref_name|ref)\b|inputs\.)")
-    for name, job in wf["jobs"].items():
-        for s in job["steps"]:
-            assert not risky.search(s.get("run", "")), (name, s.get("name"))
+    for name, text in _workflows().items():
+        for job_name, job in yaml.safe_load(text)["jobs"].items():
+            for st in job.get("steps", []):
+                assert not risky.search(st.get("run", "")), (name, job_name, st.get("name"))
+
+
+def test_the_pipeline_only_drafts_and_never_publishes():
+    text = RELEASE_SH.read_text()
+    creates = [ln for ln in text.splitlines() if "gh release create" in ln and not ln.lstrip().startswith("#")]
+    assert creates and all("--draft" in ln and "--verify-tag" in ln for ln in creates), creates
+    assert "--draft=false" not in text and "gh release edit" not in text
+    assert not re.search(r"^\s*git push\b", text, re.M)
+    # a TEST build can never be published
+    assert 'if [[ $publish == 1 && $testkey == 1 ]]; then' in text
 
 
 def test_uv_run_builds_the_project_with_the_callers_environment(tmp_path):
@@ -242,31 +238,21 @@ def get_requires_for_build_editable(config_settings=None): return []
     assert "TAURI_SIGNING_PRIVATE_KEY" in seen.read_text()
 
 
-def test_no_step_with_signing_material_builds_the_project(wf):
-    """DV-1, now by construction: no workflow step holds a signing key, and the release job
-    that assembles the draft runs a bare ``python3 -I`` (no ``uv run``, so no project build)."""
-    release_runs = [s.get("run", "") for s in wf["jobs"]["release"]["steps"]]
-    assert any("python3 -I desktop/scripts/make_release.py --unsigned" in r for r in release_runs)
-    assert not any(re.search(r"\buv run\b", r) for r in release_runs)
+def test_no_step_with_signing_material_builds_the_project():
+    """DV-1: the steps of release.sh that hold a signing key run outside the project environment
+    (``uv run --no-project``), so no project build (maturin, cargo build scripts) runs next to it."""
+    text = RELEASE_SH.read_text()
+    signing = [ln for ln in text.splitlines() if "sign_release.py" in ln and "uv run" in ln]
+    assert signing and all("--no-project" in ln for ln in signing), signing
+    assert "py() { uv run --no-project" in text and "pyc() { uv run --no-project" in text
     signer = (REPO / "scripts" / "release" / "sign_release.py").read_text()
     assert "--no-project" in signer, "sign_release.py documents running outside the project env"
 
 
-def test_platform_signing_secrets_are_not_in_the_workflow(wf):
-    """DV-6, now by construction: platform code signing is not done in CI at all."""
-    for name, job in wf["jobs"].items():
-        assert not any("secrets." in str(v) for v in job.get("env", {}).values()), name
-        for st in job["steps"]:
-            assert not any("secrets." in str(v) for v in st.get("env", {}).values()), (name, st.get("name"))
-    text = WORKFLOW.read_text()
-    for name in ("APPLE_CERTIFICATE", "WINDOWS_CERTIFICATE", "APPIMAGE_GPG_KEY", "APPLE_API_KEY"):
-        assert name not in text, name
-
-
-def test_bundled_resources_are_made_not_group_or_world_writable(wf):
-    """MH-3: the bundle step removes group/other write permission from the UI and runtime."""
-    steps = wf["jobs"]["build"]["steps"]
-    i_chmod = next(i for i, st in enumerate(steps) if "chmod -R go-w" in st.get("run", ""))
-    i_build = next(i for i, st in enumerate(steps) if "tauri build" in st.get("run", ""))
-    assert i_chmod < i_build
-    assert "web/dist" in steps[i_chmod]["run"] and "desktop/runtime" in steps[i_chmod]["run"]
+def test_bundled_resources_are_made_not_group_or_world_writable():
+    """MH-3: the build removes group/other write permission from the UI and runtime before bundling."""
+    bt = BUILD_TARGET.read_text()
+    i_chmod = bt.index("chmod -R go-w")
+    assert i_chmod < bt.index('tauri_build --bundles "$bundles"')
+    block = bt[bt.rindex("for d in", 0, i_chmod):i_chmod]
+    assert "web/dist" in block and "desktop/runtime" in block, block

@@ -1,0 +1,68 @@
+# Dependabot version updates, monthly. Nothing here merges anything. Every Dependabot pull
+# request still needs the local gate (scripts/check.sh) before merging; a dependency change
+# usually also needs `uv run python scripts/generate_notices.py` and, where licences/policy.toml
+# pins a version, a re-reviewed policy entry (CONTRIBUTING.md, SECURITY.md).
+#
+# Grouping: each entry has two groups, minor and patch updates together, and major updates on
+# their own, so a breaking major update never holds back the routine minor/patch pull request.
+# An entry that lists several `directories` (Cargo: both workspaces; npm: web/ and desktop/)
+# gets separate pull requests per directory: a group does not span directories. So one month can
+# bring up to four pull requests for Cargo and four for npm (two groups times two directories);
+# open-pull-requests-limit is set to allow that.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      github-actions-major:
+        patterns: ["*"]
+        update-types: ["major"]
+
+  - package-ecosystem: "cargo"
+    directories:
+      - "/"                    # Rust workspace (crates/)
+      - "/desktop/src-tauri"   # desktop shell, its own workspace and Cargo.lock
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 4
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      cargo-major:
+        patterns: ["*"]
+        update-types: ["major"]
+
+  - package-ecosystem: "uv"    # pyproject.toml + uv.lock
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      python-major:
+        patterns: ["*"]
+        update-types: ["major"]
+
+  - package-ecosystem: "npm"
+    directories:
+      - "/web"       # web IDE
+      - "/desktop"   # desktop shell's Tauri CLI and API
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 4
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      npm-major:
+        patterns: ["*"]
+        update-types: ["major"]

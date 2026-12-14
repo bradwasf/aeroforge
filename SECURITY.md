@@ -138,8 +138,24 @@ what the fix needs.
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately via GitHub Security Advisories on this repository rather than in
-public issues. Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny for both Cargo workspaces, pip-audit). All testing and dependency checking runs locally; the repository has no Dependabot configuration.
+Report vulnerabilities privately through GitHub private vulnerability reporting: on
+<https://github.com/bradwasf/aeroforge>, open the **Security** tab and choose **Report a
+vulnerability** (direct link: <https://github.com/bradwasf/aeroforge/security/advisories/new>).
+The report is visible only to you and the maintainers, and the fix and advisory are coordinated
+in that private report. Please do not open a public issue, pull request or discussion for a
+vulnerability, and do not send reports by e-mail: the project publishes no e-mail address for
+them.
+
+Include the affected version or commit, the platform, the steps to reproduce and what an attacker
+gains. You will get an acknowledgement in the report; a confirmed issue is fixed on `main` and
+announced in a GitHub security advisory and the release notes of the release that ships the fix.
+
+Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny for both Cargo
+workspaces, pip-audit). Dependabot (`.github/dependabot.yml`) opens grouped version-update pull
+requests once a month for the GitHub Actions, Cargo (both workspaces), Python (`uv.lock`) and npm
+(`web/`, `desktop/`) dependencies. Minor and patch updates are grouped apart from major updates,
+with one pull request per group and per directory. Like any pull request, they are merged only
+after the local gate passes.
 
 Scope note: AeroForge is for engineering analysis, design, simulation and education. Civil and
 military airframes may be analysed as aircraft. Weapon guidance, targeting, interception, fire

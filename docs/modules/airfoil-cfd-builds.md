@@ -285,7 +285,7 @@ Upstream Windows builds:
 - Construct2D's zip contains `Makefile_Windows` and a Windows executable. The executable proves
   upstream builds for Windows; it is not used.
 
-AeroForge route (to be run by the release workflow, T21/T23):
+AeroForge route (to be run on the Windows build VM, T21/T23):
 1. MSYS2 UCRT64 shell:
    `pacman -S --needed curl tar patch unzip mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gcc-fortran mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-zlib`.
 2. `bash scripts/build_construct2d.sh`. On Windows the scripts add the `.exe` suffix and

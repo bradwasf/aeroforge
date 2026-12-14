@@ -74,7 +74,7 @@ service starts inherit exactly this environment.
 
 ## The guard
 
-`scripts/check_no_telemetry.py` runs in the gate (`scripts/check.sh`) and in the release workflow:
+`scripts/check_no_telemetry.py` runs in the gate (`scripts/check.sh`), which every release runs (`scripts/release.sh`):
 - fails on analytics, crash-reporting or telemetry packages in the Cargo, Python and npm locks
   (deny-list: Sentry, PostHog, Segment, Mixpanel, Amplitude, Bugsnag, Datadog, Aptabase, OpenTelemetry
   SDKs/exporters, …); `opentelemetry-api` is allowed only while no SDK or exporter is present;

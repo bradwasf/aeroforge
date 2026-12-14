@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Local release pipeline: everything runs on the maintainer's machine, nothing in the cloud
-# (docs/release.md). It supersedes .github/workflows/release.yml.
+# (docs/release.md). It is the only release path: there is no CI release workflow.
 #
 #   scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import DIR]...
-#                      [--components-bundle FILE] [--sign | --no-sign] [--publish]
+#                      [--components-bundle FILE] [--sign | --no-sign]
+#                      [--publish (--lifecycle-report FILE | --skip-lifecycle REASON)]
 #                      [--plan] [--test-key [--no-gate]] [--dist DIR] [--force] [--keep-work]
 #
 # Steps (each stops the run on failure):
@@ -12,8 +13,9 @@
 #      check); release notes; the production updater public key; issue #60's bundling check;
 #      THIRD_PARTY_NOTICES.md up to date; the licence audit; each --import directory's build
 #      metadata (release_tools.py import-dir: version, commit, clean tree, components bundle);
-#      with --publish, the tag on origin at HEAD; the full gate (runs scripts/release/gate.sh,
-#      or --gate-log FILE: a gate.sh log of this exact commit).
+#      with --publish, the tag on origin at HEAD; each --lifecycle-report FILE: a complete,
+#      passing desktop/scripts/lifecycle_test.py run on this commit from a clean tree; the full
+#      gate (runs scripts/release/gate.sh, or --gate-log FILE: a gate.sh log of this exact commit).
 #   2. Builds, each from a fresh `git archive` of the tag: macOS arm64 natively; Linux arm64
 #      (and x86_64 when a local amd64 image exists) in the existing Docker image, never pulled.
 #      macOS x86_64 and Windows are not built here: Windows is built on the Windows VM and
@@ -35,7 +37,9 @@
 #   5. --publish (maintainer only): after typing the tag to confirm, `gh release create --draft
 #      --verify-tag` uploads dist/<tag>/assets to a DRAFT release. The tag must already be on
 #      origin (push it yourself); this script never creates or pushes a tag and never publishes
-#      a draft.
+#      a draft. It needs the update lifecycle test, as the draft once needed the CI lifecycle
+#      job: --lifecycle-report FILE (lifecycle_test.py --report FILE, run on this commit), or
+#      --skip-lifecycle REASON, which is written into the draft's release notes and the report.
 #
 # --plan       run the preflight (imports checked too) and print the build plan; build nothing
 #              (no gate run either: without --gate-log the gate is reported as "would run")
@@ -56,8 +60,8 @@ LINUX_X64_IMAGE="${AEROFORGE_RELEASE_LINUX_X64_IMAGE:-aeroforge-desktop-linux-te
 TOOLS="scripts/release/release_tools.py"
 
 tag="" gate_log="" targets="" components="" sign_mode=env publish=0 plan=0 testkey=0 nogate=0
-dist="$ROOT/dist" force=0 keepwork=0
-imports=()
+dist="$ROOT/dist" force=0 keepwork=0 skip_lifecycle="" skip_lifecycle_set=0
+imports=() lifecycle_reports=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --tag) tag=$2; shift 2 ;;
@@ -68,6 +72,8 @@ while [[ $# -gt 0 ]]; do
     --sign) sign_mode=prompt; shift ;;
     --no-sign) sign_mode=none; shift ;;
     --publish) publish=1; shift ;;
+    --lifecycle-report) lifecycle_reports+=("$2"); shift 2 ;;
+    --skip-lifecycle) skip_lifecycle=$2; skip_lifecycle_set=1; shift 2 ;;
     --plan) plan=1; shift ;;
     --test-key) testkey=1; shift ;;
     --no-gate) nogate=1; shift ;;
@@ -86,6 +92,17 @@ if [[ $publish == 1 && $testkey == 1 ]]; then
 fi
 if [[ $publish == 1 && $plan == 1 ]]; then
   echo "release.sh: --publish and --plan exclude each other" >&2; exit 2
+fi
+if [[ $skip_lifecycle_set == 1 && -z "${skip_lifecycle//[[:space:]]/}" ]]; then
+  echo "release.sh: --skip-lifecycle needs a reason (it is written into the release notes)" >&2; exit 2
+fi
+if [[ $skip_lifecycle_set == 1 && ${#lifecycle_reports[@]} -gt 0 ]]; then
+  echo "release.sh: --lifecycle-report and --skip-lifecycle exclude each other" >&2; exit 2
+fi
+if [[ $publish == 1 && $skip_lifecycle_set == 0 && ${#lifecycle_reports[@]} -eq 0 ]]; then
+  echo "release.sh: --publish needs the update lifecycle test: --lifecycle-report FILE (a passing" >&2
+  echo "  desktop/scripts/lifecycle_test.py --report FILE run on this commit), or --skip-lifecycle REASON" >&2
+  exit 2
 fi
 
 # ---------------------------------------------------------------------------------------------
@@ -200,6 +217,9 @@ for d in "${imports[@]+"${imports[@]}"}"; do
   check "import $d (assets/ + meta/ from build_target.sh, a $mode build of $version at HEAD)" \
     py "$TOOLS" import-dir --dir "$d" --version "$version" --commit "$commit" ${release_flag[@]+"${release_flag[@]}"}
 done
+for r in "${lifecycle_reports[@]+"${lifecycle_reports[@]}"}"; do
+  check "lifecycle report $r: complete run passed on $commit" py "$TOOLS" lifecycle-report --report "$r" --commit "$commit"
+done
 if [[ -n "$gate_log" ]]; then
   check "gate log $gate_log: full gate passed on $commit" py "$TOOLS" gate-log --log "$gate_log" --commit "$commit"
 fi
@@ -219,6 +239,10 @@ case $sign_mode in
   *) sign_plan="keys from AEROFORGE_RELEASE_UPDATER_KEY / AEROFORGE_RELEASE_MINISIGN_KEY if set" ;;
 esac
 say "  signing $sign_plan"
+if [[ ${#lifecycle_reports[@]} -gt 0 ]]; then lifecycle_state="passed (${lifecycle_reports[*]})"
+elif [[ $skip_lifecycle_set == 1 ]]; then lifecycle_state="SKIPPED: $skip_lifecycle (written into the release notes)"
+else lifecycle_state="not checked (no --lifecycle-report; --publish requires one)"; fi
+say "  lifecycle $lifecycle_state"
 say "  publish $([[ $publish == 1 ]] && echo 'DRAFT release after confirmation' || echo 'no (artifacts stay in dist/)')"
 if [[ ${#build_list[@]} -eq 0 && ${#imports[@]} -eq 0 ]]; then fails+=("nothing to build or import"); fi
 
@@ -383,6 +407,7 @@ report="$meta/REPORT.txt"
   echo "started:      $started"
   echo "finished:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "gate:         $gate_state"
+  echo "lifecycle:    $lifecycle_state"
   echo "bundling:     issue #60 check $bundling"
   echo "updater sig:  $updater_state"
   echo "checksums:    $sums_state"
@@ -411,6 +436,13 @@ gh auth status >/dev/null 2>&1 || { echo "gh is not logged in (gh auth login)" >
 # again (preflight checked it before the builds): the commit the remote tag names, the peeled
 # entry of an annotated tag, else the tag itself
 py "$TOOLS" remote-tag --tag "$tag" --commit "$commit" || exit 1
+# and the lifecycle reports (they could have been replaced during the builds)
+for r in "${lifecycle_reports[@]+"${lifecycle_reports[@]}"}"; do
+  py "$TOOLS" lifecycle-report --report "$r" --commit "$commit" || exit 1
+done
+notes_file="$meta/release-notes.md"
+skip_arg=(); [[ $skip_lifecycle_set == 1 ]] && skip_arg=(--skip-lifecycle "$skip_lifecycle")
+py "$TOOLS" release-notes --notes "docs/release/notes/$version.md" --out "$notes_file" ${skip_arg[@]+"${skip_arg[@]}"} || exit 1
 if gh release view "$tag" --repo "$REPO_SLUG" >/dev/null 2>&1; then
   echo "a release for $tag already exists on $REPO_SLUG; nothing uploaded" >&2; exit 1
 fi
@@ -418,7 +450,8 @@ pre=(); [[ "$version" == *-* ]] && pre=(--prerelease)
 title="AeroForge $version"; [[ -z "$updater_key" ]] && title="$title (unsigned draft)"
 say "tag:     $tag ($commit)"
 say "title:   $title"
-say "notes:   docs/release/notes/$version.md"
+say "notes:   docs/release/notes/$version.md$([[ $skip_lifecycle_set == 1 ]] && echo ' + the skipped lifecycle test')"
+say "lifecycle: $lifecycle_state"
 say "signing: update artifacts $updater_state; SHA256SUMS $sums_state"
 say "files (sha256, bytes, name):"
 py "$TOOLS" summary --dir "$assets" | sed 's/^/  /'
@@ -426,6 +459,6 @@ say ""
 read -r -p "Type the tag ($tag) to create this DRAFT release, anything else to stop: " answer < /dev/tty
 [[ "$answer" == "$tag" ]] || { say "not confirmed; nothing uploaded"; exit 1; }
 gh release create "$tag" --repo "$REPO_SLUG" --draft --verify-tag ${pre[@]+"${pre[@]}"} \
-  --title "$title" --notes-file "docs/release/notes/$version.md" "$assets"/*
+  --title "$title" --notes-file "$notes_file" "$assets"/*
 say "Draft created. It is NOT published. Next (docs/release.md): download it into a new directory,"
 say "run desktop/scripts/verify_release.py on it, smoke-install, then publish by hand."

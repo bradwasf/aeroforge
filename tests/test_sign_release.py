@@ -51,7 +51,7 @@ def unsigned_draft(tmp: Path) -> Path:
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     for m in d.glob("artifacts-*.json"):
-        m.unlink()  # the workflow does not upload build metadata
+        m.unlink()  # release.sh moves build metadata to meta/, it is not uploaded
     return d
 
 

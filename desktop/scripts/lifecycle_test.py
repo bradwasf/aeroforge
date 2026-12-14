@@ -34,7 +34,7 @@ service never outlives the app (SIGTERM, SIGKILL, crash); L14 the built bundles'
 floor is within the stated minimums.
 
 Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
-scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
+scenarios plus install/uninstall, run on a Windows build machine or inside a Windows VM; see
 docs/release/testing.md). Needs 127.0.0.1:47610 free; it never stops a process it did not start.
 
 Stages (``--stages``, default all three):
@@ -108,6 +108,17 @@ def say(msg: str) -> None:
 def record(sid: str, name: str, ok: bool, evidence: Any) -> None:
     results.append({"id": sid, "name": name, "pass": bool(ok), "evidence": evidence})
     say(f"{'PASS' if ok else 'FAIL'} {sid} {name}: {json.dumps(evidence, default=str)[:400]}")
+
+
+def source_state() -> dict[str, Any]:
+    """The commit the test versions are built from and whether the tree was clean: the release's
+    lifecycle gate (scripts/release/release_tools.py lifecycle-report) accepts a report only for
+    the release commit, built from a clean tree."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True,
+                              check=False).stdout.strip()
+    return {"commit": git("rev-parse", "HEAD") or None,
+            "tree_clean": git("status", "--porcelain", "--untracked-files=normal") == ""}
 
 
 def run(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess:
@@ -270,7 +281,7 @@ def build_all(work: Path, pubkey: str, key_file: Path, wrong_key: Path) -> dict[
          "--extra-package", str(whl), "--allow-licence-blockers"])
     run([sys.executable, str(HERE / "build_solvers.py"), "--runtime", str(RUNTIME_DIR)])
     run(["npm", "run", "build"], cwd=REPO / "web")  # always: the bundle must match this checkout
-    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as the release workflow does
+    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as scripts/release/build_target.sh does
     builds = work / "builds"
     app_n = tauri_build(N, "throwaway-test-key", pubkey, builds)
     app_n1 = tauri_build(N1, "throwaway-test-key,test-settings-v2", pubkey, builds)
@@ -404,7 +415,8 @@ class WinDriver:
     NOT YET EXERCISED (no Windows desktop build has been run; the hosted Windows runners run the
     Python tests only): written against Tauri's NSIS template behaviour
     (per-user install under %LOCALAPPDATA%, HKCU uninstall key named after the product, silent
-    mode ``/S``, uninstaller ``uninstall.exe``). The workflow / VM run is its first execution.
+    mode ``/S``, uninstaller ``uninstall.exe``). Its first execution will be the release build's
+    lifecycle run on the maintainer's Windows VM (docs/release.md, "Windows build").
     """
 
     kind = "windows"
@@ -1005,8 +1017,9 @@ def scenario_os_floor(b: dict[str, Path]) -> None:
         return
     stated = json.loads((DESKTOP / "platform-minimums.json").read_text())
     if IS_WIN:
-        record("L14", "built bundles need no newer OS than stated [Windows: the release workflow's "
-               "floor step measures the installer's build output]", True, {"skipped": "windows"})
+        record("L14", "built bundles need no newer OS than stated [Windows: the floor step of "
+               "scripts/release/build_target.sh measures the installer's build output]", True,
+               {"skipped": "windows"})
         return
     sys.path.insert(0, str(HERE))
     import os_floor
@@ -1241,7 +1254,8 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     say(f"work directory (THROWAWAY keys inside; deleted at the end unless --keep): {work}")
     report: dict[str, Any] = {"host": f"{platform.system()} {platform.machine()} {platform.release()}",
-                              "versions": {"n": N, "n1": N1}, "stages": sorted(stages)}
+                              "versions": {"n": N, "n1": N1}, "stages": sorted(stages),
+                              "only": args.only, **source_state()}
     try:
         if "build" in stages:
             keys = work / "keys"
