@@ -383,11 +383,21 @@ _STRESS = textwrap.dedent("""
            "versions": []}
     rnd = random.Random(seed)
     v = 2
+    def last_read() -> float:
+        return max((p.stat().st_mtime for p in Path(pairs).glob("ready-*")), default=0.0)
+
+    def writers_done() -> bool:
+        return len(list(Path(pairs).glob("done-*"))) >= 2
+
     if role == "writer":
         # start once a reader has read: reads then overlap writes, on any runner
         while time.time() < until and not list(Path(pairs).glob("ready-*")):
             time.sleep(0.01)
-    while time.time() < until:
+    # readers go on (bounded) until both writers stop, so a writer's wait below always ends in
+    # a read; writers stop at the deadline once each has made two attempts (the test asks for
+    # four in all)
+    while time.time() < until or (time.time() < until + 120 and (
+            not writers_done() if role == "reader" else out["ops"] < 2)):
         try:
             if role == "writer":
                 if not (Path(pairs) / f"index-{v}.json").exists():
@@ -402,6 +412,11 @@ _STRESS = textwrap.dedent("""
                                         chain, {"kind": "remote", "url": url})
                 except RollbackError:
                     out["rollback_refused"] += 1  # the other writer accepted a newer one
+                # pace the writes: wait (bounded) until a reader has read after this one, so
+                # the readers see the index change under them however slow the runner is
+                accepted = time.time()
+                while last_read() <= accepted and time.time() < accepted + 30:
+                    time.sleep(0.005)
             else:
                 srcs = m.stored_sources()
                 if [s.index.source for s in srcs] != ["test-source"]:
@@ -429,6 +444,8 @@ _STRESS = textwrap.dedent("""
             out["ops"] += 1
         except Exception as e:
             out["errors"].append(f"{type(e).__name__}: {e}")
+    if role == "writer":
+        (Path(pairs) / f"done-{seed}").touch()
     print(json.dumps(out))
 """)
 
