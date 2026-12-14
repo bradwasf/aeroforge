@@ -247,17 +247,11 @@ def _riccati_check(c, X, K_tab):
     return res
 
 
-_REFINE_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="https://github.com/bradwasf/aeroforge/issues/181: Newton refinement accepts a "
-    "rounding-level residual decrease and raises the error of P from 5.4e-11 (unrefined "
-    "Schur solution) to 1.0e-9",
-)
 _CAREX_2_4_XFAIL = pytest.mark.xfail(
     strict=True,
-    reason="rel error of P 1.0e-9 > 100 u K = 4.2e-11, raised by the refinement of "
-    "https://github.com/bradwasf/aeroforge/issues/181; the unrefined Schur solution (5.4e-11) "
-    "also exceeds this tolerance, so the case can still fail after a fix of #181",
+    reason="rel error of P 5.4e-11 > 100 u K = 4.2e-11 (macOS arm64): the Schur solution's "
+    "residual is at its rounding level, so Newton refinement correctly takes no step (#181) and "
+    "cannot improve P without a residual computed in extended precision",
 )
 
 
@@ -286,7 +280,6 @@ def test_carex_darex_closed_form_solutions(name):
         assert np.max(np.abs(res.poles.imag)) == 0.0 or np.max(np.abs(res.poles.imag)) <= 1e-10
 
 
-@_REFINE_XFAIL
 def test_lqr_refinement_does_not_increase_forward_error():
     """CAREX 2.4, eps = 1e-7: the refined P must not be farther from the closed form than the
     unrefined python-control Schur solution it starts from (factor 2 allowance).

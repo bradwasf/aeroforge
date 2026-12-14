@@ -290,7 +290,12 @@ which is the Newton iteration of Kleinman (1968) [KLEINMAN1968] for the CARE and
 [HEWER1971] for the DARE. With `K` from the current `P` and `Ac = A − BK`, the correction
 solves `Acᵀ Δ + Δ Ac = −res` (continuous) or `Acᵀ Δ Ac − Δ = −res` (discrete), where `res` is
 the Riccati residual. That operator is the Fréchet derivative of the Riccati map. A step is
-accepted only while the backward error decreases (at most 4 steps). `K` and the closed-loop
+accepted only if the scaled residual decreases by more than the rounding error of the two
+computed residuals (a first-order bound from the componentwise error of matrix products,
+Higham 2002 eq. 3.13, plus the error of the solve for `K`), at most 4 steps. A residual
+already at its rounding level says nothing about the error of `P`; accepting a "decrease"
+there let rounding noise, amplified by the inverse Lyapunov operator, raise the forward error
+of CAREX 2.4 (ε = 1e-7) from 5.4e-11 to 1.0e-9 (#181). `K` and the closed-loop
 poles are recomputed from the refined `P`. The cross term `N` is supported.
 `are_residual` is the **scaled residual**
 `‖Σ Tᵢ‖_F / Σ ‖Tᵢ‖_F` over the residual's terms (`AᵀP, PA, −(PB+N)R⁻¹(BᵀP+Nᵀ), Q`, or their
