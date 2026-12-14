@@ -131,8 +131,9 @@ def test_n2_versions_are_reported_in_run_settings():
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
     from aeroforge.solvers.aero.translate import TRANSLATION_VERSION
 
-    # adapter v4 (round 6), v5 (#81); translation #46: v4, #81 (hinge-axis deflection): v5
-    assert ADAPTER_VERSION == 5 and TRANSLATION_VERSION == 5
+    # adapter v4 (round 6), v5 (#81), v6 (#118); translation #46: v4, #81 (hinge-axis
+    # deflection): v5
+    assert ADAPTER_VERSION == 6 and TRANSLATION_VERSION == 5
     out = _native("asb.vlm", _native_wing(), [0.3, 0, 0],
                   options={"spanwise_resolution": 4, "chordwise_resolution": 4})
     assert out.settings["adapter_version"] == ADAPTER_VERSION
@@ -523,7 +524,10 @@ def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
     """Independent check of the root cause and of the estimate: AeroSandbox's own lattice and
     kernel, re-solved with every normal from the camber slope at the collocation point. The
     corrected CL is within 0.1 % of CL_asb + the adapter's first-order estimate, and the
-    estimate is zero for a symmetric airfoil."""
+    estimate is zero for a symmetric airfoil. The slope is the NACA 2412 mean line's, the
+    curve AeroSandbox generated the section from (#118: a 1e-6 central difference of the
+    piecewise-linear ``local_camber`` is not a slope estimate near the leading edge, and its
+    limit differs from the mean line by about 1 %)."""
     import aerosandbox as asb
     from aerosandbox.aerodynamics.aero_3D.singularities.uniform_strength_horseshoe_singularities import (
         calculate_induced_velocity_horseshoe,
@@ -542,9 +546,8 @@ def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
         x_left=lv[None, :, 0], y_left=lv[None, :, 1], z_left=lv[None, :, 2],
         x_right=rv[None, :, 0], y_right=rv[None, :, 1], z_right=rv[None, :, 2],
         trailing_vortex_direction=np.array([1.0, 0, 0]), gamma=1.0, vortex_core_radius=1e-8)
-    af, h = asb.Airfoil("naca2412"), 1e-6
-    slope = (np.asarray(af.local_camber(c[:, 0] + h)) - np.asarray(af.local_camber(c[:, 0] - h))
-             ) / (2 * h)  # chord 1 m, LE at x = 0, flat untwisted wing
+    m, p, x = 0.02, 0.4, c[:, 0]  # chord 1 m, LE at x = 0, flat untwisted wing
+    slope = np.where(x <= p, 2 * m / p**2 * (p - x), 2 * m / (1 - p) ** 2 * (p - x))
     n = np.column_stack([-slope, np.zeros_like(slope), np.ones_like(slope)])
     n /= np.linalg.norm(n, axis=1)[:, None]
     vinf = np.array([math.cos(2 * DEG), 0.0, math.sin(2 * DEG)])
@@ -561,8 +564,10 @@ def test_d12_camber_estimate_matches_an_exact_re_solve(nc):
 
 def test_d12_camber_discretisation_flag_and_first_order_decay():
     """Cambered wing at the default chordwise resolution 10: flagged (unvalidated) with the
-    estimate in the message; the estimate halves per chordwise doubling (first order); the
-    uncambered wing is not flagged."""
+    estimate in the message; the estimate's change halves per chordwise doubling (first
+    order); the uncambered wing is not flagged. The estimate itself tends to a non-zero limit
+    (#118): the lattice meshes AeroSandbox's mid-point camber of the ordinates, the estimate
+    is taken against the NACA mean line, and the two differ by about 1 % in CL."""
     from aeroforge.solvers.aero import asb3d
 
     def est(nc, foil="n2412"):
@@ -577,10 +582,11 @@ def test_d12_camber_discretisation_flag_and_first_order_decay():
     import aerosandbox as asb
 
     d = []
-    for nc in (8, 16, 32):
+    for nc in (8, 16, 32, 64):
         v = asb.VortexLatticeMethod(airplane=_flat_ar10("naca2412"),
                                     op_point=asb.OperatingPoint(velocity=1, alpha=2),
                                     spanwise_resolution=4, chordwise_resolution=nc)
         v.run()
         d.append(asb3d.lattice_diagnostics(v, 10.0, 1.0)["dCL"])
-    assert 1.7 < d[0] / d[1] < 2.6 and 1.7 < d[1] / d[2] < 2.6, d
+    r = [(d[i] - d[i + 1]) / (d[i + 1] - d[i + 2]) for i in range(2)]
+    assert all(1.7 < x < 2.6 for x in r), (r, d)  # measured 2.03, 1.88

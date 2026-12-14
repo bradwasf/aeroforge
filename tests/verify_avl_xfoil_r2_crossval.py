@@ -70,12 +70,13 @@ def avl_cla(ac, core=(0.0, 1e-4)):
     return float(o["CL_alpha"][0])
 
 
-def asb_run(ac, chord, span, derivatives=True):
+def asb_run(ac, chord, span, derivatives=True, normals="panel_mean"):
     vlm = default_registry().get("asb.vlm")
     return execute(vlm, ac, {"conditions": FC, "derivatives": derivatives,
                              "derivative_vars": ["alpha"],
                              "options": {"chordwise_resolution": chord,
-                                         "spanwise_resolution": span}})
+                                         "spanwise_resolution": span,
+                                         "camber_normals": normals}})
 
 
 def asb_cla(ac, level):
@@ -164,15 +165,15 @@ def test_r8_cl_alpha_gap_after_20_merge_camber_is_not_the_driver():
 
 
 _D12 = ("defect D12 (AeroSandbox VLM oracle, feat/adapters-aero domain): on a cambered "
-        "(NACA 2412) wing the asb.vlm CL does not converge under chordwise refinement "
-        "(0.292 at 4 to 0.339 at 32 chordwise panels, spanwise 4; uncambered: < 1 %) and "
-        "becomes singular at fine lattices (CL 629-8844 at 26-32 per direction), with no "
-        "warning; cambered-wing cross-validation verdicts against it are therefore not "
-        "evidence either way. #62 round 2 (pre-registered 8bd1ddb, "
-        "validation/reports/aero62r2-d12-variants.json): uniform spacing does not fix it "
-        "(16 -> 32 still 1.44 %); the cause is not identified under the pre-registered rule "
-        "(the collocation-slope variant's camber slope was faulty, see "
-        "docs/modules/aero-adapters.md post-review note), so the default and this xfail stay")
+        "(NACA 2412) wing the default asb.vlm (camber_normals='panel_mean') converges at first "
+        "order under chordwise refinement: CL 0.30077 / 0.32210 / 0.33260 / 0.33782 / "
+        "0.34060 / 0.34266 at 4 / 8 / 16 / 32 / 64 / 128 panels (spanwise 4), 16 -> 32 "
+        "+1.57 %, successive differences halving up to 64 panels (ratios 2.03, 2.01, 1.88). The cause is the panel normal: AeroSandbox "
+        "takes it from the panel's mean camber slope and applies it at the 3/4-chord "
+        "collocation point. camber_normals='collocation' (#118) converges "
+        "(test_asb_vlm_cambered_wing_converges_with_collocation_normals); it is not the "
+        "default, because changing the default needs a pre-registered judgement on wings not "
+        "yet run (#118), so this xfail stays for the default")
 
 
 @pytest.mark.slow
@@ -186,6 +187,27 @@ def test_asb_vlm_cambered_wing_converges_under_chordwise_refinement():
     clf = [float(asb_run(flat, c, 4, derivatives=False)["CL"][0]) for c in (16, 32)]
     assert abs(clf[1] / clf[0] - 1.0) <= 0.01  # control: uncambered wing converges
     assert abs(cl[2] / cl[1] - 1.0) <= 0.01, cl
+
+
+@pytest.mark.slow
+def test_asb_vlm_cambered_wing_converges_with_collocation_normals():
+    """#118 / #62 item 2: the D12 wing with each panel normal taken from the camber slope at
+    its collocation point (camber_normals='collocation'). The same ≤ 1 % criterion as the
+    default's xfail, the observed order of the two rules from successive differences
+    (CL(h) − CL(h/2) ∝ h^p: the ratio of consecutive differences is 2^p), and the #118
+    regression bound |CL(96)/CL(64) − 1| ≤ 1e-3."""
+    ac = doc(tail=False, fin=False, taper=False)
+    levels = (8, 16, 32, 64, 96)
+    col = {c: float(asb_run(ac, c, 4, derivatives=False, normals="collocation")["CL"][0])
+           for c in levels}
+    assert abs(col[32] / col[16] - 1.0) <= 0.01, col
+    assert abs(col[96] / col[64] - 1.0) <= 1e-3, col
+    ratio = (col[8] - col[16]) / (col[16] - col[32])
+    assert ratio >= 4.0, (ratio, col)  # p ≥ 2 (measured 4.45, p 2.15)
+    mean = {c: float(asb_run(ac, c, 4, derivatives=False)["CL"][0]) for c in (8, 16, 32, 64)}
+    r_mean = [(mean[a] - mean[b]) / (mean[b] - mean[c])
+              for a, b, c in ((8, 16, 32), (16, 32, 64))]
+    assert all(1.6 <= r <= 2.4 for r in r_mean), (r_mean, mean)  # p ≈ 1 (measured 2.01, 1.88)
 
 
 # ---------------------------------------------------------------------------------------------

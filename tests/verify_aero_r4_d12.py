@@ -7,8 +7,10 @@ Expectations (E-D12.*) were committed before running. Defects are strict xfails 
 The exact re-solve below is the reviewer's own code, not the adapter's ``lattice_diagnostics``:
 it takes AeroSandbox's solved lattice (vertices, kernel, core, trailing direction), rotates each
 panel normal by δ = atan(y_c'(x_¾)) − atan(mean slope), where the mean slope is measured on the
-panel's own camber-line vertices and y_c' is a central difference of the same
-``Airfoil.local_camber`` AeroSandbox meshes from, re-solves the full system, and evaluates the
+panel's own camber-line vertices and y_c' is the slope of the NACA mean line the section was
+generated from (#118 replaced the reviewer's central difference of ``Airfoil.local_camber``: on
+that piecewise-linear camber an h = 1e-6 difference is not a slope estimate near the leading
+edge, and its limit differs from the mean line by about 1 % in CL), re-solves the full system, and evaluates the
 forces as ``VortexLatticeMethod.run`` does (ρ Γ (V∞ + v_ind(centre)) × l, summed, converted to wind
 axes). With δ = 0 it must reproduce AeroSandbox's CL (checked to 1e-9).
 """
@@ -66,9 +68,9 @@ def exact_resolve(v, af, chord=1.0, rotate=True):
     if rotate:
         mean = (back[:, 2] - front[:, 2]) / (back[:, 0] - front[:, 0])
         xc = col[:, 0] / chord
-        h = 1e-6
-        yc = lambda x: np.asarray(af.local_camber(x_over_c=x), float)  # noqa: E731
-        at = (yc(xc + h) - yc(xc - h)) / (2 * h)
+        digits = af.name.lower().removeprefix("naca")
+        m, p = int(digits[0]) / 100, int(digits[1]) / 10
+        at = np.where(xc <= p, 2 * m / p**2 * (p - xc), 2 * m / (1 - p) ** 2 * (p - xc))
         delta = np.arctan(at) - np.arctan(mean)
     else:
         delta = np.zeros(len(n))
@@ -209,7 +211,10 @@ def test_d12_avl_r2_convergence_criterion_still_fails_as_specified():
     wing (``doc(tail=False, fin=False, taper=False)``) through this branch's adapter: spanwise 4,
     chordwise 4/16/32, α 2°. The uncambered control converges (≤ 1 %); the cambered wing still
     changes by more than 1 % between 16 and 32, so its strict xfail (raises=AssertionError)
-    remains correct. Also checks that every cambered result now carries the camber flag."""
+    remains correct. Also checks that the cambered results at 4 and 16 panels carry the camber
+    flag. At 32 panels the flag's estimate, taken since #118 against the NACA mean line rather
+    than AeroSandbox's mid-point camber, is below 1 % of CL, and the collocation-normal
+    result confirms it (CL 0.33828 against 0.33996, −0.49 %)."""
     import verify_aero_r4_d12_lattice as lat
 
     def cl(foil, c):
@@ -224,4 +229,9 @@ def test_d12_avl_r2_convergence_criterion_still_fails_as_specified():
           "flat", [round(x[0], 5) for x in flat])
     assert abs(flat[1][0] / flat[0][0] - 1) <= 0.01
     assert abs(cam[2][0] / cam[1][0] - 1) > 0.01
-    assert all("asb.vlm_camber_discretisation" in f for _, f in cam)
+    assert all("asb.vlm_camber_discretisation" in f for _, f in cam[:2])
+    assert "asb.vlm_camber_discretisation" not in cam[2][1]
+    o = run("asb.vlm", lat.d12_wing("n2412", True), [fc(V=30.0, alpha_deg=2.0)],
+            options={"chordwise_resolution": 32, "spanwise_resolution": 4,
+                     "camber_normals": "collocation"}, derivatives=False)
+    assert abs(cam[2][0] / scalar(o.values, "CL") - 1) <= 0.01

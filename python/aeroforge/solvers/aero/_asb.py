@@ -658,8 +658,11 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: coplanar band on the reference chord; 4: host stations at junctions, lattice-scaled vortex
 #: core, junction, aspect-ratio and V-surface flags; 5: #81 hinge-axis deflection (``apply_controls`` converts
 #: δ about the hinge to the streamwise section angle; mixed panels on their physical angle),
-#: which changes AeroBuildup/LiftingLine outputs for native input with swept-hinge controls.
-ADAPTER_VERSION = 5
+#: which changes AeroBuildup/LiftingLine outputs for native input with swept-hinge controls;
+#: 6: #118 asb.vlm ``camber_normals`` option, the camber-discretisation estimate (and so its
+#: flag) from a spline or analytic camber slope instead of a 1e-6 difference of the
+#: piecewise-linear camber, unknown option keys refused.
+ADAPTER_VERSION = 6
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
 #: an imported module, function or class) is added transitively (e.g.

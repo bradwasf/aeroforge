@@ -58,6 +58,11 @@ influence matrix solved with `np.linalg.solve`; forces by Kutta–Joukowski on e
 the local (induced + freestream + rotational) velocity, so CD is near-field induced drag. No
 compressibility, viscosity, stall or fuselage. AeroSandbox's VLM does **not** deflect control
 surfaces (the mesh uses airfoil camber only) → the adapter rejects deflections.
+Options: `spanwise_resolution` (10), `chordwise_resolution` (10),
+`align_trailing_vortices_with_wind` (false), `camber_normals` (`"panel_mean"`, AeroSandbox's
+rule, or `"collocation"`; "VLM: lattice checks and cambered wings", below) and
+`allow_uncored_overlap`. The AeroSandbox adapters refuse any other option key with
+`SolverInputError`, so a misspelt key no longer runs the default.
 
 ### AeroBuildup (`asb.aerobuildup`)
 Workbook-style component buildup. Per wing section: geometric angle from the local velocity
@@ -307,8 +312,9 @@ AVL variable equals the AeroForge deflection in degrees). The notes record these
 
 ## Known limitations (all also in the manifests)
 1. **VLM**: inviscid/incompressible; no fuselage; control deflections not modelled (rejected).
-   Cambered surfaces converge at first order in the chordwise panel size: the error is
-   estimated and flagged (`asb.vlm_camber_discretisation`), not corrected. An ill-conditioned
+   With the default `camber_normals = "panel_mean"`, cambered surfaces converge at first order
+   in the chordwise panel size: the error is estimated and flagged
+   (`asb.vlm_camber_discretisation`), not corrected; `"collocation"` removes it. An ill-conditioned
    lattice is flagged (`asb.vlm_lattice_ill_conditioned`) and a non-physical result raises
    `SolverError` ("VLM: lattice checks and cambered wings", below).
 2. **AeroBuildup — induced drag acts at the reference point.** `run()` adds `D_induced` to the
@@ -527,6 +533,58 @@ differs slightly from the analytic mean line of a NACA section.
 * At the default resolution (10 × 10 per section) cambered wings are typically flagged; meeting
   the 1 % threshold on a cambered wing typically needs about 64 chordwise panels. The default
   stays at 10 because the dense influence matrix grows with the square of the panel count.
+
+**Camber slope (#118).** `_camber.camber_line` gives each section's camber line and slope:
+* an airfoil whose coordinates are exactly AeroSandbox's 4-digit generator output for its name
+  (`asb.Airfoil("naca2412")`, which is what `translate` builds for a NACA model airfoil) uses
+  the generator's analytic mean line, the curve the coordinates were built from and the one
+  AVL's `NACA` keyword uses;
+* every other airfoil (coordinates, NACA 5-digit from AeroSandbox's database, the blended
+  sections AeroSandbox interpolates between different airfoils) uses the mean of its two
+  surfaces at equal x, the camber AeroSandbox meshes, with each surface a cubic spline in
+  t = √((x − x_LE)/c) instead of linear. In t a round leading edge is smooth and the trailing
+  edge regular (a θ = arccos(1 − 2x) parameter put a (1 − x)^−½ singularity at the trailing
+  edge: on E387 the slope went from −0.10 to +2.6 within 1 − x < 1e-3, and CL drifted by
+  0.5–0.8 % per doubling). A surface that is not single-valued in x has no slope: the
+  collocation option raises `SolverInputError` and the estimate below is replaced by a flag.
+
+The two camber definitions differ near a round leading edge, where the NACA thickness is
+applied normal to the mean line: the mid-point slope of NACA 2412 coordinates is within 1e-3 of
+the mean line's for x/c 0.3–0.95 and 0.006 lower at 0.1. On an AR-8 rectangular wing (α 2°,
+collocation normals) NACA 2412 entered as coordinates gives CL 0.3451 against 0.3421 from the
+mean line (+0.9 %); on the D12 wing below the panel-mean rule, which meshes the mid-point camber,
+extrapolates (first order, 32 and 64 panels) to 0.3434 against the mean line's 0.3395 (+1.1 %).
+
+**`camber_normals = "collocation"`** (option, not the default). Each panel normal is turned
+about the panel's spanwise axis from the mean-slope normal to the camber slope at its
+collocation point, n' = cos δ n − sin δ ĉ with δ = atan(s·z'(x_c)) − atan(s·Δz/Δx) and
+AeroSandbox's kink stretch s, the δ the estimate uses. The lattice is meshed on the same
+camber line (`_camber.smooth_camber_airfoil`), so each panel's normal and geometry describe one
+curve: on AeroSandbox's piecewise-linear camber of E387 (56 points) the panels near the leading
+edge lie up to 30° off the smooth slope at 128 panels. Measured (CL; spanwise 4 for D12, 8 for
+the AR-8 rectangular wing, α 2°):
+
+| wing, airfoil | rule | 8 | 16 | 32 | 64 | 96 | 128 chordwise panels |
+|---|---|---|---|---|---|---|---|
+| D12 (NACA 2412) | panel mean | 0.32210 | 0.33260 | 0.33782 | 0.34060 | — | 0.34266 |
+| D12 (NACA 2412) | collocation | 0.339664 | 0.339524 | 0.339493 | 0.339482 | — | 0.339499 |
+| AR 8, NACA 2412 | collocation | 0.342292 | 0.342151 | 0.342119 | 0.342109 | 0.342116 | 0.342157 |
+| AR 8, NACA 2412 as coordinates | collocation | 0.345187 | 0.345085 | 0.345086 | 0.345092 | 0.345101 | 0.345144 |
+| AR 8, E387 (TM-4062) | collocation | 0.462284 | 0.461834 | 0.461549 | 0.461462 | 0.461461 | 0.461503 |
+
+On D12 the panel-mean rule's successive differences halve (ratios 2.03, 2.01, 1.88 to
+64 panels, p ≈ 1); the collocation rule's ratios are 28 and 4.45 from 4 to 32 panels
+(p ≈ 2), 16 → 32 −0.009 % against the panel-mean rule's +1.57 %. From 96 to 128 panels every
+row rises by about 1e-4 relative; the uncambered NACA 0012, on which both rules are identical,
+rises the same way (+0.011 % at 128 and +0.028 % at 192 panels against 64), so this comes from
+the lattice at very fine cosine spacing, not from the normals; it is not investigated further
+here. With the option, `lattice_diagnostics` reports ΔCL = ΔCm = 0 and the result carries no
+camber flag. The estimate for the panel-mean rule uses the same slope; against the actual
+difference of the two solves it agrees to < 1 % on NACA 2412 and E387 at 10, 64 and 128 panels,
+where the former h = 1e-6 difference of the piecewise-linear camber had the wrong sign on
+NACA 2412 from 64 panels (+0.0019 against −0.0011). The default stays `"panel_mean"`: changing
+it changes asb.vlm results and benchmark scores, and needs a criterion fixed in advance and
+judged on wings not yet run (#118).
 
 ## Low-aspect-ratio, V-surface, junction and near-plane flags
 These flags mark geometries where a method's coefficients can differ from a refined vortex-lattice

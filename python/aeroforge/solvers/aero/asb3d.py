@@ -7,6 +7,7 @@ in ``docs/modules/aero-adapters.md``.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import itertools
 import math
@@ -40,6 +41,7 @@ from aeroforge.solvers.aero._asb import (
     shift_airplane,
     superposed_sections,
 )
+from aeroforge.solvers.aero._camber import camber_line, smooth_camber_airfoil
 from aeroforge.solvers.base import (
     AnalysisOutput,
     Availability,
@@ -159,6 +161,11 @@ def _scalar(x: Any) -> float:
     return float(a.reshape(()))
 
 
+#: Options every AeroSandbox adapter accepts besides its ``default_options`` keys (read where
+#: they apply; absent means off).
+_EXTRA_OPTIONS = ("allow_uncored_overlap",)
+
+
 class _AsbAdapterBase:
     """Shared implementation; subclasses set ``manifest`` and implement ``_solve``."""
 
@@ -256,6 +263,11 @@ class _AsbAdapterBase:
                 "(AeroSandbox 4.2.10); use asb.vlm or asb.aerobuildup for rotating conditions"
             )
         user_opts = dict(settings.get("options", {}))
+        allowed = {*self.default_options(), *_EXTRA_OPTIONS}
+        bad_keys = sorted(set(user_opts) - allowed)
+        if bad_keys:
+            raise SolverInputError(
+                f"{self.manifest.id}: unknown option(s) {bad_keys}; accepted: {sorted(allowed)}")
         if aircraft is not None and tr.folded:
             check_folded(tr.folded, user_opts, tr_flags, warnings)
         steps = {**DEFAULT_STEPS, **dict(settings.get("steps", {}))}
@@ -279,6 +291,7 @@ class _AsbAdapterBase:
             flags=tr_flags,
             translation_version=translation_version,
         )
+        self._check_options(case.options)
         deflected = apply_controls(airplane, bindings, controls) if controls else airplane
         if not self.supports_controls and any_deflected(deflected):
             raise SolverInputError(
@@ -407,6 +420,10 @@ class _AsbAdapterBase:
     # ---- helpers ----------------------------------------------------------------------------
     def default_options(self) -> dict[str, Any]:
         return {}
+
+    def _check_options(self, options: Mapping[str, Any]) -> None:
+        """Raise ``SolverInputError`` for an invalid option value (keys are checked in
+        :meth:`prepare`)."""
 
     def _control_flags(self, deflected: Any, ref: Reference) -> list[ResultFlag]:
         """Model-form flags for a run with deflected control surfaces (none by default)."""
@@ -1242,7 +1259,8 @@ NONPHYSICAL_CF_FACTOR = 4.0 * math.pi
 #: each panel's normal from its diagonals, i.e. from the mean camber slope over the panel, but
 #: applies it at the ¾-chord collocation point, an O(h) error on curved camber lines (none on
 #: flat ones). ``lattice_diagnostics`` estimates the resulting coefficient errors per run; above
-#: these tolerances the result is flagged unvalidated.
+#: these tolerances the result is flagged unvalidated. ``camber_normals = "collocation"``
+#: (#118) takes the normal from the slope at the collocation point instead.
 FLAG_CAMBER_BC = "asb.vlm_camber_discretisation"
 CAMBER_BC_TOL_CL_REL = 0.01
 CAMBER_BC_TOL_CM = 0.002
@@ -1259,29 +1277,67 @@ def _vlm_meshed_wings(vlm: Any) -> list[Any]:
     return out
 
 
-def _camber_bc_angles(vlm: Any) -> np.ndarray:
+def _camber_bc_angles(vlm: Any, wings: Sequence[Any] | None = None) -> np.ndarray:
     """Per panel (AeroSandbox's face order): the angle between the camber slope at the
-    collocation point and the panel's mean (diagonal) slope, in the section plane, with
-    AeroSandbox's kink stretch of the section normal applied."""
+    collocation point (:func:`aeroforge.solvers.aero._camber.camber_line`) and the panel's
+    mean (diagonal) slope over the meshed camber ``local_camber``, in the section plane, with
+    AeroSandbox's kink stretch of the section normal applied. ``wings``: the wings as meshed
+    (default: :func:`_vlm_meshed_wings`). Raises ``SolverInputError`` for an airfoil whose
+    camber slope is undefined."""
     nc = int(vlm.chordwise_resolution)
     x = np.asarray(vlm.chordwise_spacing_function(0.0, 1.0, nc + 1), dtype=float)
     xc = x[:-1] + 0.75 * np.diff(x)
-    h = 1e-6
+    slopes: dict[int, np.ndarray] = {}
     out = []
-    for w in _vlm_meshed_wings(vlm):
+    for w in (_vlm_meshed_wings(vlm) if wings is None else wings):
         stretch = kink_stretch([xs.xyz_le for xs in w.xsecs])
         rows = []
         for xs, sk in zip(w.xsecs, stretch, strict=True):
             af = xs.airfoil
+            if id(af) not in slopes:
+                line = getattr(af, "_aeroforge_camber_line", None) or camber_line(af)
+                slopes[id(af)] = np.asarray(line.slope(xc), dtype=float)
             z = np.asarray(af.local_camber(x_over_c=x), dtype=float)
             mean = np.diff(z) / np.diff(x)
-            at_c = (np.asarray(af.local_camber(x_over_c=xc + h), dtype=float)
-                    - np.asarray(af.local_camber(x_over_c=xc - h), dtype=float)) / (2 * h)
-            rows.append(np.arctan(sk * at_c) - np.arctan(sk * mean))
+            rows.append(np.arctan(sk * slopes[id(af)]) - np.arctan(sk * mean))
         strips = [0.5 * (rows[i] + rows[i + 1]) for i in range(len(rows) - 1)]
         half = np.concatenate(strips) if strips else np.zeros(0)
         out.append(np.concatenate([half, half]) if w.symmetric else half)
     return np.concatenate(out)
+
+
+def _smooth_camber_wing(wing: Any, cache: dict[int, Any]) -> Any:
+    """Shallow copy of ``wing`` whose sections mesh :func:`camber_line`'s z(x)
+    (:func:`smooth_camber_airfoil`); ``cache`` maps airfoil id → its copy."""
+    xsecs = []
+    for xs in wing.xsecs:
+        af = xs.airfoil
+        if id(af) not in cache:
+            cache[id(af)] = (af, smooth_camber_airfoil(af))
+        x2 = copy.copy(xs)
+        x2.airfoil = cache[id(af)][1]
+        xsecs.append(x2)
+    out = copy.copy(wing)
+    out.xsecs = xsecs
+    return out
+
+
+def _rotated_normals(nn: np.ndarray, delta: np.ndarray, fl: np.ndarray, bl: np.ndarray,
+                     br: np.ndarray, fr: np.ndarray) -> np.ndarray:
+    """Panel normals ``nn`` turned by ``delta`` (rad, nose-up camber slope positive) about the
+    panel's spanwise axis: n' = cos δ n − sin δ ĉ, ĉ the panel's chordwise direction made
+    normal to n."""
+    chat = 0.5 * ((bl - fl) + (br - fr))
+    chat = chat - np.sum(chat * nn, axis=1)[:, None] * nn
+    chat = chat / np.linalg.norm(chat, axis=1)[:, None]
+    return np.cos(delta)[:, None] * nn - np.sin(delta)[:, None] * chat
+
+
+#: ``asb.vlm`` ``camber_normals`` values. ``"panel_mean"``: AeroSandbox's normal from the
+#: panel diagonals (the mean camber slope over the panel), first order in the chordwise panel
+#: size on cambered surfaces. ``"collocation"``: that normal turned to the camber slope at the
+#: ¾-chord collocation point (:func:`_camber_bc_angles`); the mesh is unchanged.
+CAMBER_NORMALS = ("panel_mean", "collocation")
 
 
 #: Rows of the influence matrix built per block by :class:`LeanVortexLattice` (each block's
@@ -1378,11 +1434,17 @@ def lean_vortex_lattice_class() -> Any:
     class LeanVortexLattice(asb.VortexLatticeMethod):
         def run(self) -> dict[str, Any]:
             flv, blv, brv, frv, ite = [], [], [], [], []
+            colloc_normals = getattr(self, "camber_normals", "panel_mean") == "collocation"
+            meshed: list[Any] = []
+            smooth: dict[int, Any] = {}
             for wing in self.airplane.wings:
                 if self.spanwise_resolution > 1:
                     wing = wing.subdivide_sections(
                         ratio=self.spanwise_resolution,
                         spacing_function=self.spanwise_spacing_function)
+                if colloc_normals:
+                    wing = _smooth_camber_wing(wing, smooth)
+                meshed.append(wing)
                 points, faces = wing.mesh_thin_surface(
                     method="quad", chordwise_resolution=self.chordwise_resolution,
                     chordwise_spacing_function=self.chordwise_spacing_function,
@@ -1397,6 +1459,9 @@ def lean_vortex_lattice_class() -> Any:
             cross = np.cross(fr - bl, fl - br)
             cross_norm = np.linalg.norm(cross, axis=1)
             normals = cross / cross_norm.reshape(-1, 1)
+            if colloc_normals:
+                normals = _rotated_normals(normals, _camber_bc_angles(self, meshed),
+                                           fl, bl, br, fr)
             lv = 0.75 * fl + 0.25 * bl
             rv = 0.75 * fr + 0.25 * br
             centers = (lv + rv) / 2
@@ -1482,7 +1547,7 @@ def strip_offset_ratio(vlm: Any) -> float:
     return float(np.min(width[pos] / off[pos])) if np.any(pos) else math.inf
 
 
-def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float]:
+def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, Any]:
     """Lattice diagnostics of a solved ``VortexLatticeMethod`` (no change to its result).
 
     * ``cond``: 1-norm condition number estimate (LAPACK ``dgecon`` on the LU factors) of the
@@ -1494,6 +1559,9 @@ def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float
       mean: δΓ = A⁻¹(−V·δn − (A_δn) Γ) with the same LU factors, forces by Kutta–Joukowski
       with the freestream (δF = ρ Σ δΓ V × l), axes and moment reference as AeroSandbox's,
       coefficients on ``s_ref`` / ``c_ref`` as the adapter's (``coefficients_from_body``).
+      The slope is :func:`aeroforge.solvers.aero._camber.camber_line`'s. Zero when the
+      lattice was solved with ``camber_normals = "collocation"``; NaN, with the reason in
+      ``camber_note``, when a section's camber slope is undefined.
     """
     import scipy.linalg as sla
     from aerosandbox.aerodynamics.aero_3D.singularities.uniform_strength_horseshoe_singularities import (
@@ -1523,19 +1591,24 @@ def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float
         anorm = float(np.abs(aic).sum(axis=0).max())
         lu = sla.lu_factor(aic, overwrite_a=True, check_finite=False)
     rcond = float(sla.lapack.dgecon(lu[0], anorm, norm="1")[0])
-    out = {"cond": math.inf if rcond <= 0.0 else 1.0 / rcond, "n_panels": float(len(c)),
+    out: dict[str, Any] = {"cond": math.inf if rcond <= 0.0 else 1.0 / rcond,
+                           "n_panels": float(len(c)),
            "strip_ratio": strip_offset_ratio(vlm), "dCL": 0.0, "dCm": 0.0}
 
-    delta = _camber_bc_angles(vlm)
+    if getattr(vlm, "camber_normals", "panel_mean") == "collocation":
+        return out  # the normals already follow the collocation-point slope
+    try:
+        delta = _camber_bc_angles(vlm)
+    except SolverInputError as e:  # a camber slope is undefined: no estimate, flagged
+        out["dCL"] = out["dCm"] = math.nan
+        out["camber_note"] = str(e)
+        return out
     if len(delta) != len(c) or not np.any(delta):
         return out
     fl, bl = np.asarray(vlm.front_left_vertices, float), np.asarray(vlm.back_left_vertices, float)
     fr, br = (np.asarray(vlm.front_right_vertices, float),
               np.asarray(vlm.back_right_vertices, float))
-    chat = 0.5 * ((bl - fl) + (br - fr))
-    chat -= np.sum(chat * nn, axis=1)[:, None] * nn
-    chat /= np.linalg.norm(chat, axis=1)[:, None]
-    dn = (np.cos(delta)[:, None] - 1.0) * nn - np.sin(delta)[:, None] * chat
+    dn = _rotated_normals(nn, delta, fl, bl, br, fr) - nn
     vfs = np.asarray(vlm.freestream_velocities, dtype=float)
     rhs = -np.sum(vfs * dn, axis=1) - np.sum(v_ind * dn, axis=1)
     dgam = sla.lu_solve(lu, rhs, check_finite=False)
@@ -1554,7 +1627,7 @@ def lattice_diagnostics(vlm: Any, s_ref: float, c_ref: float) -> dict[str, float
     return out
 
 
-def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list[ResultFlag]:
+def lattice_flags(diag: Mapping[str, Any], cl: float, adapter_id: str) -> list[ResultFlag]:
     """Flags from :func:`lattice_diagnostics` (worst condition over the run)."""
     flags = []
     six = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -1573,16 +1646,26 @@ def lattice_flags(diag: Mapping[str, float], cl: float, adapter_id: str) -> list
             "lifting surface in another's trailing-leg plane. Reduce the spanwise resolution, "
             "pass AeroForge geometry, or change the geometry.", six))
     dcl, dcm = diag["dCL"], diag["dCm"]
-    if abs(dcl) > CAMBER_BC_TOL_CL_REL * abs(cl) or abs(dcm) > CAMBER_BC_TOL_CM:
+    if not (math.isfinite(dcl) and math.isfinite(dcm)):
+        flags.append(ResultFlag(
+            FLAG_CAMBER_BC,
+            f"{adapter_id}: the chordwise discretisation error on cambered surfaces could not "
+            f"be estimated: {diag.get('camber_note', 'camber slope undefined')}. AeroSandbox "
+            "applies each panel's mean camber slope at its ¾-chord collocation point, an error "
+            "first order in the chordwise panel size.", six))
+    elif abs(dcl) > CAMBER_BC_TOL_CL_REL * abs(cl) or abs(dcm) > CAMBER_BC_TOL_CM:
         flags.append(ResultFlag(
             FLAG_CAMBER_BC,
             f"{adapter_id}: chordwise discretisation error on cambered surfaces, estimated "
             f"ΔCL {dcl:+.4f} ({dcl / cl * 100 if cl else math.inf:+.2f} %), ΔCm {dcm:+.4f} "
-            f"(tolerance {CAMBER_BC_TOL_CL_REL * 100:g} % of CL, {CAMBER_BC_TOL_CM:g} in Cm). "
+            f"(tolerance {CAMBER_BC_TOL_CL_REL * 100:g} % of CL, {CAMBER_BC_TOL_CM:g} in Cm), "
+            "against normals taken from the camber slope at each collocation point. "
             "AeroSandbox applies each panel's mean camber slope at its ¾-chord collocation "
             "point, a first-order error in the chordwise panel size (uncambered "
             "surfaces converge at second order). The error halves when "
-            "chordwise_resolution doubles" + _camber_refinement_hint(dcl, dcm, cl) + ".", six))
+            "chordwise_resolution doubles" + _camber_refinement_hint(dcl, dcm, cl)
+            + "; camber_normals='collocation' removes it (second order on the study wings).",
+            six))
     return flags
 
 
@@ -1655,12 +1738,23 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             "dense O(N²) influence matrix built every call (memory ≈ N² float64: 0.5 GiB at "
             "N 8192, built in row blocks and factorised once; the lattice diagnostics reuse the "
             "factorisation: +25 % of the solve time at N 8192)",
-            "cambered surfaces converge at first order in the chordwise panel size: AeroSandbox "
-            "takes each panel normal from the mean camber slope over the panel but applies it "
-            "at the ¾-chord collocation point (NACA 2412, AR 10: CL 5.0 % low at the default "
-            "10 cosine-spaced chordwise panels, 16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
+            "with the default camber_normals='panel_mean', cambered surfaces converge at first "
+            "order in the chordwise panel size: AeroSandbox takes each panel normal from the "
+            "mean camber slope over the panel but applies it at the ¾-chord collocation point "
+            "(NACA 2412, AR 10: CL 5.0 % low at the default 10 cosine-spaced chordwise panels, "
+            "16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
             f"({FLAG_CAMBER_BC}) above {CAMBER_BC_TOL_CL_REL * 100:g} % of CL or "
-            f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected",
+            f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected. "
+            "camber_normals='collocation' takes each normal from the camber slope at the "
+            "collocation point and meshes the same camber line (NACA 2412 wing of "
+            "docs/modules/aero-adapters.md, spanwise 4: 16 and 32 panels 0.009 % apart instead "
+            "of 1.57 %)",
+            "camber line: an unmodified AeroSandbox NACA 4-digit section uses its analytic "
+            "mean line in the collocation normals and the discretisation estimate; every other "
+            "section the mean of its two surfaces at equal x (as AeroSandbox meshes it), "
+            "spline-interpolated. The two definitions differ near a round leading edge: "
+            "NACA 2412 entered as coordinates gives CL 0.9 % above the analytic mean line "
+            "(AR 8, α 2°, 16–128 panels)",
             "roll damping Cl_p converges slowly with spanwise lattice refinement on tapered "
             "swept wings: against AVL 3.52 it differs by 3.4 % at 16 × 16 panels per section "
             "and agrees within 3 % only at finer spanwise lattices; the default 10 × 10 lattice "
@@ -1677,7 +1771,13 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
 
     def default_options(self) -> dict[str, Any]:
         return {"spanwise_resolution": 10, "chordwise_resolution": 10,
-                "align_trailing_vortices_with_wind": False}
+                "align_trailing_vortices_with_wind": False, "camber_normals": "panel_mean"}
+
+    def _check_options(self, options: Mapping[str, Any]) -> None:
+        if options["camber_normals"] not in CAMBER_NORMALS:
+            raise SolverInputError(
+                f"{self.manifest.id}: camber_normals must be one of {list(CAMBER_NORMALS)}, "
+                f"got {options['camber_normals']!r}")
 
     def _geometry_flags(self, deflected: Any, case: AsbCase) -> list[ResultFlag]:
         if case.translation_version is not None:  # unfolded tip to tip
@@ -1706,6 +1806,7 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             chordwise_resolution=int(options["chordwise_resolution"]),
             align_trailing_vortices_with_wind=bool(options["align_trailing_vortices_with_wind"]),
         )
+        vlm.camber_normals = options["camber_normals"]
         res = vlm.run()
         out = self._finish(res, fc, ref, opp)
         check_physical(out["coeffs"], float(np.sum(vlm.areas)), ref.S, self.manifest.id)

@@ -92,7 +92,9 @@ class SpanLoadNode(AnalysisNode):
     """Spanwise lift distribution of one wing from a span-loading solver adapter (asb.vlm)."""
 
     type_id = "aero.span_load"
-    version = "1"
+    #: 2: AeroSandbox adapter v6 (#118: camber_normals option, camber-discretisation
+    #: flag estimate, unknown solver options refused)
+    version = "2"
     #: what the AeroSandbox translation uses (rotors, gear and engines are ignored by it)
     reads = ("/meta", "/geometry/reference", "/geometry/wings", "/geometry/bodies", "/airfoils")
     produces = SpanLoadOutput
