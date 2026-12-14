@@ -66,8 +66,12 @@ float TF→SS conversion) is a modelling error, outside this computation.
   `(2^−k₁, 2^k₂)` (Cauchy bounds). It splits geometrically at powers of two first, so roots
   spread over thousands of binades cost a logarithmic number of steps, and then bisects each
   octave dyadically (Vincent–Collins–Akritas). Roots are refined by exact bisection. **No crossing can be missed:** every
-  real root of the polynomial is isolated. `w = 0` and the Nyquist frequency are phase
-  crossings when `L` is finite, real and negative there, decided exactly. Boundary poles
+  real root of the polynomial is isolated. `w = 0`, the Nyquist frequency (discrete) and
+  `w = ∞` (continuous, where `L(∞) = D`) are phase crossings when `L` is finite, real and
+  negative there, decided exactly. At `w = ∞` the leading coefficient of the closed-loop
+  polynomial `den + g·num` vanishes at `g = −1/D`, where a closed-loop pole passes through
+  infinity, so `−1/D` is a gain margin (the eq. 2 loop of Seiler, Packard & Gahinet 2020 has
+  `gU = 2.11` there; python-control's `stability_margins` does not report it). Boundary poles
   (`Crossovers.axis_poles`) are excluded (Nyquist indentation).
 - **Brackets and margin intervals**.
   - Frequency brackets are `√x` of the isolating interval, rounded outwards. This is proven
@@ -228,7 +232,8 @@ flag `peak_failed`, not raised.
   exception.
 - **Gain margin**: `1/|L(w_pc)|`; the phase crossover closest to 1 in log terms is reported
   (`< 1` ⇒ a gain *reduction* destabilises, typical of conditionally stable loops with
-  integrators). Exact ties go to the lowest frequency.
+  integrators). Exact ties go to the lowest frequency. `omega_pc = inf` is the `w = ∞`
+  crossing of a continuous loop with `D < 0`.
 - **Phase margin**: `180° + arg L(w_gc)` wrapped to (−180°, 180°]. The crossover with the
   smallest `|PM|` is reported. Crossovers whose `|PM|` is within `PM_TIE_DEG = 1e-9` of the
   smallest are ties, and go to the lowest frequency. A negative value means the

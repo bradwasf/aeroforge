@@ -87,7 +87,8 @@ Floating-point crossover search (:func:`crossings`, ``n > 20``)
    between them are flagged ``crossing_unresolved`` and nothing is reported there.
 7. **Phase crossings** need ``Re L < -err`` at the root; an undecidable side is flagged
    ``crossing_unresolved`` (endpoints ``w = 0`` and Nyquist included), except within
-   ``1e-6`` of a boundary zero of ``L``.
+   ``1e-6`` of a boundary zero of ``L``. A continuous loop with ``D < 0`` has a phase
+   crossing at ``w = inf`` (``L(inf) = D``, GM ``-1/D``).
 8. **Poles on the stability boundary** (``|Re lambda| <= 1e-10 |lambda|`` or ``||z| - 1| <=
    1e-10``, eigenvalue or cluster mean, PBH-minimal) are excluded (Nyquist indentation).
 
@@ -1654,9 +1655,18 @@ def _float_crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
 
     g_x, g_b = pack(gc)
     p_x, p_b = pack(pc)
+    # continuous loop, w -> inf: L -> D (real for a SISO realisation); D < 0 is a phase
+    # crossing with GM -1/D, where a closed-loop pole passes through infinity (exact-path
+    # convention, aeroforge.control.exact). L(inf) = D exactly: no evaluation error.
+    inf_pc = not r.dt and D.real < 0
     Lg, eg = r.with_error(g_x) if g_x.size else (np.array([], complex), np.array([]))
     Lp, ep = r.with_error(p_x) if p_x.size else (np.array([], complex), np.array([]))
     Lg, Lp = Lg + D, Lp + D
+    if inf_pc:
+        p_x = np.append(p_x, math.inf)
+        p_b = np.vstack([p_b, [math.inf, math.inf]])
+        Lp = np.append(Lp, complex(D))
+        ep = np.append(ep, 0.0)
     return CrossingSet(g_x, p_x, rng, axis, int(W.size), g_b, p_b, tuple(flags), eval_error,
                        Lg, Lp, _float_margin_bounds(Lg, eg, "gain"),
                        _float_margin_bounds(Lp, ep, "phase"), "float")

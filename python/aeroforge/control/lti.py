@@ -508,7 +508,9 @@ class Margins:
         ``|PM|`` within ``PM_TIE_DEG`` of the smallest are ties, resolved to the lowest
         crossover frequency.
     omega_gc, omega_pc : float
-        Gain- / phase-crossover frequencies of those margins, rad/s (``nan`` if none).
+        Gain- / phase-crossover frequencies of those margins, rad/s (``nan`` if none;
+        ``omega_pc = inf`` for the crossing at ``w = inf`` of a continuous loop with
+        ``D = L(inf) < 0``, GM ``-1/D``).
     delay_margin : float
         ``min_i (PM_i mod 360 deg) / w_gc,i`` in s (0 if the closed loop is unstable).
     ms, mt : float
@@ -614,8 +616,8 @@ def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
     Larger loops: the floating-point search of :mod:`aeroforge.control.frequency` (log grid
     bounded by the loop gain, pencil seeds, resonance refinement, Brent polishing of sign
     changes resolved against an error estimate), flagged ``unverified``. ``n_grid`` is the size
-    of its base log grid. ``w = 0`` and (discrete) the Nyquist frequency are checked for real
-    negative ``L``; poles of ``L`` on the stability boundary are excluded (contour indentation).
+    of its base log grid. ``w = 0``, (discrete) the Nyquist frequency and (continuous)
+    ``w = inf``, where ``L = D``, are checked for real negative ``L``; poles of ``L`` on the stability boundary are excluded (contour indentation).
 
     Emits :class:`aeroforge.control.frequency.NumericalConditioningWarning` for every flag.
     """
