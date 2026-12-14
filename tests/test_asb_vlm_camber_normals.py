@@ -233,8 +233,11 @@ def test_avl_lattice_keys_are_accepted_with_a_warning(adapter):
         return execute(
             default_registry().get(adapter),
             {"airplane": ap, "moment_ref_struct": [0.25, 0.0, 0.0]},
-            {"conditions": [FlightCondition(velocity=30.0, alpha=math.radians(2.0))],
-             "options": options})
+            {
+                "conditions": [FlightCondition(velocity=30.0, alpha=math.radians(2.0))],
+                "options": options,
+            },
+        )
 
     out = go({"nchord": 16, "nspan": 32})
     ref = go({})
