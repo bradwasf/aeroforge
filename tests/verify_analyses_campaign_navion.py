@@ -1,7 +1,7 @@
-"""Navion M2 slice: where its 11 disagreements with the published data come from.
+"""Navion M2 slice: where its disagreements with the published data come from.
 
 The slice (``examples/navion_slice.py``) compares AVL-derived derivatives, the 6-DOF trim and
-modes with Teper (NASA CR-96008, Section X) and Suit (NASA TN D-6643) and reports 11 of 27
+modes with Teper (NASA CR-96008, Section X) and Suit (NASA TN D-6643) and reports 10 of 27
 quantities outside their bands. These tests separate defects of the comparison chain from
 conflicts between the two published sets and from model-form limits of the lattice:
 
@@ -13,8 +13,8 @@ conflicts between the two published sets and from model-form limits of the latti
 * N-D2  planform and control areas of the deck against Suit Table I (TN D-6643 p.20).
 * N-D3  the reference side (Teper Cm_δe from Mδe, δa sign flip, the bands).
 * N-D4  −Cm_δe/CL_δe against the tail arm (10 %).
-* N-D5  nearest-airfoil substitution at the inserted aileron sections against a blended camber
-        line (threshold 0.05° α_trim, 10 % of a band).
+* N-D5  the inserted aileron sections as written against this file's own blended camber line
+        (threshold 0.05° α_trim, 10 % of a band); issue #173 (nearest airfoil) fixed.
 * N-D6  dependence of the deck's trim on where wing sections are placed: AVL interpolates
         incidence and camber chord-weighted between sections (amake.f), the model linearly in η.
 * N-R   the slice value within 25 % of Suit's set (TN D-6643, a different loading, CG and speed
@@ -267,10 +267,6 @@ def test_nd4_elevator_pair_matches_the_tail_arm(deriv: dict[str, Any],
 
 
 # ============================================================================== N-D5
-@pytest.mark.xfail(strict=True, reason=(
-    "defect (issue #173): aircraft_to_avl gives the sections it inserts at the aileron breaks "
-    "the nearer airfoil (NACA 6410) instead of the model's 4415→6410 blend; with the blended "
-    "camber AVL trims 0.30° higher (−0.466° → −0.166°), above the 0.05° threshold"))
 def test_nd5_inserted_sections_keep_the_blended_camber(deck: Path, deriv: dict[str, Any],
                                                        ex: Any, surfaces: dict[str, dict],
                                                        tmp_path: Path) -> None:
@@ -289,7 +285,10 @@ def test_nd5_inserted_sections_keep_the_blended_camber(deck: Path, deriv: dict[s
             surf = text[i + 1].strip()
         if surf == "wing" and ln.strip().upper().startswith("SECT"):
             sec_in_wing += 1
-        if surf == "wing" and ln.strip().upper() == "NACA" and sec_in_wing in (1, 2):
+        # the inserted sections' airfoil (NACA keyword before #173, AFILE since) is replaced
+        # by this file's own blend
+        if (surf == "wing" and ln.strip().upper() in ("NACA", "AFILE")
+                and sec_in_wing in (1, 2)):
             t = etas[sec_in_wing - 1]
             name = f"blend{sec_in_wing}.dat"
             H.blended_afile(var / name, "4415", "6410", t)
@@ -458,7 +457,9 @@ def test_nr_disagreements_against_suit_set(ex: Any, run: dict[str, Any],
     rows = {r["quantity"]: r for r in run["summary"]["validation"]["rows"]}
     dis = sorted(q for q, r in rows.items() if r["status"] == "disagree")
     print(f"N-R disagreements ({len(dis)}): {dis}")
-    assert len(dis) == 11
+    # 11 before the fix of issue #173: α_trim (−0.466° with the nearest airfoil at the inserted
+    # aileron sections) left the disagreements at −0.166° with the blended camber
+    assert len(dis) == 10
     within_suit = {}
     for q in dis:
         r = rows[q]
