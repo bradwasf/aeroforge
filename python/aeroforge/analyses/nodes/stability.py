@@ -40,6 +40,13 @@ class StabilitySettings(Frozen):
     x_cg_aft_limit: float | None = None
 
 
+#: Sweep solvers (adapter ids) that analyse each lifting surface in isolation: no wing→tail
+#: downwash, so a tail's contribution to C_L,α and C_m,α is not reduced by (1 − dε/dα) and the
+#: neutral point lies aft of the true one (issue #174: Navion 57 % MAC against AVL's 50 %).
+NO_DOWNWASH_SOLVERS = ("asb.aerobuildup",)
+#: Wing roles that sit in another surface's downwash (or put the main wing in their upwash).
+DOWNWASH_ROLES = ("horizontal_tail", "v_tail", "canard")
+
 EstM = estimate_type("m")
 EstOne = estimate_type("1")
 
@@ -67,7 +74,7 @@ class StabilityOutput(Frozen):
 
 class StaticStabilityNode(AnalysisNode):
     type_id = "stability.static"
-    version = "4"
+    version = "5"
     needs = ("aero_sweep", "mass")
     reads = ("/geometry/wings/*", "/geometry/reference")
     produces = StabilityOutput
@@ -111,7 +118,25 @@ class StaticStabilityNode(AnalysisNode):
             "inherits the aero solver's model-form uncertainty (unquantified until "
             "benchmarked); linear moment transfer neglects drag and vertical offsets"
         )
-        validity: Validity = "unvalidated" if linear else "outside_domain"
+        solver_id = str(getattr(ctx.input("aero_sweep"), "solver", "")).split(" ")[0]
+        roles = sorted({
+            str(w.get("role"))
+            for w in ctx.match("/geometry/wings/*").values()
+            if w.get("role") in DOWNWASH_ROLES
+        })
+        downwash_ok = True
+        if solver_id in NO_DOWNWASH_SOLVERS and roles:
+            downwash_ok = False
+            ctx.flag_domain(
+                "wing_tail_downwash",
+                None,
+                message=f"the aero_sweep solver {solver_id!r} analyses each lifting surface in "
+                f"isolation (no wing→tail downwash), but the model has a {', '.join(roles)}: "
+                "the tail's lift slope is not reduced by (1 − dε/dα), so the neutral point is "
+                "aft of the true one and the static margin is too large. Feed the node from a "
+                "sweep that models the wake (e.g. aero.sweep with solver 'avl')",
+            )
+        validity: Validity = "unvalidated" if linear and downwash_ok else "outside_domain"
         margins = []
         for row, mc in zip(rows, mass_cases, strict=True):
             # Upstream domain propagation: a mass case outside its domain (e.g. heavier than MTOM)

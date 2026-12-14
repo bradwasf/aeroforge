@@ -655,22 +655,44 @@ def test_a3_neutral_point_against_published_navion(run: dict[str, Any], surfaces
     np_avl = (deriv["neutral_point_x"] - x_lemac) / mac
     np_static = (run["results"]["static_stability"]["outputs"]["neutral_point_x"] - x_lemac) / mac
     print(f"A3 CG {cg_pct:.4f} MAC (Teper 0.295); x_np AVL lattice {np_avl:.4f}, "
-          f"stability.static (AeroBuildup sweep) {np_static:.4f}; Suit FTC I 0.428, Teper 0.449")
+          f"stability.static (AVL sweep) {np_static:.4f}; Suit FTC I 0.428, Teper 0.449")
     assert cg_pct == pytest.approx(0.295, abs=2e-3)
     assert abs(np_avl - 0.449) <= 0.02 or abs(np_avl - 0.428) <= 0.02
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "issue #174: the fixed-wing template's stability.static uses the AeroBuildup α sweep, which "
-    "has no wing-to-tail downwash; its neutral point (≈ 57.6 % MAC) is ≈ 0.08 c̄ aft of AVL's "
-    "Xnp for the same model, outside 0.02 c̄"))
 def test_a3t_template_neutral_point_matches_avl_xnp(run: dict[str, Any], deriv: dict[str, Any],
                                                     st_trim: dict[str, float]) -> None:
+    """Issue #174 (strict xfail until fixed): the template's stability.static took the
+    AeroBuildup sweep, which has no wing-to-tail downwash (x_np ≈ 57.6 % MAC, ≈ 0.08 c̄ aft of
+    AVL's Xnp). It now takes the AVL sweep ``aero_lattice``; tolerance unchanged, 0.02 c̄."""
     c = deriv["reference_chord"]
     x_np = run["results"]["static_stability"]["outputs"]["neutral_point_x"]
-    print(f"A3-T x_np template (stability.static, AeroBuildup) {x_np:.5f} m, AVL Xnp "
+    print(f"A3-T x_np template (stability.static, AVL sweep) {x_np:.5f} m, AVL Xnp "
           f"{st_trim['Xnp']:.5f} m, Δ/c̄ {(x_np - st_trim['Xnp']) / c:+.5f}")
+    assert run["results"]["aero_lattice"]["outputs"]["solver"].startswith("avl")
     assert abs(x_np - st_trim["Xnp"]) <= 0.02 * c
+
+
+def test_a3d_template_neutral_point_moves_toward_the_published_band(
+        run: dict[str, Any], surfaces: dict[str, dict], deriv: dict[str, Any]) -> None:
+    """Issue #174. Criterion (stated with the issue's figures known: AeroBuildup 57.4 %, AVL
+    49.7 %, published 42.8–44.9 % MAC): the template's neutral point must be at most half as far
+    aft of the published band's aft edge (Teper 44.9 %) as the neutral point of the AeroBuildup
+    sweep of the same run, fitted the same way. The remaining gap (the lattice has no fuselage)
+    is test_a3_neutral_point_against_published_navion's strict xfail."""
+    from aeroforge.analyses.fixed_wing.stability import fit_longitudinal_slopes, neutral_point
+
+    x_lemac, mac = _wing_mac(surfaces)
+    aero = run["results"]["aero"]["outputs"]
+    sl = fit_longitudinal_slopes(np.asarray(aero["alpha"]), aero["CL"], aero["Cm"],
+                                 aero["moment_ref_x"], (-0.0873, 0.1396))
+    np_buildup = (neutral_point(sl, aero["mac"]) - x_lemac) / mac
+    np_template = (run["results"]["static_stability"]["outputs"]["neutral_point_x"]
+                   - x_lemac) / mac
+    print(f"A3-D x_np AeroBuildup sweep {np_buildup:.4f}, template {np_template:.4f} MAC; "
+          "published 0.428-0.449")
+    assert np_buildup - 0.449 > 0.10  # the issue's starting point (57 % MAC)
+    assert 0.428 - 0.02 <= np_template <= 0.449 + 0.5 * (np_buildup - 0.449)
 
 
 def test_a4_trim_matches_an_avl_trim(run: dict[str, Any], deck: Path, deriv: dict[str, Any],

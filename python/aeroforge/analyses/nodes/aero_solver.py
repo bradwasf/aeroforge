@@ -202,6 +202,9 @@ class SweepSettings(Frozen):
         default_factory=lambda: [-4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0], min_length=3
     )
     """Angles of attack, degrees (body x axis = −structural x)."""
+    options: dict[str, Any] = Field(default_factory=dict)
+    """Adapter-specific options passed through (AVL: ``nchord``, ``nspan``, …), as for
+    ``aero.derivatives``."""
 
 
 class AeroSweepNode(AnalysisNode):
@@ -209,7 +212,7 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
-    version = "1"
+    version = "2"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -238,7 +241,8 @@ class AeroSweepNode(AnalysisNode):
                         delta_isa=cond.delta_isa,
                     )
                     for a in alphas
-                ]
+                ],
+                **({"options": dict(st.options)} if st.options else {}),
             },
         )
         v = out.values

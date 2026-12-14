@@ -253,3 +253,53 @@ def test_nodes_do_not_mutate_model_or_inputs() -> None:
     assert {
         k: json.dumps(v.inputs, sort_keys=True, default=str) for k, v in rep2.records.items()
     } == snap
+
+
+# ------------------------------------------------------------------ issue #174: downwash flag
+def _stability_with_sweep_solver(solver: str, htail_role: str = "horizontal_tail"):
+    """stability.static fed by the stub sweep relabelled as ``solver``; the fixture's tailplane
+    gets the role ``htail_role``."""
+
+    class _Relabelled(stub.StubAeroSweep):
+        type_id = "test.stub_aero_sweep_relabelled"
+
+        def run(self, ctx):  # type: ignore[no-untyped-def]
+            return super().run(ctx).model_copy(update={"solver": solver})
+
+    d = example_aircraft_dict()
+    d["geometry"]["wings"]["htail"]["role"] = htail_role
+    g = AnalysisGraph(
+        [
+            NodeSpec("aero", _Relabelled),
+            NodeSpec("mass", MassBuildupNode),
+            NodeSpec("stability", StaticStabilityNode, inputs={"aero_sweep": "aero"}),
+        ]
+    )
+    rep = Engine(g).run(Aircraft.model_validate(d))
+    rec = rep.records["stability"]
+    assert rec.status == "ok", rec.error
+    return rec
+
+
+def test_static_stability_flags_a_sweep_without_wing_tail_downwash() -> None:
+    """A sweep from AeroBuildup (each surface in isolation) on a model with a horizontal tail:
+    the neutral point and every static margin are outside the domain, with a named flag."""
+    rec = _stability_with_sweep_solver("asb.aerobuildup 4.2.10")
+    flags = [f for f in rec.validity if f.parameter == "wing_tail_downwash"]
+    assert len(flags) == 1 and "horizontal_tail" in (flags[0].message or "")
+    out = rec.outputs
+    assert out["neutral_point"]["validity"] == "outside_domain"
+    assert all(c["static_margin"]["validity"] == "outside_domain" for c in out["cases"])
+
+
+@pytest.mark.parametrize(
+    ("solver", "htail_role"),
+    [("avl 3.52+sha256:0", "horizontal_tail"), ("asb.vlm 4.2.10", "horizontal_tail"),
+     ("asb.aerobuildup 4.2.10", "other")],
+)
+def test_static_stability_downwash_flag_only_where_it_applies(solver, htail_role) -> None:
+    """No flag for a lattice sweep, or for AeroBuildup on a model without a surface in the
+    wing's downwash (the tailplane tagged ``other``)."""
+    rec = _stability_with_sweep_solver(solver, htail_role)
+    assert not [f for f in rec.validity if f.parameter == "wing_tail_downwash"]
+    assert rec.outputs["neutral_point"]["validity"] == "unvalidated"

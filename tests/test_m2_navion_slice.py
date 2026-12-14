@@ -83,14 +83,25 @@ def test_committed_model_is_the_builder_output(build_model: Any, navion: dict[st
 
 
 def test_fixed_wing_template_for_the_navion(navion: dict[str, Any]) -> None:
-    from aeroforge.analyses.nodes.templates import AVL_LATTICE, CL_MAX, fixed_wing_template
+    from aeroforge.analyses.nodes.templates import (
+        AVL_LATTICE,
+        CL_MAX,
+        LATTICE_ALPHA_DEG,
+        fixed_wing_template,
+    )
 
     nodes = {n["name"]: n for n in fixed_wing_template(navion)}
     assert list(nodes) == [
-        "geometry", "mass", "propulsion", "aero", "polar", "static_stability", "derivatives",
-        "dynamics", "simulation", "envelope", "mission",
+        "geometry", "mass", "propulsion", "aero", "polar", "aero_lattice", "static_stability",
+        "derivatives", "dynamics", "simulation", "envelope", "mission",
     ]
     assert nodes["aero"]["solver"] == "asb.aerobuildup"
+    # issue #174: the static stability comes from the AVL lattice (wing downwash at the tail),
+    # not from the AeroBuildup sweep (each surface in isolation)
+    assert nodes["aero_lattice"]["solver"] == "avl"
+    assert nodes["aero_lattice"]["settings"] == {
+        "condition": "nominal", "alpha_deg": LATTICE_ALPHA_DEG, "options": AVL_LATTICE}
+    assert nodes["static_stability"]["inputs"] == {"aero_sweep": "aero_lattice", "mass": "mass"}
     assert nodes["derivatives"]["solver"] == "avl"
     assert nodes["derivatives"]["settings"] == {"condition": "nominal", "options": AVL_LATTICE}
     assert nodes["envelope"]["settings"]["cl_max"] == CL_MAX
@@ -169,8 +180,8 @@ def test_n3_incremental_recompute_after_the_tail_chord_edit(slice_run: dict[str,
     dependants; ``mass.buildup`` and ``propulsion.table`` are served from the cache."""
     st = slice_run["summary"]["steps"]
     assert st["9_change"]["stored_value_m"] == 4.3 * 0.3048  # "4.3 ft", exact conversion
-    dependants = ["aero", "derivatives", "dynamics", "envelope", "geometry", "mission", "polar",
-                  "simulation", "static_stability"]
+    dependants = ["aero", "aero_lattice", "derivatives", "dynamics", "envelope", "geometry",
+                  "mission", "polar", "simulation", "static_stability"]
     assert st["9_change"]["stale"] == dependants
     assert st["10_recompute"] == {"executed": dependants, "cached": ["mass", "propulsion"]}
     cmp_ = st["11_compare"]
