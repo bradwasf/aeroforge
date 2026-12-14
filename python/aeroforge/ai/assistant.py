@@ -413,12 +413,26 @@ class Assistant:
                "model": model, "effort": effort, "mode": sess.mode})
 
         def work() -> None:
-            work_dir = Path(tempfile.mkdtemp(prefix="aeroforge-agent-"))
-            private = Path(tempfile.mkdtemp(prefix="aeroforge-agent-private-"))
-            os.chmod(private, 0o700)
-            token, revoke = self.bridge.register(sess.gateway)
+            # Every way this turn ends emits exactly one ``done`` and then the end marker
+            # (issue #192): setup that fails (a full temp directory, the bridge), a stopped
+            # or refused turn, a ServiceError or any other exception from the driver, even a
+            # BaseException, and a failing cleanup step. ``finish`` sends the one ``done``.
+            sent: list[bool] = []
+
+            def finish(ok: bool, **extra: Any) -> None:
+                if not sent:
+                    sent.append(True)
+                    q.put({"type": "done", "ok": ok, **extra, "provenance": PROVENANCE})
+
+            work_dir: Path | None = None
+            private: Path | None = None
+            revoke: Any = None
             done_flag = threading.Event()
             try:
+                work_dir = Path(tempfile.mkdtemp(prefix="aeroforge-agent-"))
+                private = Path(tempfile.mkdtemp(prefix="aeroforge-agent-private-"))
+                os.chmod(private, 0o700)
+                token, revoke = self.bridge.register(sess.gateway)
                 bridge_file = private / "bridge.json"
                 fd = os.open(bridge_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -456,37 +470,56 @@ class Assistant:
                            "timeout": "the chat reached its wall-time limit",
                            "cancelled": "stopped"}.get(reason, e.message)
                     q.put({"type": "error", "reason": reason, "message": msg})
-                    q.put({"type": "done", "ok": False, "provenance": PROVENANCE,
-                           "session": sess.summary_light()})
+                    finish(False, session=sess.summary_light())
                     return
                 if why.get("reason"):
                     q.put({"type": "error", "reason": why["reason"],
                            "message": sess.limit_hit or why["reason"]})
                 sess.messages += [{"role": "user", "content": message},
                                   {"role": "assistant", "content": result.text}]
-                q.put({"type": "done", "ok": not why.get("reason"), "text": result.text,
-                       "model": result.model, "provenance": PROVENANCE,
-                       "session": sess.summary_light()})
+                finish(not why.get("reason"), text=result.text, model=result.model,
+                       session=sess.summary_light())
             except ServiceError as e:
-                q.put({"type": "error", "reason": e.code, "message": e.message})
-                q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
+                if not sent:
+                    q.put({"type": "error", "reason": e.code, "message": e.message})
+                finish(False)
             except Exception as e:  # never leave the stream hanging
                 log.debug("assistant turn failed", exc_info=True)
-                q.put({"type": "error", "reason": "internal",
-                       "message": f"{type(e).__name__}: {e}"})
-                q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
+                if not sent:
+                    q.put({"type": "error", "reason": "internal",
+                           "message": f"{type(e).__name__}: {e}"})
+                finish(False)
             finally:
-                done_flag.set()
-                revoke()
-                t = holder.get("turn")
-                if t is not None:
-                    t.kill_all()
-                shutil.rmtree(work_dir, ignore_errors=True)
-                shutil.rmtree(private, ignore_errors=True)
-                sess.end_turn()
-                q.put(None)
+                try:
+                    if not sent:  # a BaseException, or an error handler that raised
+                        q.put({"type": "error", "reason": "internal",
+                               "message": "the turn ended unexpectedly"})
+                        finish(False)
+                    done_flag.set()
+                    t = holder.get("turn")
+                    steps: list[Any] = [revoke, t.kill_all if t is not None else None,
+                                        sess.end_turn]
+                    steps[2:2] = [functools.partial(shutil.rmtree, d, ignore_errors=True)
+                                  for d in (work_dir, private) if d is not None]
+                    for step in steps:
+                        if step is None:
+                            continue
+                        try:  # one failing cleanup step must not skip the others
+                            step()
+                        except Exception:
+                            log.warning("assistant turn cleanup failed", exc_info=True)
+                finally:
+                    q.put(None)
 
-        threading.Thread(target=work, name=f"aeroforge-agent-{sess.id[:8]}", daemon=True).start()
+        try:
+            threading.Thread(target=work, name=f"aeroforge-agent-{sess.id[:8]}",
+                             daemon=True).start()
+        except Exception as e:  # no thread (RuntimeError: can't start new thread)
+            sess.end_turn()
+            q.put({"type": "error", "reason": "internal",
+                   "message": f"{type(e).__name__}: {e}"})
+            q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
+            q.put(None)
         try:
             while True:
                 ev = q.get()

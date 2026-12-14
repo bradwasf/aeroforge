@@ -11,7 +11,7 @@ Script::
     {"version": "2.1.0", "auth": true, "user_servers": [], "old_flags": false,
      "steps": [{"call": "create_project", "args": {...}, "save": "p"},
                {"text": "done"}, {"text_from": "r", "path": ["result", "x"]},
-               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}]}
+               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}, {"exit": 3}]}
 
 Everything observable is appended to ``$FAKE_AGENT_LOG`` (JSON lines): argv, the names of
 environment variables, tool results, child pids.
@@ -133,6 +133,9 @@ class Runner:
             elif st.get("foreign"):
                 self.on_foreign()
                 time.sleep(30)
+            elif "exit" in st:  # the agent dies mid-turn (a provider disconnect)
+                log(exiting=st["exit"])
+                os._exit(int(st["exit"]))
         return "\n".join(self.text)
 
 

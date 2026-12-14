@@ -71,7 +71,11 @@ web panel ──NDJSON── POST /api/assistant/chat ── Assistant (aeroforg
   `tool_call` (the authoritative call through the gateway, including refusals), `revision`,
   `project`, `head`, `run` (started/finished), `limit`, `status`, `error`, `done`, and a
   `heartbeat` every second while the agent is silent (clients ignore it).
-  `done.provenance` is always `ai_hypothesis`.
+  `done.provenance` is always `ai_hypothesis`. Every turn ends with exactly one `done`, the
+  last event, however it ends: a normal answer, an error (also in the setup before the agent
+  starts, or a cleanup step that fails), a refused tool, a cancel, a limit or the wall-time
+  limit, the agent process dying, or a turn thread that cannot start. If the event stream
+  itself fails, the HTTP route adds an `error` and the `done` (#192).
 - **Process trees.** Each CLI starts in its own session/process group. Cancel, timeout and
   limits kill the whole tree: descendants (found with `ps`) and the group get SIGTERM, then
   SIGKILL after a grace period; on Windows `taskkill /T /F`. Closing the HTTP stream cancels
