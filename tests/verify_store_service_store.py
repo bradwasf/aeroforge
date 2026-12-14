@@ -342,6 +342,7 @@ def test_s3b_steered_crash_injection_every_point_recovers(tmp_path):
     leftovers = 0
     per_op: dict[str, int] = {}
     kept: dict[str, int] = {}  # staging leftovers still there after the next write
+    orphans = 0
     with ThreadPoolExecutor(2) as pool:
         for op in S3B_OPS:
             for mode in ("op", "half", "nonl"):
@@ -367,6 +368,12 @@ def test_s3b_steered_crash_injection_every_point_recovers(tmp_path):
                             bad, left = _check_recovered(case, known)
                             vs += bad + _check_effects(case, op, base_events)
                             leftovers += len(left)
+                            # an event without its file is a crash state the store allows
+                            # (write-ahead; graph.md: "the file, if present"): counted only
+                            orphans += sum(
+                                1 for e in Project.open(case).events()
+                                if e["event"] == "revision_created"
+                                and not (case / "revisions" / f"{e['revision']}.json").exists())
                             for a in _recovery_actions(case):
                                 actions[a] = actions.get(a, 0) + 1
                             # I5: the store accepts a write after recovery
@@ -384,6 +391,7 @@ def test_s3b_steered_crash_injection_every_point_recovers(tmp_path):
                     assert n < 400, f"{op} {mode}: no completion after {n} crash points"
     print(f"S3b: {cases} crash cases {per_op}; violations: {len(violations)}; "
           f"staging leftovers after recovery: {leftovers}; after the next write: {kept}; "
+          f"revision_created events without their file: {orphans}; "
           f"recovery actions (cases): {actions}")
     assert violations == [], violations[:10]
     assert {"roll_head_forward", "settle_effect", "truncate_torn_tail",
