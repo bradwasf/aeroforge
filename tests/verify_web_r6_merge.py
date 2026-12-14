@@ -17,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = "93f46966193a92d0647661d018d7fcd71431857a"
+MERGE = "66559dfa4259f33614172b03e30c6c3c1690ff8b"  # the merge under re-check
 RESORTED = ["tests/test_dynamics.py", "tests/test_dynamics_recheck_resolution.py",
             "tests/verify_dynamics_bindings.py", "tests/verify_dynamics_navion.py"]
 
@@ -34,8 +35,10 @@ def _git_show(rev: str, path: str) -> str:
 
 @pytest.mark.parametrize("path", RESORTED)
 def test_g12_resorted_dynamics_tests_have_main_s_ast(path):
+    # The property belongs to the merge commit; later legitimate edits of these files (e.g. a
+    # PHYSICS_REVISION bump) must not make it fail, so the merge's own blob is compared.
     theirs = ast.dump(ast.parse(_git_show(MAIN, path)), include_attributes=False)
-    ours = ast.dump(ast.parse((ROOT / path).read_text()), include_attributes=False)
+    ours = ast.dump(ast.parse(_git_show(MERGE, path)), include_attributes=False)
     assert ours == theirs
 
 
