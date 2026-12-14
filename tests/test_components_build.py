@@ -151,6 +151,22 @@ def test_sign_test_refuses_the_repos_own_directories_when_the_checkout_is_in_tem
         sign_test.main([str(clone / "packaging" / "components")])
 
 
+def test_sign_test_refuses_a_differently_cased_path_to_a_checkout_in_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = tmp_path / "aeroforge"
+    (clone / "packaging" / "components").mkdir(parents=True)
+    (clone / ".tools").mkdir()
+    if not (tmp_path / "AEROFORGE").exists():
+        pytest.skip("case-sensitive filesystem: a differently cased path is another directory")
+    monkeypatch.setattr(sign_test, "ROOT", clone)
+    for spelt in ("AeroForge", "AEROFORGE"):
+        assert not sign_test.allowed(tmp_path / spelt / "packaging" / "components")
+        assert not sign_test.allowed(tmp_path / spelt)
+    assert sign_test.allowed(tmp_path / "AeroForge" / ".tools" / "x")
+    assert sign_test.allowed(clone / ".tools" / "x")
+
+
 # ---------------------------------------------------------------------------------------------
 # The committed catalogue
 # ---------------------------------------------------------------------------------------------
