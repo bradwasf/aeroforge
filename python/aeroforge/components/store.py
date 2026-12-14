@@ -39,6 +39,7 @@ import contextlib
 import errno
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -222,6 +223,15 @@ class Store:
     def artifacts(self) -> Path:
         return self.p("artifacts")
 
+    def artifact_path(self, sha256: str, name: str) -> Path:
+        """Where the verified artifact with content hash ``sha256`` is cached:
+        ``artifacts/<sha256>/<name>`` (its signature next to it, ``<name>.minisig``). The cache
+        is keyed by content (issue #106): two artifacts that share a file name but not their
+        content never replace each other, and gc keeps exactly the content a record names."""
+        if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise ValueError(f"not a SHA-256: {sha256!r}")
+        return self.artifacts / sha256 / name
+
     def object_dir(self, sha: str) -> Path:
         return self.objects / sha
 
@@ -257,6 +267,27 @@ class Store:
         with _FileLock(self.p(".lock"), timeout_s):
             self.recover()
             yield self
+
+    @contextlib.contextmanager
+    def try_locked(self) -> Iterator[bool]:
+        """The store's mutation lock if it is free *now*: yields True while it is held, False
+        (without waiting) if another process holds it or the store cannot be locked (missing,
+        read-only). Unlike :meth:`locked`, it neither creates the layout nor runs crash
+        recovery, so a read path can use it for a small best-effort write (registering a
+        project lock) without ever stalling behind an install or a gc (issue #106)."""
+        if not self.p("store.json").is_file():
+            yield False
+            return
+        lock = _FileLock(self.p(".lock"), 0.0)
+        try:
+            lock.__enter__()
+        except (ComponentError, OSError):
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            lock.__exit__(None, None, None)
 
     @contextlib.contextmanager
     def index_lock(self, timeout_s: float = 120.0) -> Iterator[None]:

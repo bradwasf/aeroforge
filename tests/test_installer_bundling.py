@@ -145,13 +145,16 @@ def _fake_site(tmp_path: Path, name: str, version: str, metadata_extra: str = ""
     return site
 
 
-def test_b2_real_policy_matplotlib_blocks_both_installer_tools(tmp_path):
+def test_b2_real_policy_matplotlib_blocks_both_installer_tools(tmp_path, monkeypatch):
     """matplotlib 3.11.2 with its unlicensed AFM metrics (fonts/afm, `bundle_exclude` since the
     2026-12-11 review that replaced `bundling = "needs-review"`) blocks both tools; the copy
-    stripped as the runtime build strips it passes."""
-    real = la.Policy.load()
-    ov = real.find_override("python", "matplotlib", "3.11.2")
-    assert ov is not None and ov.bundle_exclude, "premise: fonts/afm is excluded from bundles"
+    stripped as the runtime build strips it passes.
+
+    The real policy pins matplotlib's RECORD (without its `bundle_exclude` paths, issue #94
+    item 9), and the fake files below are not the real wheel: the pin is re-made for them as a
+    reviewer would make it, everything else of the real policy is kept."""
+    import tomllib
+
     site = _fake_site(tmp_path, "matplotlib", "3.11.2")
     info = site / "matplotlib-3.11.2.dist-info"
     (info / "WHEEL").write_text("Wheel-Version: 1.0\nTag: cp313-cp313-macosx_11_0_arm64\n")
@@ -161,6 +164,18 @@ def test_b2_real_policy_matplotlib_blocks_both_installer_tools(tmp_path):
     (info / "RECORD").write_text("matplotlib/mpl-data/fonts/afm/pagd8a.afm,,\n"
                                  "matplotlib-3.11.2.dist-info/METADATA,,\n"
                                  "matplotlib-3.11.2.dist-info/WHEEL,,\n")
+    tag = "cp313-cp313-macosx_11_0_arm64"
+    ov = la.Policy.load().find_override("python", "matplotlib", "3.11.2")
+    assert ov is not None and ov.bundle_exclude, "premise: fonts/afm is excluded from bundles"
+    digest = la.check_installed_record(info).digest_without(
+        [e["path"] for e in ov.exclusions([tag])])
+    raw = tomllib.loads((REPO / "licenses" / "policy.toml").read_text(encoding="utf-8"))
+    o = next(o for o in raw["override"] if o["name"] == "matplotlib")
+    pinned = [w for w in o["wheels"] if w["tag"] == tag]
+    assert len(pinned) == 1 and "record" in pinned[0], "the real policy pins matplotlib's RECORD"
+    pinned[0]["record"] = digest
+    real = la.Policy.from_dict(raw, lock_path=REPO / "uv.lock")
+    monkeypatch.setattr(la.Policy, "load", classmethod(lambda cls, *a, **k: real))
 
     def audit():
         return la.audit_environment(real, REPO, distributions=[im.PathDistribution(info)])

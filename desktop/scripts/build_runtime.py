@@ -9,7 +9,7 @@ locked wheels of AeroForge's base + ``server`` + ``report`` dependencies, instal
     desktop/scripts/build_runtime.py [--out desktop/runtime] [--extra-package DIR ...]
 
 ``--extra-package`` is for the lifecycle test only (it adds a test plugin); release builds
-never pass it, and the release workflow checks the runtime manifest for it.
+never pass it, and ``scripts/release/build_target.sh`` checks the runtime manifest for it.
 
 Licence gate: after installing, the runtime's own site-packages is audited with
 ``scripts/license_audit.py`` and the build stops, naming each package, if the bundle would carry

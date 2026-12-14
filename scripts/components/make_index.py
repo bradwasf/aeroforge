@@ -11,7 +11,8 @@ Artifact URLs: official releases are GitHub Releases assets of ``bradwasf/aerofo
 in the release ``components-<id>-<version>-r<revision>`` and its ``signature`` the name of its
 ``.minisig`` next to it. ``--urls relative`` (the default with ``--test``) writes bare names
 resolved against the index URL, for a local test server. ``release-plan.json`` lists, per
-release tag, the assets to upload (design §10.1); nothing is uploaded or tagged here.
+release tag, the assets to upload in upload order (design §10.1); nothing is uploaded or tagged
+here (``upload_release.py`` is the maintainer's upload step).
 
 Refusals:
 * fragments with a non-installable licence verdict (unless ``--allow-blocked``, which keeps them
@@ -171,11 +172,14 @@ def main(argv: list[str] | None = None) -> int:
 
 def release_plan(manifests: list[dict[str, Any]], index_version: int, keyset_version: int,
                  urls: str) -> dict[str, Any]:
-    """Which assets go into which GitHub release (design §10.1). Signatures are made
-    after this script (maintainer, offline); they are listed so the upload is complete."""
-    index_assets = ["index.json", "index.json.minisig"]
+    """Which assets go into which GitHub release (design §10.1), in upload order
+    (``upload_release.py``). Signatures are made after this script (maintainer, offline); they
+    are listed so the upload is complete. The index release ends with ``index.json.minisig``
+    and then ``index.json`` (issue #106 O3)."""
+    index_assets: list[str] = []
     for v in range(2, keyset_version + 1):
         index_assets += [f"keyset-{v}.json", f"keyset-{v}.json.minisig"]
+    index_assets += ["index.json.minisig", "index.json"]
     releases = [{"tag": distribution.INDEX_TAG, "replace_assets": True, "assets": index_assets},
                 {"tag": distribution.index_snapshot_tag(index_version), "replace_assets": False,
                  "assets": index_assets}]

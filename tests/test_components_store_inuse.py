@@ -132,7 +132,7 @@ def test_gc_keeps_a_version_in_use_and_a_later_gc_removes_it(
     assert _state(tmp_path / "store")["txn"] == 0
     assert all(r.status == "ok" for r in m.verify())
     # its cached artifact is kept while the version is installed
-    assert recs[0]["artifact"]["name"] in {p.name for p in m.store.artifacts.iterdir()}
+    assert m.store.artifact_path(recs[0]["artifact"]["sha256"], recs[0]["artifact"]["name"]).is_file()
     held.clear()
     plan = m.gc()
     assert plan["versions"] == ["fakesolver@1.0.0+1"] and plan["in_use"] == []

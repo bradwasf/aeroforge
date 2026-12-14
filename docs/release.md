@@ -281,6 +281,25 @@ keeps that rule locally. It needs one of these:
   bundles are not yet shown to be bit-reproducible (`sign_release.py --compare` reports
   differences).
 
+## Publishing the component index (maintainer only)
+
+Component releases and the signed index are published separately from the app, with
+`scripts/components/upload_release.py DIR` after `make_index.py` and `check_release.py`
+(docs/design/component-manager.md §10.1). Without `--execute` it only prints the `gh` commands.
+With `--execute` it uploads one asset at a time, the rolling `components-index` last, and in it
+`index.json.minisig` before `index.json`. It stops at the first failure.
+
+Re-running it is safe. Assets already on GitHub with the same SHA-256 are skipped. An asset of
+an immutable release (a component release or `components-index-v<N>`) that is there with other
+content is never replaced, and the run stops: investigate before you go on.
+
+**Recovery when the run stops between the signature and the index.** The rolling release then
+serves the new `index.json.minisig` with the old `index.json`. Clients refuse that pair (after
+one retry) and keep the index they already have, so nothing breaks, but nobody gets the new
+index. Re-run the same command, or `upload_release.py DIR --execute --index-only` to upload only
+the rolling release's assets, until it completes. Do not upload the old signature back: the
+new pair is the fix.
+
 ## Test builds and the dry run
 
 `--test-key` makes a TEST build in `dist/<tag>-test`: a throwaway updater key generated for the

@@ -80,7 +80,12 @@ class UnreadableRecordsError(ComponentError):
 
 
 class NetworkError(ComponentError):
-    """A download failed (offline, refused, non-HTTPS, size cap exceeded)."""
+    """A download failed (offline, refused, non-HTTPS, size cap exceeded). ``status`` is the
+    HTTP status of a refused request (None otherwise)."""
+
+    def __init__(self, *args: object, status: int | None = None) -> None:
+        super().__init__(*args)
+        self.status = status
 
 
 class ConflictError(ComponentError):

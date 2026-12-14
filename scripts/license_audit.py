@@ -36,6 +36,8 @@ What the platform pin verifies (R3-L1), see :func:`judge`:
   (:func:`record_digest` of the reviewed wheel's own ``RECORD``), the installed ``RECORD``
   (installer-written entries removed) has that digest, every file it lists exists with the
   recorded size and sha256, and the package's directories hold no file it does not list.
+  Both digests leave out the paths the override's ``bundle_exclude`` (and, for the wheel's
+  tags, ``platform_bundle_exclude``) names, which a bundle removes with their RECORD rows.
 
 Not verified: the sha256 of the wheel *file* itself, which an installed environment no
 longer has (the zip is unpacked; uv checks it against ``uv.lock`` at install time). The
@@ -52,6 +54,7 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import email.parser
 import fnmatch
 import hashlib
 import importlib.util
@@ -277,7 +280,8 @@ class Override:
     wheels: list[dict[str, str]] = field(default_factory=list)
     """Platform pin: the wheel files the review actually covers, each ``{tag, sha256}`` (the
     dist-info ``WHEEL`` ``Tag:`` and the file hash in uv.lock), optionally with ``record``
-    (:func:`record_digest` of that wheel's ``RECORD``, checked against the installed files).
+    (:func:`record_digest` of that wheel's ``RECORD`` without the override's exclusions,
+    checked against the installed files; ``license_audit.py --wheel-record WHEEL``).
     When non-empty, an installed distribution whose wheel tags are not listed (another
     platform or interpreter, or no ``WHEEL`` file) is needs-review, not acknowledged:
     bundled native libraries differ per wheel, so a review of one wheel says nothing about
@@ -586,6 +590,15 @@ class Policy:
                     "`wheel_tags` (tags of the override's `wheels`), a relative `path` and a "
                     "non-blank `reason`"
                 )
+            for e in [*excl, *pexcl]:
+                parts = [s for s in e["path"].split("/") if s]
+                if len(parts) < 2 or "." in parts or parts[0].endswith((".dist-info", ".data")):
+                    # a top-level entry is a whole import package (or module), and the
+                    # dist-info holds RECORD itself: leaving either out of the `record` digest
+                    # would make the pin vacuous (it would verify nothing of the package)
+                    raise ValueError(
+                        f"override {o['name']!r}: exclusion path {e['path']!r} covers a whole "
+                        "package or its metadata; name the files or directories inside it")
             for key in ("notices", "package_notices"):
                 vals = o.get(key, [])
                 if not isinstance(vals, list) or any(
@@ -1306,6 +1319,10 @@ def judge(
             return Verdict(NEEDS_REVIEW, detection.expression, None, [], reasons)
         listed = [w for w in ov.wheels if w["tag"] in tags]
         records = {w["record"] for w in listed if "record" in w}
+        # what a bundle removes by policy (with its RECORD rows) is not part of the pin, so the
+        # same digest holds for the reviewed wheel, a pip installation and the bundle (#94)
+        excl = [e["path"] for e in ov.exclusions(tags)]
+        got = record.digest_without(excl) if record is not None else None
         problem = None
         if not records:
             reasons.append(
@@ -1317,16 +1334,18 @@ def judge(
             problem = "installed RECORD not available, so the files cannot be compared"
         elif record.problems:
             problem = "installed files differ from their RECORD: " + "; ".join(record.problems)
-        elif record.digest not in records:
+        elif got not in records:
             problem = (
-                f"installed RECORD digest {record.digest} matches no reviewed wheel of tag(s) "
+                f"installed RECORD digest {got} matches no reviewed wheel of tag(s) "
                 f"{', '.join(sorted({w['tag'] for w in listed}))} (another build of the same "
                 "version and platform)"
             )
         else:
             reasons.append(
                 f"installed files verified against the reviewed wheel (RECORD digest "
-                f"{record.digest}, {record.n_files} files, sha256 and size each)"
+                f"{got}, {record.n_files} files, sha256 and size each"
+                + (f"; the {len(excl)} bundle_exclude path(s) of the policy left out" if excl else "")
+                + ")"
             )
         if problem is not None:
             reasons.append(
@@ -1479,15 +1498,24 @@ def _wheel_owned(path: str) -> bool:
     )
 
 
-def record_digest(rows: Iterable[tuple[str, str, str]]) -> str:
+def record_digest(rows: Iterable[tuple[str, str, str]], exclude: Iterable[str] = ()) -> str:
     """SHA-256 of the sorted wheel-owned ``RECORD`` rows (JSON-encoded, so unambiguous).
 
     The same for the reviewed wheel file and for its installed copy: installers add
     ``INSTALLER``/``REQUESTED``/``direct_url.json``, byte-compile into ``__pycache__`` and
     rewrite ``RECORD`` itself (line endings), and those entries are left out. Each remaining
     row carries the sha256 and size of one file of the wheel.
+
+    Rows under an ``exclude`` path (:func:`bundle_path_match`: the package's ``bundle_exclude``
+    and ``platform_bundle_exclude`` entries, which a bundle removes together with their
+    ``RECORD`` rows) are left out too, so a package the bundle must modify keeps its pin: the
+    digest is the same for the reviewed wheel, for a pip installation and for the bundle.
     """
-    owned = sorted(r for r in rows if _wheel_owned(r[0]))
+    excl = list(exclude)
+    owned = sorted(
+        r for r in rows
+        if _wheel_owned(r[0]) and not any(bundle_path_match(r[0], e) for e in excl)
+    )
     return hashlib.sha256(json.dumps(owned, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -1499,12 +1527,14 @@ def _file_hash(path: Path) -> str:
     return "sha256=" + base64.urlsafe_b64encode(h.digest()).rstrip(b"=").decode()
 
 
-def wheel_record_digest(wheel: Path) -> str:
-    """:func:`record_digest` of a wheel file, read as a zip archive only (never installed).
+def wheel_record_digest(wheel: Path, exclude: Iterable[str] = ()) -> str:
+    """:func:`record_digest` of a wheel file (without the ``exclude`` paths), read as a zip
+    archive only (never installed).
 
     Every member listed in ``RECORD`` is checked against its recorded sha256 and size, and
     every member must be listed; a mismatch raises ``ValueError``. For reviewers adding a
-    wheel to ``wheels`` (``license_audit.py --wheel-record FILE``).
+    wheel to ``wheels`` (``license_audit.py --wheel-record FILE``, which passes the
+    exclusions the policy has for that wheel: :func:`policy_wheel_record_digest`).
     """
     import zipfile
 
@@ -1528,7 +1558,35 @@ def wheel_record_digest(wheel: Path) -> str:
             )
             if got != hsh or str(len(data)) != size:
                 raise ValueError(f"{wheel.name}: member {n} does not match RECORD")
-    return record_digest(rows)
+    return record_digest(rows, exclude)
+
+
+def wheel_tags_of(wheel: Path) -> tuple[str, str, list[str]]:
+    """``(name, version, tags)`` of a wheel file: name and version from its ``METADATA``,
+    tags from its ``WHEEL`` file (zip only)."""
+    import zipfile
+
+    with zipfile.ZipFile(wheel) as zf:
+        infos = {n.split("/", 1)[0] for n in zf.namelist()
+                 if n.count("/") == 1 and n.split("/", 1)[0].endswith(".dist-info")}
+        if len(infos) != 1:
+            raise ValueError(f"{wheel.name}: expected one top-level *.dist-info, got {sorted(infos)}")
+        info = infos.pop()
+        meta = zf.read(f"{info}/METADATA").decode("utf-8", "replace")
+        whl = zf.read(f"{info}/WHEEL").decode("utf-8", "replace")
+    md = email.parser.HeaderParser().parsestr(meta)  # continuation lines stay in their field
+    tags = [ln.split(":", 1)[1].strip() for ln in whl.splitlines() if ln.startswith("Tag:")]
+    return str(md.get("Name", "")).strip(), str(md.get("Version", "")).strip(), tags
+
+
+def policy_wheel_record_digest(wheel: Path, policy: Policy) -> tuple[str, list[str]]:
+    """The ``record`` digest of ``wheel`` for ``wheels`` in policy.toml, and the exclusion
+    paths left out of it: those of the package's override for the wheel's tags
+    (:meth:`Override.exclusions`), as :func:`judge` leaves them out of the installed RECORD."""
+    name, version, tags = wheel_tags_of(wheel)
+    ov = policy.find_override("python", name, version)
+    excl = [e["path"] for e in ov.exclusions(tags)] if ov is not None else []
+    return wheel_record_digest(wheel, excl), excl
 
 
 @dataclass(frozen=True)
@@ -1541,6 +1599,13 @@ class RecordCheck:
     problems: list[str]
     """Missing or changed files, and files in the package's directories that ``RECORD`` does
     not list (empty: every listed file matches)."""
+    rows: tuple[tuple[str, str, str], ...] | None = field(default=None, repr=False)
+    """The installed ``RECORD`` rows (for :meth:`digest_without`); None when only the digest
+    is known (a component build's recorded wheel facts), which is then compared as it is."""
+
+    def digest_without(self, exclude: Sequence[str]) -> str:
+        """:func:`record_digest` of the installed ``RECORD`` without the ``exclude`` paths."""
+        return record_digest(self.rows, exclude) if exclude and self.rows is not None else self.digest
 
 
 def _pyc_problem(f: Path, rel: str, listed: set[Path], bad: set[Path]) -> str | None:
@@ -1659,7 +1724,7 @@ def check_installed_record(dist_info: Path, max_problems: int = 5) -> RecordChec
                     problems.append(f"{rel}: not in RECORD")
     if len(problems) > max_problems:
         problems = [*problems[:max_problems], f"… {len(problems) - max_problems} more"]
-    return RecordCheck(record_digest(rows), n, problems)
+    return RecordCheck(record_digest(rows), n, problems, tuple(rows))
 
 
 def read_dist_info(dist: Any) -> DistInfo:
@@ -1990,12 +2055,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         metavar="WHEEL",
         help="print the `record` digest of a wheel file for `wheels` in policy.toml (reads the "
-        "zip only; checks every member against RECORD) and exit",
+        "zip only; checks every member against RECORD; leaves out the paths the policy's "
+        "bundle_exclude / platform_bundle_exclude of that wheel name) and exit",
     )
     args = ap.parse_args(argv)
     if args.wheel_record is not None:
         try:
-            print(wheel_record_digest(args.wheel_record))
+            digest, excl = policy_wheel_record_digest(args.wheel_record, Policy.load(args.policy))
+            print(digest)
+            if excl:
+                print(f"({len(excl)} bundle_exclude path(s) of {args.policy} left out)",
+                      file=sys.stderr)
         except (OSError, ValueError) as exc:
             print(f"license_audit: error: {exc}", file=sys.stderr)
             return 2

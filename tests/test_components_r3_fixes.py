@@ -438,8 +438,8 @@ def test_make_index_writes_release_asset_urls_and_a_release_plan(tmp_path: Path)
     plan = json.loads((out / "release-plan.json").read_text())
     rel = {r["tag"]: r for r in plan["releases"]}
     assert rel["components-index"]["replace_assets"] is True
-    assert rel["components-index"]["assets"] == ["index.json", "index.json.minisig", "keyset-2.json",
-                                                 "keyset-2.json.minisig"]
+    assert rel["components-index"]["assets"] == ["keyset-2.json", "keyset-2.json.minisig",
+                                                 "index.json.minisig", "index.json"]
     assert rel["components-index-v4"]["assets"] == rel["components-index"]["assets"]
     assert rel[tag]["assets"] == [x for a in m["artifacts"] for x in (a["name"], a["name"] + ".minisig")]
     # a --test release keeps bare names for a local server

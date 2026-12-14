@@ -1,8 +1,8 @@
 """Round-3 verification (R2-S1 variants): raw tar builders and a peak-RSS probe for extract_tar.
 
-``python verify_components_r3_tar.py rss ARCHIVE`` extracts ARCHIVE with
-aeroforge.components.archive.extract_tar in this process and prints the outcome and peak RSS
-(MiB). The builders are imported by tests/verify_components_r3_store.py.
+``python verify_components_r3_tar.py rss ARCHIVE [MAX_BYTES]`` extracts ARCHIVE with
+aeroforge.components.archive.extract_tar (``max_bytes``, default 10**6) in this process and
+prints the outcome and peak RSS (MiB). The builders are imported by tests/verify_components_r3_store.py.
 """
 from __future__ import annotations
 
@@ -81,7 +81,8 @@ def _rss() -> None:
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "x").mkdir()
         try:
-            extract_tar(Path(sys.argv[2]), Path(d) / "x", max_bytes=10**6)
+            max_bytes = int(sys.argv[3]) if len(sys.argv) > 3 else 10**6
+            extract_tar(Path(sys.argv[2]), Path(d) / "x", max_bytes=max_bytes)
             outcome = "extracted"
         except ComponentError as e:
             outcome = f"refused: {e}"

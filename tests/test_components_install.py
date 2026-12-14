@@ -242,7 +242,7 @@ def test_upstream_only_needs_explicit_request_and_upstream_hash(pub: Publisher, 
             size = f.stat().st_size
             f.write_bytes(b"x" * size)  # same size, different content
             m.remove("updata")
-            for p in (tmp_path / "store" / "artifacts").glob("coords.dat*"):
+            for p in (tmp_path / "store" / "artifacts").glob("*/coords.dat*"):
                 p.unlink()
             with pytest.raises(VerificationError, match="SHA-256 mismatch"):
                 m.install("updata", accept_licence={"updata": sha}, from_upstream=True)

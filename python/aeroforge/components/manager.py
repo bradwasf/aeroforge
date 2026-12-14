@@ -17,6 +17,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import time
 import urllib.parse
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -420,43 +421,70 @@ class ComponentManager:
             cfg["updates"] = "on" if on else "off"
             atomic_write_json(self.store.p("sources.json"), cfg)
 
+    #: Seconds before the one repeated fetch of an index whose signature did not verify.
+    REFRESH_RETRY_DELAY = 2.0
+
     def refresh(self, source_id: str | None = None) -> list[dict[str, Any]]:
-        """Fetch and verify the index of each configured source (or one)."""
+        """Fetch and verify the index of each configured source (or one).
+
+        ``index.json`` and ``index.json.minisig`` are two files, published one after the other
+        (signature first: ``scripts/components/upload_release.py``), so a refresh during a
+        publication can read a new signature with the old index, or find a file missing while
+        GitHub replaces it (``--clobber`` deletes the old asset before the new one is up). An
+        index whose signature does not verify, or whose files answer HTTP 404, is therefore
+        fetched once more, every file, after :attr:`REFRESH_RETRY_DELAY` seconds; a second
+        failure is reported (issue #106 O3). Nothing is accepted from the first attempt.
+        """
         cfg = self.sources_config()
         results = []
         for s in cfg["sources"]:
             if source_id and s["id"] != source_id:
                 continue
-            url = _fetch.require_https(s["url"])
-            raw = _fetch.fetch_bytes(url, max_bytes=_MAX_INDEX, ssl_context=self.ssl_context)
-            sig = _fetch.fetch_bytes(url + ".minisig", max_bytes=_MAX_SIG,
-                                     ssl_context=self.ssl_context)
             try:
-                ksv = json.loads(raw.decode("utf-8")).get("keyset_version", 1)
-            except (UnicodeDecodeError, json.JSONDecodeError, AttributeError) as e:
-                raise ManifestError("remote index is not JSON") from e
-            transitions: dict[int, tuple[bytes, bytes]] = {}
-            current = self.trusted_keyset()
-            if isinstance(ksv, int) and not isinstance(ksv, bool) and ksv > current.version:
-                # ``keyset_version`` comes from the not-yet-verified index: bound the span, and
-                # verify each transition before fetching the next, so a hostile mirror
-                # gets at most one request pair past the last valid link.
-                check_transition_span(current, ksv)
-                for v in range(current.version + 1, ksv + 1):
-                    ku = urllib.parse.urljoin(url, f"keyset-{v}.json")
-                    kraw = _fetch.fetch_bytes(ku, max_bytes=_MAX_SIG, ssl_context=self.ssl_context)
-                    ksig = _fetch.fetch_bytes(ku + ".minisig", max_bytes=_MAX_SIG,
-                                              ssl_context=self.ssl_context)
-                    current = verify_transition(current, v, kraw, ksig)
-                    transitions[v] = (kraw, ksig)
-            with self.store.locked():
-                index, ks, chain = self.verify_index(raw, sig, transitions)
-                src = IndexSource(index, ks, base_url=url)
-                self._accept_index(src, raw, sig, transitions, chain,
-                                   {"kind": "remote", "url": url, "source_id": s["id"]})
-            results.append({"source": index.source, "version": index.version,
-                            "components": len(index.components)})
+                results.append(self._refresh_source(s))
+            except (SignatureError, NetworkError) as first:
+                if isinstance(first, NetworkError) and first.status != 404:
+                    raise
+                try:  # the log is a courtesy: a read-only store must not hide ``first``
+                    self.store.ensure()
+                    self.store.log("index-signature-retry", source=s["id"], error=str(first))
+                except (ComponentError, OSError):
+                    pass
+                time.sleep(self.REFRESH_RETRY_DELAY)
+                results.append(self._refresh_source(s))
         return results
+
+    def _refresh_source(self, s: dict[str, Any]) -> dict[str, Any]:
+        """One fetch-and-verify of source ``s``'s index (:meth:`refresh`)."""
+        url = _fetch.require_https(s["url"])
+        raw = _fetch.fetch_bytes(url, max_bytes=_MAX_INDEX, ssl_context=self.ssl_context)
+        sig = _fetch.fetch_bytes(url + ".minisig", max_bytes=_MAX_SIG,
+                                 ssl_context=self.ssl_context)
+        try:
+            ksv = json.loads(raw.decode("utf-8")).get("keyset_version", 1)
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError) as e:
+            raise ManifestError("remote index is not JSON") from e
+        transitions: dict[int, tuple[bytes, bytes]] = {}
+        current = self.trusted_keyset()
+        if isinstance(ksv, int) and not isinstance(ksv, bool) and ksv > current.version:
+            # ``keyset_version`` comes from the not-yet-verified index: bound the span, and
+            # verify each transition before fetching the next, so a hostile mirror
+            # gets at most one request pair past the last valid link.
+            check_transition_span(current, ksv)
+            for v in range(current.version + 1, ksv + 1):
+                ku = urllib.parse.urljoin(url, f"keyset-{v}.json")
+                kraw = _fetch.fetch_bytes(ku, max_bytes=_MAX_SIG, ssl_context=self.ssl_context)
+                ksig = _fetch.fetch_bytes(ku + ".minisig", max_bytes=_MAX_SIG,
+                                          ssl_context=self.ssl_context)
+                current = verify_transition(current, v, kraw, ksig)
+                transitions[v] = (kraw, ksig)
+        with self.store.locked():
+            index, ks, chain = self.verify_index(raw, sig, transitions)
+            src = IndexSource(index, ks, base_url=url)
+            self._accept_index(src, raw, sig, transitions, chain,
+                               {"kind": "remote", "url": url, "source_id": s["id"]})
+        return {"source": index.source, "version": index.version,
+                "components": len(index.components)}
 
     def check_updates(self) -> dict[str, Any]:
         """Opt-out update check: silent when offline or disabled (design §9.3).
@@ -812,9 +840,22 @@ class ComponentManager:
                             "it was being installed; try again")
 
     def _artifact_file(self, src: IndexSource, m: Manifest, art: Artifact) -> Path:
-        """Return a verified local copy of ``art`` in the artifact cache (lock held)."""
-        cache = self.store.artifacts / art.name
-        sigf = self.store.artifacts / f"{art.name}.minisig"
+        """Return a verified local copy of ``art`` in the artifact cache (lock held).
+
+        The cache is keyed by the signed SHA-256 (:meth:`Store.artifact_path`); a copy is
+        re-hashed (and its signature re-checked) before it is reused."""
+        cache = self.store.artifact_path(art.sha256, art.name)
+        sigf = cache.with_name(f"{art.name}.minisig")
+        if cache.parent.is_symlink() or (cache.parent.exists() and not cache.parent.is_dir()):
+            cache.parent.unlink()  # never write through a link: the store owns its entries
+        legacy = self.store.artifacts / art.name  # the name-keyed layout before issue #106
+        if not cache.exists() and legacy.is_file() and not legacy.is_symlink() \
+                and legacy.stat().st_size == art.size and file_sha256(legacy) == art.sha256:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            _fs.replace(legacy, cache)
+            lsig = self.store.artifacts / f"{art.name}.minisig"
+            if lsig.is_file() and not lsig.is_symlink():
+                _fs.replace(lsig, sigf)
         if cache.exists() and cache.stat().st_size == art.size and file_sha256(cache) == art.sha256:
             if art.upstream or (sigf.exists() and self._artifact_sig_ok(cache, sigf, src)):
                 return cache
@@ -829,7 +870,9 @@ class ComponentManager:
                 if not bsig.is_file():
                     raise SignatureError(f"bundle lacks the signature of {art.name}")
                 self._require_artifact_sig(bfile, bsig.read_bytes(), src, art)
+                cache.parent.mkdir(parents=True, exist_ok=True)  # only for a verified artifact
                 atomic_write_bytes(sigf, bsig.read_bytes())
+            cache.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.store.p("downloads", f"{art.sha256}.copy")
             shutil.copyfile(bfile, tmp)
             _fs.replace(tmp, cache)
@@ -847,7 +890,9 @@ class ComponentManager:
             sig = _fetch.fetch_bytes(urllib.parse.urljoin(url, art.signature or ""),
                                      max_bytes=_MAX_SIG, ssl_context=self.ssl_context)
             self._require_artifact_sig(part_dest, sig, src, art)
+            cache.parent.mkdir(parents=True, exist_ok=True)  # only for a verified artifact
             atomic_write_bytes(sigf, sig)
+        cache.parent.mkdir(parents=True, exist_ok=True)
         _fs.replace(part_dest, cache)
         return cache
 
@@ -1124,20 +1169,110 @@ class ComponentManager:
                 else cur == rec)
         return ("same", rec) if same else ("replaced", cur)
 
-    def project_refs(self, *, forget_missing: bool = False) -> set[tuple[str, str]]:
+    def project_refs(self, *, forget_missing: bool = False,
+                     warnings: list[str] | None = None) -> set[tuple[str, str]]:
+        """``(id, version+revision)`` pinned by the registered project locks.
+
+        A registered lock that exists but cannot be read is not a reason to stop (one broken
+        project would block every gc) nor to drop its protection: it is reported in
+        ``warnings`` and, since what it pins is unknown, every installed version of each
+        component it might pin (named by its registered pins or by its ``components`` keys,
+        when those can still be read) is kept."""
         from aeroforge.components.lockfile import read_lock, registered_projects
 
         refs: set[tuple[str, str]] = set()
         for proj in registered_projects(self.store):
             lockf = Path(proj["lock"])
+            pins = [tuple(p) for p in proj.get("pins") or [] if isinstance(p, list) and len(p) == 2]
             if not lockf.exists():
                 if forget_missing:
                     continue
-                refs |= {(cid, ref) for cid, ref in proj.get("pins", [])}
+                refs |= {(str(cid), str(ref)) for cid, ref in pins}
                 continue
-            for cid, e in read_lock(lockf)["components"].items():
-                refs.add((cid, f"{e['version']}+{e['revision']}"))
+            try:
+                for cid, e in read_lock(lockf)["components"].items():
+                    refs.add((cid, f"{e['version']}+{e['revision']}"))
+            except (ComponentError, OSError, ValueError) as err:
+                ids = {str(cid) for cid, _ in pins}
+                try:
+                    comps = read_json(lockf).get("components")
+                    ids |= {str(c) for c in comps} if isinstance(comps, dict) else set()
+                except (ComponentError, OSError, AttributeError):
+                    pass
+                for r in self.installed():
+                    if r["id"] in ids:
+                        refs.add((r["id"], f"{r['version']}+{r['revision']}"))
+                msg = (f"{lockf}: unreadable project lock ({err}); every installed version of "
+                       f"{', '.join(sorted(ids)) or 'nothing it names'} is kept")
+                if warnings is not None:
+                    warnings.append(msg)
+                self.store.log("gc-unreadable-lock", lock=str(lockf), error=str(err))
         return refs
+
+    def _gc_artifacts(self, keep: dict[str, set[str]], plan: dict[str, Any], *,
+                      dry_run: bool) -> None:
+        """Remove the cached artifacts of :meth:`gc` (store lock held). ``keep``: content hash
+        -> names of the artifacts kept versions use.
+
+        Symbolic links are never followed: a link is removed as such, whatever it points to
+        (the store owns only its own entries). A file of the name-keyed layout before #106
+        (``artifacts/<name>``) that is a kept artifact (same name, same SHA-256) is moved into
+        ``artifacts/<sha256>/`` with its signature, so an offline user keeps the payloads and
+        sources that ``export-bundle`` and ``source`` read; any other such file is removed."""
+        arts = self.store.artifacts
+        if arts.is_symlink() or not arts.is_dir():
+            return
+
+        def is_payload(f: Path) -> bool:
+            return not f.name.endswith(".minisig") and f.is_file() and not f.is_symlink()
+
+        for d in sorted(arts.iterdir()):
+            if d.is_symlink():  # never followed (a link to a directory outside the store)
+                if not dry_run:
+                    d.unlink(missing_ok=True)
+                plan["artifacts"].append(d.name)
+                continue
+            if d.is_dir():
+                if d.name in keep:
+                    continue
+                entries = sorted(d.iterdir())
+            elif d.is_file():
+                if d.name.endswith(".minisig"):
+                    payload_f = d.with_name(d.name[: -len(".minisig")])
+                    if payload_f.is_file() and not payload_f.is_symlink():
+                        continue  # handled with its payload
+                    entries = [d]
+                else:
+                    sha = file_sha256(d)
+                    if d.name in keep.get(sha, ()):
+                        if not dry_run:
+                            dest = self.store.artifact_path(sha, d.name)
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            _fs.replace(d, dest)
+                            lsig = d.with_name(f"{d.name}.minisig")
+                            if lsig.is_file() and not lsig.is_symlink():
+                                _fs.replace(lsig, dest.with_name(lsig.name))
+                        continue
+                    lsig = d.with_name(f"{d.name}.minisig")
+                    entries = [d] + ([lsig] if lsig.is_file() and not lsig.is_symlink() else [])
+            else:
+                continue
+            payload = [f for f in entries if is_payload(f)]
+            sizes = [f.stat().st_size for f in payload]
+            if not dry_run:
+                try:
+                    for f in payload:
+                        _fs.unlink_shared(f, missing_ok=True)
+                except _fs.SharingTimeoutError:
+                    plan["in_use"].append(f"artifacts/{d.name}")
+                    continue
+                for f in entries:
+                    if f.is_symlink() or not f.is_dir():
+                        f.unlink(missing_ok=True)
+                if d.is_dir():
+                    shutil.rmtree(d, ignore_errors=True)  # never follows links inside
+            plan["artifacts"] += [f.name for f in payload]
+            plan["bytes"] += sum(sizes)
 
     def remove(self, cid: str, version: str | None = None, *, force: bool = False) -> list[str]:
         """Remove installed versions of ``cid``; returns the refs removed.
@@ -1337,26 +1472,31 @@ class ComponentManager:
                 else:
                     plan["pending_trash"] = sorted(t.name for t in self.store.p("trash").iterdir())
                 return plan
-            refs = self.project_refs(forget_missing=forget_missing)
+            warnings: list[str] = []
+            refs = self.project_refs(forget_missing=forget_missing, warnings=warnings)
+            if warnings:
+                plan["warnings"] = warnings
             recs = self.installed()
             newest: dict[str, tuple[Version, int]] = {}
             for r in recs:
                 k = (Version.parse(r["version"]), r["revision"])
                 if r["id"] not in newest or k > newest[r["id"]]:
                     newest[r["id"]] = k
-            keep_artifacts = set()
+            # content hash -> file names of the kept versions' artifacts (the cache is keyed by hash)
+            keep_artifacts: dict[str, set[str]] = {}
             for r in recs:
                 ref = f"{r['version']}+{r['revision']}"
                 k = (Version.parse(r["version"]), r["revision"])
                 if (r["id"], ref) in refs or k == newest[r["id"]]:
-                    keep_artifacts.add(r["artifact"]["name"])
+                    keep_artifacts.setdefault(r["artifact"]["sha256"], set()).add(r["artifact"]["name"])
                     continue
                 if not dry_run:
                     try:
                         self._remove_locked(r)
                     except InUseError:
                         plan["in_use"].append(f"{r['id']}@{ref}")
-                        keep_artifacts.add(r["artifact"]["name"])
+                        keep_artifacts.setdefault(r["artifact"]["sha256"], set()).add(
+                            r["artifact"]["name"])
                         continue
                 plan["versions"].append(f"{r['id']}@{ref}")
                 plan["bytes"] += (r.get("tree") or {}).get("bytes", 0)
@@ -1370,19 +1510,7 @@ class ComponentManager:
                     plan["in_use"].append(obj)
                     continue
                 plan["objects"].append(obj)
-            for f in sorted(self.store.artifacts.glob("*")):
-                if f.name.endswith(".minisig") or f.name in keep_artifacts:
-                    continue
-                size = f.stat().st_size
-                if not dry_run:
-                    try:
-                        _fs.unlink_shared(f, missing_ok=True)
-                    except _fs.SharingTimeoutError:
-                        plan["in_use"].append(f"artifacts/{f.name}")
-                        continue
-                    Path(str(f) + ".minisig").unlink(missing_ok=True)
-                plan["artifacts"].append(f.name)
-                plan["bytes"] += size
+            self._gc_artifacts(keep_artifacts, plan, dry_run=dry_run)
             if dry_run:
                 plan["pending_trash"] = sorted(t.name for t in self.store.p("trash").iterdir())
             else:

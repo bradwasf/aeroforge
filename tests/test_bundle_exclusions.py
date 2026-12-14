@@ -207,10 +207,24 @@ def _fake_dist(site: Path, name: str, version: str, files: dict[str, str], tag: 
     return info
 
 
-def _blockers(site: Path) -> list[str]:
+def _blockers(site: Path, policy: la.Policy | None = None) -> list[str]:
     dists = list(im.distributions(path=[str(site)]))
-    report = la.audit_environment(la.Policy.load(), REPO, distributions=dists)
+    report = la.audit_environment(policy or la.Policy.load(), REPO, distributions=dists)
     return [b["problem"] for b in la.bundle_blockers(report)]
+
+
+def _reviewed_as(info: Path, tag: str) -> la.Policy:
+    """The real policy with casadi's ``tag`` wheel pinned (``record``) to the fake dist
+    ``info``, as a reviewer would pin it: its RECORD without the policy's exclusions for that
+    tag (issue #94 item 9). The real pins name the real wheels, which the fake files are not."""
+    ov = la.Policy.load().find_override("python", "casadi", "3.8.2")
+    digest = la.check_installed_record(info).digest_without([e["path"] for e in ov.exclusions([tag])])
+    raw = tomllib.loads((REPO / "licenses" / "policy.toml").read_text(encoding="utf-8"))
+    o = next(o for o in raw["override"] if o["name"] == "casadi")
+    pinned = [w for w in o["wheels"] if w["tag"] == tag]
+    assert len(pinned) == 1 and "record" in pinned[0], "the real policy pins casadi's RECORD"
+    pinned[0]["record"] = digest
+    return la.Policy.from_dict(raw, lock_path=REPO / "uv.lock")
 
 
 def test_e2_strip_and_gate(tmp_path):
@@ -221,10 +235,14 @@ def test_e2_strip_and_gate(tmp_path):
     gone = {"casadi/libcoinmetis.2.dylib": "metis", "casadi/include/coin-or/metis/defs.h": "h",
             "casadi/libcasadi_nlpsol_ipopt.3.7.dylib": "plugin"}
     info = _fake_dist(site, "casadi", "3.8.2", {**keep, **gone})
-    (site / "casadi" / "libipopt.3.dylib").write_text("on disk, not in RECORD")
-    blocked = [b for b in _blockers(site) if b.startswith("casadi 3.8.2")]
+    pol = _reviewed_as(info, MACOS_TAG)
+    blocked = [b for b in _blockers(site, pol) if b.startswith("casadi 3.8.2")]
     assert len(blocked) == 1 and "bundle_exclude" in blocked[0], blocked
-    done = br.strip_policy_exclusions(site)
+    # an excluded file on disk that RECORD does not list also differs from the reviewed wheel
+    (site / "casadi" / "libipopt.3.dylib").write_text("on disk, not in RECORD")
+    blocked = [b for b in _blockers(site, pol) if b.startswith("casadi 3.8.2")]
+    assert len(blocked) == 1 and "needs-review" in blocked[0], blocked
+    done = br.strip_policy_exclusions(site, pol)
     for rel in gone:
         assert not (site / rel).exists(), rel
     assert not (site / "casadi" / "libipopt.3.dylib").exists()
@@ -238,8 +256,12 @@ def test_e2_strip_and_gate(tmp_path):
                                             "casadi/libcasadi_nlpsol_ipopt.3.7.dylib",
                                             "casadi/libipopt.3.dylib"}
     assert all(d["reason"].startswith("licenses/policy.toml bundle_exclude: ") for d in done)
-    assert not [b for b in _blockers(site) if b.startswith("casadi 3.8.2")]
-    assert br.strip_policy_exclusions(site) == []  # idempotent
+    # the RECORD pin still holds after the strip: the bundle's RECORD without its excluded rows
+    assert not [b for b in _blockers(site, pol) if b.startswith("casadi 3.8.2")]
+    assert br.strip_policy_exclusions(site, pol) == []  # idempotent
+    # and still catches any other change (the fake RECORD has no hashes: an added library)
+    (site / "casadi" / "libextra.dylib").write_text("not reviewed")
+    assert [b for b in _blockers(site, pol) if b.startswith("casadi 3.8.2")]
 
 
 PROBE = r"""
@@ -447,19 +469,21 @@ def test_e6_runtime_build_strips_and_gate_blocks_on_linux_only(tmp_path, linux_t
     mac_site, linux_site = tmp_path / "mac", tmp_path / "linux"
     _fake_dist(mac_site, "casadi", "3.8.2", files, MACOS_TAG)
     info = _fake_dist(linux_site, "casadi", "3.8.2", files, linux_tag)
+    mac_pol = _reviewed_as(mac_site / "casadi-3.8.2.dist-info", MACOS_TAG)
+    pol = _reviewed_as(info, linux_tag)
     # the macOS wheel never names these files: neither blocked nor removed there
-    assert not [b for b in _blockers(mac_site) if b.startswith("casadi 3.8.2")]
-    assert br.strip_policy_exclusions(mac_site) == []
+    assert not [b for b in _blockers(mac_site, mac_pol) if b.startswith("casadi 3.8.2")]
+    assert br.strip_policy_exclusions(mac_site, mac_pol) == []
     assert (mac_site / "casadi" / "libcoinmetis.so.2").exists()
-    blocked = [b for b in _blockers(linux_site) if b.startswith("casadi 3.8.2")]
+    blocked = [b for b in _blockers(linux_site, pol) if b.startswith("casadi 3.8.2")]
     assert len(blocked) == 1 and "bundle_exclude" in blocked[0], blocked
-    done = br.strip_policy_exclusions(linux_site)
+    done = br.strip_policy_exclusions(linux_site, pol)
     assert {d["removed"] for d in done} == {"casadi/libcoinmetis.so.2", "casadi/libcasadi_nlpsol_ipopt.so.3.7"}
     assert all(d["reason"].startswith("licenses/policy.toml bundle_exclude: ") for d in done)
     assert not (linux_site / "casadi" / "libcoinmetis.so.2").exists()
     assert (linux_site / "casadi" / "libcasadi.so.3.7").exists()
     assert "casadi/libcoinmetis.so.2," not in (info / "RECORD").read_text()
-    assert not [b for b in _blockers(linux_site) if b.startswith("casadi 3.8.2")]
+    assert not [b for b in _blockers(linux_site, pol) if b.startswith("casadi 3.8.2")]
 
 
 def _with_casadi(mutate) -> la.Policy:

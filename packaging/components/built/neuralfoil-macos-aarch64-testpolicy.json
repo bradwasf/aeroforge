@@ -3,7 +3,7 @@
   {
    "files": 6021,
    "format": "wheelset.tar",
-   "installed_size": 235715381,
+   "installed_size": 235715485,
    "name": "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
    "platform": {
     "arch": "aarch64",
@@ -15,11 +15,11 @@
    "size": 78745600
   }
  ],
- "built_at": "2026-12-14T15:06:02Z",
+ "built_at": "2026-12-14T22:06:57Z",
  "component": "neuralfoil",
  "licence": {
   "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
-  "policy_sha256": "a2aff48b709df006c0fd8464840948928efd6d8171906eb0e4ffeff35ad6e976",
+  "policy_sha256": "8572c96994f0f995a7beac295aebfc06614331aa97a0a7fef009b9569bb4bea6",
   "reasons": [
    "AeroSandbox 4.2.10: pass (MIT)",
    "casadi 3.8.2: pass (LGPL-3.0-or-later)",
@@ -232,8 +232,8 @@
     },
     "name": "casadi",
     "reasons": [
-     "installed wheel matched by tag only: the policy lists no `record` digest for cp311-abi3-macosx_11_0_arm64, so the installed files were not compared with the reviewed wheel",
-     "override: casadi-3.8.2 METADATA: License 'GNU Lesser General Public License v3 or later (LGPLv3+)', classifier 'License :: OSI Approved' only; no dist-info licence files. CasADi itself: include/licenses/casadi/LICENSE/LICENSE.txt (LGPL-3.0 text) and the source headers (include/casadi/core/casadi_common.hpp lines 10-12: 'version 3 of the License, or (at your option) any later version') = LGPL-3.0-or-later. Full review of the macOS arm64 cp313 wheel (2026-12-11, issue #60; every native file inventoried with otool -L/-D, nm and strings, every text under include/licenses/ read): the wheel also bundles third-party solvers. NOT REDISTRIBUTABLE: METIS 4.0.3 in libcoinmetis (include/coin-or/metis/defs.h:15 'METIS 4.0.3 Copyright 1998, Regents of the University of Minnesota'); include/licenses/metis-external/ metis-4.0/LICENSE lines 2-10: free use for education and research by non-profit institutions and US government agencies only, 'The software may not be sold or redistributed without prior approval' (the EPL-1.0 file beside it covers only the COIN-OR ThirdParty-Metis build wrapper; the earlier entry 'METIS (coin build) - EPL-1.0' was wrong). MUMPS 5.8.2 is built with -Dmetis4 and Ipopt, Clp/Cbc/Bonmin, Uno, SLEQP and the cbc/clp executables load it (49 files). NOT GPL-3.0-COMPATIBLE as shipped: Ipopt 3.14.19 and the fatrop/MUMPS build files are EPL-2.0 with Exhibit A left as the blank template (no Secondary License designated); the COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils texts are EPL-2.0 without Exhibit A plus EPL-1.0; Bonmin EPL-1.0; fatrop's EPL-2.0 ip_algorithm is compiled into libfatrop. MUMPS itself is CeCILL-C (text not in the wheel). BQPD is compiled into libuno only. No HSL code (the MA27 plugin dlopens a user-supplied libhsl) and no commercial solver library is in the wheel (CPLEX, Gurobi, MOSEK, Xpress, KNITRO, SNOPT, CONOPT, MadNLP, MATLAB plugins only reference absent vendor libraries; built against the MIT casadi/mockups stubs). blockSQP has no licence text in the wheel. REDISTRIBUTABLE with notices (all under include/licenses/, quoted by the installer notices): HiGHS 1.13.1 MIT (vendored AMD BSD-3, METIS 5 Apache-2.0, pdqsort Zlib, rcm/zstr/filereaderlp MIT), OSQP 1.0.0 + QDLDL Apache-2.0 (AMD BSD-3), ProxSuite 0.7.2 BSD-2 (cereal BSD-3; Eigen 3.4.0 templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2, DAQP MIT, HPIPM/BLASFEO BSD-2, trlib MIT, SuperSCS MIT, qpOASES LGPL-2.1 (permits GPL-2.0-or-later), SUNDIALS BSD-3, CSparse LGPL-2.1-or-later, tinyxml2 Zlib-style, ghc MIT, libzip BSD-3, zlib, bzip2 BSD-style, ONNX/abseil Apache-2.0, protobuf BSD-3, utf8_range MIT, LaceModelica MIT, ANTLR4 runtime BSD-3, FMI 2.0.2/3.0 headers BSD-2, casadi/mockups MIT; libc++ (always loaded; no text in the wheel, version not identifiable): Apache-2.0 WITH LLVM-exception, text from llvm-project libcxx/LICENSE.TXT, byte-identical at llvmorg-17.0.6, 19.1.7 and 21.1.0 (sha256 539dd7ae...). MEASURED (dyld image list while running AeroForge's NeuralFoil, VLM, AeroBuildup and LiftingLine adapters and the aero tables): only _casadi.so, libcasadi.3.7.dylib and libc++.1.0.dylib are mapped; plain AeroSandbox calls add CasADi's own bspline-interpolant and lsqr plugins (LGPL). Only aerosandbox Opti.solve() loads Ipopt/MUMPS/METIS, and nothing in python/aeroforge calls it (tests/test_licence_guard_casadi.py pins the loaded set). All adapters ran on a copy with the `bundle_exclude` paths removed; Opti.solve() then fails cleanly ('Plugin ipopt is not found').",
+     "installed files verified against the reviewed wheel (RECORD digest 3296f6009a8c77da707486be5e26e0322345865ec9c8c21d3a37a6a2ab42335f, 2064 files, sha256 and size each; the 107 bundle_exclude path(s) of the policy left out)",
+     "override: casadi-3.8.2 METADATA: License 'GNU Lesser General Public License v3 or later (LGPLv3+)', classifier 'License :: OSI Approved' only; no dist-info licence files. CasADi itself: include/licenses/casadi/LICENSE/LICENSE.txt (LGPL-3.0 text) and the source headers (include/casadi/core/casadi_common.hpp lines 10-12: 'version 3 of the License, or (at your option) any later version') = LGPL-3.0-or-later. Full review of the macOS arm64 cp313 wheel (2026-12-11, issue #60; every native file inventoried with otool -L/-D, nm and strings, every text under include/licenses/ read): the wheel also bundles third-party solvers. NOT REDISTRIBUTABLE: METIS 4.0.3 in libcoinmetis (include/coin-or/metis/defs.h:15 'METIS 4.0.3 Copyright 1998, Regents of the University of Minnesota'); include/licenses/metis-external/ metis-4.0/LICENSE lines 2-10: free use for education and research by non-profit institutions and US government agencies only, 'The software may not be sold or redistributed without prior approval' (the EPL-1.0 file beside it covers only the COIN-OR ThirdParty-Metis build wrapper; the earlier entry 'METIS (coin build) - EPL-1.0' was wrong). MUMPS 5.8.2 is built with -Dmetis4 and Ipopt, Clp/Cbc/Bonmin, Uno, SLEQP and the cbc/clp executables load it (49 files). NOT GPL-3.0-COMPATIBLE as shipped: Ipopt 3.14.19 and the fatrop/MUMPS build files are EPL-2.0 with Exhibit A left as the blank template (no Secondary License designated); the COIN-OR Cbc/Clp/Cgl/Osi/CoinUtils texts are EPL-2.0 without Exhibit A plus EPL-1.0; Bonmin EPL-1.0; fatrop's EPL-2.0 ip_algorithm is compiled into libfatrop. MUMPS itself is CeCILL-C (text not in the wheel). BQPD is compiled into libuno only. No HSL code (the MA27 plugin dlopens a user-supplied libhsl) and no commercial solver library is in the wheel (CPLEX, Gurobi, MOSEK, Xpress, KNITRO, SNOPT, CONOPT, MadNLP, MATLAB plugins only reference absent vendor libraries; built against the MIT casadi/mockups stubs). blockSQP has no licence text in the wheel. REDISTRIBUTABLE with notices (all under include/licenses/, quoted by the installer notices): HiGHS 1.13.1 MIT (vendored AMD BSD-3, METIS 5 Apache-2.0, pdqsort Zlib, rcm/zstr/filereaderlp MIT), OSQP 1.0.0 + QDLDL Apache-2.0 (AMD BSD-3), ProxSuite 0.7.2 BSD-2 (cereal BSD-3; Eigen 3.4.0 templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2 except the modified SuiteSparse LDL (LGPL-2.1-or-later, offered), DAQP MIT, HPIPM/BLASFEO BSD-2, trlib MIT, SuperSCS MIT, qpOASES LGPL-2.1 (permits GPL-2.0-or-later), SUNDIALS BSD-3, CSparse LGPL-2.1-or-later, tinyxml2 Zlib-style, ghc MIT, libzip BSD-3, zlib, bzip2 BSD-style, ONNX/abseil Apache-2.0, protobuf BSD-3, utf8_range MIT, LaceModelica MIT, ANTLR4 runtime BSD-3, FMI 2.0.2/3.0 headers BSD-2, casadi/mockups MIT; libc++ (always loaded; no text in the wheel, version not identifiable): Apache-2.0 WITH LLVM-exception, text from llvm-project libcxx/LICENSE.TXT, byte-identical at llvmorg-17.0.6, 19.1.7 and 21.1.0 (sha256 539dd7ae...). MEASURED (dyld image list while running AeroForge's NeuralFoil, VLM, AeroBuildup and LiftingLine adapters and the aero tables): only _casadi.so, libcasadi.3.7.dylib and libc++.1.0.dylib are mapped; plain AeroSandbox calls add CasADi's own bspline-interpolant and lsqr plugins (LGPL). Only aerosandbox Opti.solve() loads Ipopt/MUMPS/METIS, and nothing in python/aeroforge calls it (tests/test_licence_guard_casadi.py pins the loaded set). All adapters ran on a copy with the `bundle_exclude` paths removed; Opti.solve() then fails cleanly ('Plugin ipopt is not found').",
      "LGPL-3.0-or-later: allowed (weak-copyleft)",
      "licenses/policy.toml bundle_exclude: all 107 path(s) checked, none in the wheel"
     ],
@@ -487,7 +487,7 @@
     },
     "name": "matplotlib",
     "reasons": [
-     "installed wheel matched by tag only: the policy lists no `record` digest for cp313-cp313-macosx_11_0_arm64, so the installed files were not compared with the reviewed wheel",
+     "installed files verified against the reviewed wheel (RECORD digest 40cd3a000306da7b9baba07220bcd7c20b44556f317794cd3e04fb65b403c0c9, 554 files, sha256 and size each; the 1 bundle_exclude path(s) of the policy left out)",
      "override: matplotlib-3.11.2.dist-info/LICENSE (1253 lines, read 2026-12-10): 'License agreement for matplotlib versions 1.3.0 and later' (PSF-style, no SPDX id exists for it) plus bundled components with their own 'License:' lines: AMS/STIX/LastResort fonts OFL-1.1, Computer Modern fonts 'BaKoMa Fonts Licence', ColorBrewer Apache-2.0, Courier 10 test font Bitstream-Charter, FreeType 'FTL OR GPL-2.0-or-later', HarfBuzz MIT-Modern-Variant, ResizeObserver polyfill CC0-1.0, several MIT parts, Qhull 'Qhull', gist/yorick colormaps BSD-style LLNL notice. matplotlib/mpl-data/fonts/ttf/LICENSE_DEJAVU (99 lines, read 2026-12-10; not in the dist-info LICENSE): the 14 DejaVu fonts are Bitstream Vera fonts (Bitstream-Vera), with glyphs from the Arev fonts (Tavmjong Bah licence, no SPDX id: LicenseRef-Arev-Fonts) and DejaVu changes in the public domain (LicenseRef-Public-Domain).",
      "LicenseRef-Matplotlib: on review list",
      "OFL-1.1: on review list",
@@ -980,7 +980,7 @@
    "host": "Darwin 27.2.0 arm64",
    "tools": {
     "installer": "1.1.0",
-    "python": "3.13.18"
+    "python": "3.13.7"
    }
   },
   "facts": {
@@ -993,7 +993,7 @@
    "removed_bytes": 58429494,
    "removed_files": 2550,
    "smoke_test": "CL=0.8086",
-   "tree_bytes": 235715381,
+   "tree_bytes": 235715485,
    "uncompressed_member_bytes": 235713542,
    "wheels": 18,
    "wheels_compressed_bytes": 77757059
@@ -2039,7 +2039,7 @@
     },
     {
      "path": "python/aeroforge/components/archive.py",
-     "sha256": "e05e6b7c0055c9b2d336ba32ab6f11d3be5bb77bebee023c9f35b7536d9539b6"
+     "sha256": "aefba15beb4d800d0ad86154155ddf4b3e72f50e8a7adb8e3f97b607472a547a"
     },
     {
      "path": "packaging/components/platform-policy.json",

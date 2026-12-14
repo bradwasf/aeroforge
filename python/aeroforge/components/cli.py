@@ -240,6 +240,8 @@ def cmd_gc(args: argparse.Namespace) -> int:
         return 1
     verb = "would remove" if args.dry_run else "removed"
     in_use = plan.get("in_use", [])
+    for w in plan.get("warnings", []):
+        print(f"warning: {w}", file=sys.stderr)
     _out(args, plan, f"{verb} {len(plan['versions'])} versions and {len(plan['artifacts'])} "
          f"cached artifacts ({_fmt_size(plan['bytes'])})"
          + "".join(f"\n  {v}" for v in plan["versions"])
