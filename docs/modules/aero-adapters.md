@@ -31,10 +31,25 @@ architecture (Sharpe & Hansman, arXiv:2503.16323). The airfoil is re-fitted to 8
 weights plus leading-edge and TE-thickness parameters; inputs include sin 2α, cos α, ln Re,
 N_crit and forced transition (no Mach). AeroSandbox's wrapper (used here) adds:
 compressibility (Laitone-type correction and a fitted critical-Mach relation), a post-stall
-blend beyond |α| ≈ 20°, and for flaps an *effective-α* shift with a drag multiplier.
+blend (`include_360_deg_effects`, on by default), and for flaps an *effective-α* shift with a
+drag multiplier. The blend starts before |α| = 20°: on NACA 0012 at Re 8.86e6, M 0.15 it changes
+cm from +0.021 to −0.041 at α 17.4°. The adapter therefore also
+evaluates NeuralFoil without the blend and flags `neuralfoil.post_stall_blend` (`unvalidated`,
+on whichever of cl, cd, cm the blend moves by more than 3 × the README MAE below; the message
+lists the α values); the returned values are still the blended ones.
 `analysis_confidence` ∈ [0, 1] is NeuralFoil's self-assessed confidence; the README describes it
 only qualitatively. Published accuracy vs. XFoil (README test-set MAE, model `xlarge`, the
 adapter default): cl 0.013, ln cd 0.024, cm 0.002.
+
+Compared regime flags (`unvalidated`). NeuralFoil has been compared with XFOIL 6.99 at Mach 0,
+Re 5e5–6e6, NACA 4-digit sections 00tt and m4tt (m ≤ 6, tt 06–18), N_crit 9, free transition,
+model `xlarge`, no flap, α −2…4° (cd at cl 0.2, 0.4, 0.6). Each result carries:
+- `neuralfoil.outside_benchmark_regime` on every predicted output when any setting, the airfoil
+  (coordinate input included), or any point's Re or Mach lies outside that regime; the message
+  names which;
+- otherwise `neuralfoil.quantity_not_benchmarked` on top_xtr, bot_xtr, cpmin, mach_crit and
+  mach_dd, and `neuralfoil.alpha_outside_benchmarked_range` on cl, cd, cm listing the α values
+  outside −2…4°.
 
 ### VLM (`asb.vlm`)
 Horseshoe vortices (bound leg at panel ¼-chord, collocation at ¾-chord) on the camber surface
@@ -312,7 +327,9 @@ AVL variable equals the AeroForge deflection in degrees). The notes record these
 6. **Flaps via NeuralFoil** (2-D adapter, AeroBuildup, LiftingLine): effective-α shift only —
    the flap's own nose-down Δcm is absent (thin-airfoil theory gives Δcm = −0.057 for 5° on a
    25 % flap). Flap/elevator Δcm in tables therefore comes only from lift × arm. 3-D
-   consequence: a TE-down flap on a tailless wing gives ΔCm ≥ 0 about c/4. Every AeroBuildup /
+   consequence: a TE-down flap on a tailless wing gives ΔCm ≥ 0 about c/4. Every `neuralfoil`
+   run with a flap deflection carries the `unvalidated` flag
+   `neuralfoil.flap_section_moment_missing` on `cm`. Every AeroBuildup /
    LiftingLine run with a deflection carries the `unvalidated` flag
    `asb.control_section_moment_missing` on the body moments the missing section moment
    reaches (**Missing section moment** below).
