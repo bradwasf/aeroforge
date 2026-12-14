@@ -413,6 +413,24 @@ the H-force contribution, are not included; they are flagged above mu_max.
 
 Rotor speed dynamics (motor/engine) are not modelled beyond the control's first-order lag.
 
+**Hover thrust at low blade loading (NACA TN 626, issue #177).** Against the static-thrust
+tests of Knight & Hefner (NACA TN 626, untwisted NACA 0015 rotors with 2–5 blades,
+`tests/verify_dynamics_rotor.py`), the element is within 12 % for 15 of the 19 points with
+4° ≤ θ ≤ 10°. It overpredicts the 4-bladed rotor at 4° and 5° and the 5-bladed rotor at 4° and
+6° by 12–18 %. The excess falls with θ/σ, from 1.39 at θ/σ = 0.21 to about 1.0 above
+θ/σ ≈ 2. Under uniform inflow C_T/σ² is a function of θ/σ only. At equal θ/σ = 0.82 and 1.64
+the measured C_T/σ² of rotors with different blade counts agree within 3.4 % and 2.2 %,
+although the blade angles of attack differ by up to a factor of 2.5 between those rows.
+`validation/scripts/rotor_tn626_rootcause.py` tests the candidate
+corrections with the same a-priori inputs: Prandtl's tip-loss function in an annular BEMT,
+the TN 626 Table VI section curve, both together, and the tip-loss factor
+B = 1 − √(2C_T)/N_b with the inflow taken over the full disk or over the effective disk
+B²A. Each one leaves 1–4 of the 19 points outside the band. At fixed θ/σ, Prandtl's B does not
+depend on the blade count, and it removes more thrust as θ/σ grows, which is the opposite of
+the measured trend. The excess is therefore an inflow effect at low θ/σ that momentum theory,
+uniform or annular, does not capture. A wake model is needed to remove it. The element is
+unchanged.
+
 ## 7. Buoyancy element
 `F_ned = −ρ(h)·Vol·g_ned`, applied at the centre of buoyancy, so `M = r_cb × F`. Added (apparent)
 mass and hull aerodynamics are **not** modelled. Both are significant for airships, so this

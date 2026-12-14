@@ -11,8 +11,9 @@ Tolerances (fixed before the comparisons were run):
   uniform inflow, lift-slope value, thrust/rpm/incidence precision of the tests);
 * TN 626 torque, same points: 0.70 ≤ C_Q,model/C_Q,meas ≤ 1.05 (constant c_d0 omits the drag
   rise of Table VI, κ = 1 omits non-ideal induced power).
-Points outside these bands are strict xfails with the measured value: model-form limits of the
-linear-lift, uniform-inflow element without tip loss (bradwasf/aeroforge#177).
+Points outside these bands are strict xfails with the measured value: a model-form limit of the
+momentum-theory inflow at low θ/σ (bradwasf/aeroforge#177). Neither Prandtl tip loss nor the
+TN 626 section curve removes it (tests/verify_dynamics_rotor_tn626_rootcause.py).
 """
 
 from __future__ import annotations
@@ -119,10 +120,11 @@ def _r1() -> dict:
 
 
 #: Points outside the pre-registered bands on the first run (measured ratio model/data). The
-#: element overpredicts thrust most at low collective and high solidity, where the blade works
-#: at small angle of attack: TN 626 Table VI gives secant lift slopes of 4.7 /rad at 1.6°, 5.1
-#: at 3.2° and 5.3 at 4.9° for NACA 0015 at Re 2.42e5, below TN 626's mean 5.75 that the
-#: linear-lift element uses; the element also has no tip loss (bradwasf/aeroforge#177).
+#: element overpredicts thrust most at low θ/σ (low collective, high solidity). The root-cause
+#: study (validation/scripts/rotor_tn626_rootcause.py, bradwasf/aeroforge#177) finds that the
+#: excess falls with θ/σ, and that Prandtl tip loss and the TN 626 Table VI section curve, alone or
+#: together, each leave at least one of these points outside the band: an inflow (wake)
+#: effect that momentum theory does not model.
 CT_OUT = {
     ("table_III", 4): 1.130,
     ("table_III", 5): 1.122,
@@ -154,7 +156,7 @@ def _xf(table: dict, key: str, theta: float, what: str):
             marks=pytest.mark.xfail(
                 strict=True,
                 reason=f"TN 626 {key} θ={theta}°: {what} ratio {table[(key, theta)]}"
-                " outside the pre-registered band (linear lift at Re 2.4e5, no tip loss;"
+                " outside the pre-registered band (momentum-theory inflow at low θ/σ;"
                 " bradwasf/aeroforge#177)",
             ),
         )
