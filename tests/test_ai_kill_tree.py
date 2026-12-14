@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -21,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from _fake_exe import write_fake
+from ai_fakes import alive, describe_process, wait_gone
 
 import aeroforge.ai.procs as procs_mod
 from aeroforge.ai.procs import AgentProcess
@@ -155,3 +157,46 @@ def test_the_fake_agent_is_a_descendant_not_the_started_process_on_windows(tmp_p
     finally:
         p.kill_tree()
         _cleanup(pids)
+
+
+def test_an_exited_process_whose_pid_is_still_held_is_not_alive(record_property):
+    """#257: an agent test saw a CLI's PID "alive" after the turn ended. A process that has
+    exited can still be listed: on Windows while a handle to it is open (``Popen`` keeps
+    one after ``wait()``), on POSIX as a zombie until it is reaped. ``alive`` must say it
+    is not running. Whether psutil still lists such a PID, and what the old check
+    (``psutil.Process(pid).status() != STATUS_ZOMBIE``) said, are recorded in the JUnit
+    report."""
+    import psutil
+
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        if os.name == "nt":
+            p.wait(60)  # exited; p still holds its handle
+        else:  # exited, not reaped: a zombie
+            end = time.monotonic() + 60
+            while psutil.Process(p.pid).status() != psutil.STATUS_ZOMBIE:
+                assert time.monotonic() < end
+                time.sleep(0.02)
+        listed = psutil.pid_exists(p.pid)
+        try:
+            old = psutil.Process(p.pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            old = False
+        record_property("psutil_lists_the_exited_pid", listed)
+        record_property("old_alive_check_said_running", old)
+        assert not alive(p.pid), describe_process(p.pid)
+        assert wait_gone([p.pid], timeout=0) == []
+        assert describe_process(p.pid).endswith(("gone", "PID still listed"))
+    finally:
+        p.wait(60)
+
+
+def test_wait_gone_reports_what_still_runs():
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        left = wait_gone([p.pid], timeout=0.2)
+        assert len(left) == 1 and left[0].startswith(f"{p.pid}: running"), left
+        assert alive(p.pid)
+    finally:
+        p.kill()
+        p.wait(60)

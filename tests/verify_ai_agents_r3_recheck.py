@@ -17,7 +17,16 @@ from pathlib import Path
 import pytest
 import service_toy_plugins as TP
 from _fake_exe import change_fake, write_fake
-from ai_fakes import FAKE, WINDOWS_BASE_ENV, Fakes, alive, done, errors, make_assistant, run_chat
+from ai_fakes import (
+    FAKE,
+    WINDOWS_BASE_ENV,
+    Fakes,
+    done,
+    errors,
+    make_assistant,
+    run_chat,
+    wait_gone,
+)
 
 from aeroforge.ai.assistant import _binary_changed
 from aeroforge.ai.probe import fingerprint
@@ -60,8 +69,7 @@ def _launches(fakes, cli):
 
 
 def _no_survivors(pids):
-    time.sleep(0.3)
-    assert not [p for p in pids if alive(p)]
+    assert wait_gone(pids) == [], "still running after the stopped turn ended"
 
 
 # =============================================================================================

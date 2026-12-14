@@ -127,14 +127,40 @@ def errors(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [e for e in events if e["type"] == "error"]
 
 
-def alive(pid: int) -> bool:
-    if os.name == "nt":  # os.kill(pid, 0) would terminate the process there
-        import psutil
+#: Windows: GetExitCodeProcess's "still running" value
+_STILL_ACTIVE = 259
 
-        try:
-            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
-        except psutil.NoSuchProcess:
-            return False
+
+def _windows_state(pid: int) -> str | int:
+    """``"gone"`` (no such process), ``"running"`` (or not ours to query), or the exit code of
+    a process that has exited but whose PID is still listed: Windows keeps a process object,
+    and psutil keeps listing its PID, while anything holds a handle to it. psutil's
+    ``status()`` does not tell these apart on Windows (it has no zombie state; issue #257)."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return "gone" if ctypes.get_last_error() == 87 else "running"  # 87: invalid parameter
+    try:
+        code = wintypes.DWORD()
+        if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+            return "running"
+        return "running" if code.value == _STILL_ACTIVE else int(code.value)
+    finally:
+        k32.CloseHandle(h)
+
+
+def alive(pid: int) -> bool:
+    """True while the process ``pid`` is still running: not gone, not a zombie (POSIX), and
+    on Windows not a process that has exited but whose PID is still listed."""
+    if os.name == "nt":  # os.kill(pid, 0) would terminate the process there
+        return _windows_state(pid) == "running"
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -146,3 +172,41 @@ def alive(pid: int) -> bool:
 
     st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
     return bool(st.stdout.strip()) and not st.stdout.strip().startswith("Z")
+
+
+def describe_process(pid: int) -> str:
+    """What the process ``pid`` is now, for a failure message: running (with its name,
+    status and command line), exited but still listed (Windows, with its exit code), or
+    gone."""
+    if os.name == "nt":
+        state = _windows_state(pid)
+        if state == "gone":
+            return f"{pid}: gone"
+        if state != "running":
+            return f"{pid}: exited with code {state}, PID still listed"
+    elif not alive(pid):
+        return f"{pid}: gone"
+    try:
+        import psutil
+
+        p = psutil.Process(pid)
+        return f"{pid}: running, {p.name()} ({p.status()}): {' '.join(p.cmdline())[:200]}"
+    except Exception as e:
+        return f"{pid}: running ({type(e).__name__} reading its details)"
+
+
+def wait_gone(pids: Any, timeout: float = 10.0) -> list[str]:
+    """Wait, up to ``timeout`` seconds, until no process of ``pids`` is still running; return
+    :func:`describe_process` of each one that still is (empty: all gone).
+
+    For the agent tests after a stop or a cancel: the product ends the tree before the turn's
+    stream ends (``AgentProcess.kill_tree`` waits for every descendant, #251/#257). This
+    bound only absorbs a runner too loaded for even that, and a process that outlives it is
+    reported with its real state."""
+    pids = sorted(set(pids))
+    end = time.monotonic() + timeout
+    while True:
+        running = [p for p in pids if alive(p)]
+        if not running or time.monotonic() >= end:
+            return [describe_process(p) for p in running]
+        time.sleep(0.05)
