@@ -38,6 +38,15 @@ def digitised() -> dict:
     return json.loads((HERE / "fig15-sas-off.digitised.json").read_text(encoding="utf-8"))
 
 
+def fig15_point(dig: dict, quantity: str, alpha_deg: float) -> dict:
+    """The digitised Fig. 15 point of ``quantity`` at ``alpha_deg``, matched by its α (never by
+    position, so a subset of rows is compared with its own points)."""
+    pts = [pt for pt in dig[quantity]["points"] if pt["alpha_deg"] == alpha_deg]
+    if len(pts) != 1:
+        raise KeyError(f"Fig. 15 {quantity} has no single point at alpha = {alpha_deg} deg")
+    return pts[0]
+
+
 def fig15(model: dict) -> list[dict]:
     """Model lateral modes at the Fig. 15 conditions (1g, h = 9144 m, scheduled flap)."""
     out = []
@@ -55,9 +64,9 @@ def compare_fig15(rows: list[dict]) -> list[dict]:
     p = plan()["comparisons"]["fig15_lateral_modes_sas_off"]["tolerances"]
     dig = digitised()["panels"]
     res = []
-    for i, r in enumerate(rows):
+    for r in rows:
         for q, (label, field) in QUANTITY.items():
-            ref = dig[q]["points"][i]["value"]
+            ref = fig15_point(dig, q, r["alpha_deg"])["value"]
             tol = max(p[q]["rel"] * abs(ref), p[q]["abs_floor"]) + dig[q]["reading_uncertainty"]
             got = r["modes"]["labels"].get(label, {}).get(field)
             ok = got is not None and abs(got - ref) <= tol
@@ -80,9 +89,9 @@ def roll_spiral_pair(rows: list[dict]) -> list[dict]:
     """
     dig = digitised()["panels"]
     out = []
-    for i, r in enumerate(rows):
-        vr = dig["roll.inv_t_half"]["points"][i]["value"]
-        vs = dig["spiral.inv_t_half"]["points"][i]["value"]
+    for r in rows:
+        vr = fig15_point(dig, "roll.inv_t_half", r["alpha_deg"])["value"]
+        vs = fig15_point(dig, "spiral.inv_t_half", r["alpha_deg"])["value"]
         ur = dig["roll.inv_t_half"]["reading_uncertainty"]
         us = dig["spiral.inv_t_half"]["reading_uncertainty"]
         lr, ls = -math.log(2.0) * vr, -math.log(2.0) * vs
@@ -184,22 +193,24 @@ def roll_spiral_sensitivity(model: dict, alphas: tuple[float, ...] = (25.0, 30.0
 def fig15_roots(alpha_deg: float) -> tuple[float, float]:
     """Fig. 15's SAS-off roll and spiral roots (1/s) at ``alpha_deg``: λ = −ln 2 · (1/t½)."""
     dig = digitised()["panels"]
-    i = ALPHAS.index(alpha_deg)
-    return (-math.log(2.0) * dig["roll.inv_t_half"]["points"][i]["value"],
-            -math.log(2.0) * dig["spiral.inv_t_half"]["points"][i]["value"])  # fmt: skip
+    return (-math.log(2.0) * fig15_point(dig, "roll.inv_t_half", alpha_deg)["value"],
+            -math.log(2.0) * fig15_point(dig, "spiral.inv_t_half", alpha_deg)["value"])  # fmt: skip
 
 
 def compare_roll_spiral_invariants(rows: list[dict]) -> list[dict]:
     """POST HOC (issue #95), changes no verdict: the roll/spiral pair compared through its sum
-    and product, in 1/t½ units, with tolerances propagated from the pre-registered per-root
-    rule.
+    and product, in 1/t½ units, with bands propagated from the pre-registered per-root rule.
 
-    With Fig. 15's values u_r, u_s and the plan's per-root tolerances t_r, t_s (each including
-    the panel's reading uncertainty), the model's pair λ1, λ2 gives S = −(λ1 + λ2)/ln 2 and
-    P = λ1·λ2/ln²2. The tolerances are t_S = t_r + t_s and t_P = u_s·t_r + u_r·t_s + t_r·t_s:
-    any real pair that passes the pre-registered rule passes these two checks too, so they are
-    a necessary condition of that rule, never a looser substitute at the points it passes.
-    They are weaker: they do not test whether the roots are real.
+    With Fig. 15's values u_r, u_s (matched to each row by α) and the plan's per-root
+    tolerances t_r, t_s (each including the panel's reading uncertainty), the model's pair
+    λ1, λ2 gives S = −(λ1 + λ2)/ln 2 and P = λ1·λ2/ln²2. The bands are the exact ranges of
+    S − (u_r + u_s) and P − u_r·u_s over the box |δr| ≤ t_r, |δs| ≤ t_s: ±(t_r + t_s) for S,
+    and for P the minimum and maximum of u_s·δr + u_r·δs + δr·δs over the four corners of the
+    box (the expression is bilinear). So any real pair that passes the per-root rule passes
+    both checks: they are a **necessary, not sufficient** condition of that rule. They do not
+    check whether the roots are real, which root is which (swapped roots give the same S and
+    P), or the trade-off between them (one root outside its tolerance can be offset by the
+    other; see tests/test_f16_tp1538.py).
 
     Why these quantities: S and P are the coefficients of the pair's quadratic factor of the
     characteristic polynomial. They are smooth functions of the matrix as long as the pair stays
@@ -210,11 +221,11 @@ def compare_roll_spiral_invariants(rows: list[dict]) -> list[dict]:
     dig = digitised()["panels"]
     ln2 = math.log(2.0)
     out = []
-    for i, r in enumerate(rows):
+    for r in rows:
         tol = {}
         val = {}
         for q in ("roll.inv_t_half", "spiral.inv_t_half"):
-            v = dig[q]["points"][i]["value"]
+            v = fig15_point(dig, q, r["alpha_deg"])["value"]
             val[q] = v
             tol[q] = max(p[q]["rel"] * abs(v), p[q]["abs_floor"]) + dig[q]["reading_uncertainty"]
         ur, us = val["roll.inv_t_half"], val["spiral.inv_t_half"]
@@ -224,12 +235,15 @@ def compare_roll_spiral_invariants(rows: list[dict]) -> list[dict]:
         assert len(lat) == 2, lat
         s_m = -sum(lat).real / ln2
         p_m = (lat[0] * lat[1]).real / ln2**2
-        t_s, t_p = tr_ + ts, us * tr_ + ur * ts + tr_ * ts
+        corners = [us * dr + ur * ds + dr * ds for dr in (-tr_, tr_) for ds in (-ts, ts)]
+        p_lo, p_hi = min(corners), max(corners)
+        t_s = tr_ + ts
         out.append({"alpha_deg": r["alpha_deg"], "complex_pair": abs(lat[0].imag) > 0.0,
                     "sum_model": s_m, "sum_fig15": ur + us, "sum_tolerance": t_s,
                     "sum_pass": abs(s_m - (ur + us)) <= t_s,
-                    "product_model": p_m, "product_fig15": ur * us, "product_tolerance": t_p,
-                    "product_pass": abs(p_m - ur * us) <= t_p})  # fmt: skip
+                    "product_model": p_m, "product_fig15": ur * us,
+                    "product_band": [p_lo, p_hi],
+                    "product_pass": p_lo <= p_m - ur * us <= p_hi})  # fmt: skip
     return out
 
 
@@ -313,8 +327,11 @@ def roll_spiral_conditioning(model: dict, alphas: tuple[float, ...] = (20.0, 25.
     * ``kappa_model``: condition numbers of the model's two roll/spiral eigenvalues;
     * ``dist_lower``: max_i σmin(A − z_i I), the smallest 2-norm perturbation that gives A even
       one of the two roots (the ε-pseudospectrum of A first contains z_i at ε = σmin(A − z_i I));
-    * ``dist_upper``: ‖E‖₂ of :func:`_nearest_with_roots`, a perturbation that gives A both;
-    * ``kappa_at_fig15``: condition numbers of z1 and z2 as eigenvalues of A + E;
+    * ``dist_upper``: ‖E‖₂ of :func:`_nearest_with_roots`, a perturbation that gives A both,
+      restricted to the pair's invariant subspace, so an upper bound on the distance: an
+      unrestricted search can find closer matrices;
+    * ``kappa_at_fig15``: condition numbers of z1 and z2 as eigenvalues of that nearby matrix
+      A + E (not of the nearest one);
     * ``open_detail_norms``: ‖ΔA‖₂ of each :func:`_lateral_variants` variant, the size of the
       changes that details TP 1538 leaves open make to A;
     * the same distances after diagonal balancing of A (``balanced``: A → D⁻¹AD, applied to
@@ -453,12 +470,12 @@ def main(argv: list[str] | None = None) -> int:
     inv = compare_roll_spiral_invariants(rows)
     result["post_hoc"]["roll_spiral_invariants"] = inv
     print("  roll/spiral pair through its sum S and product P (1/t_half units; tolerances propagated"
-          " from the per-root rule):")  # fmt: skip
+          " from the per-root rule; necessary, not sufficient):")  # fmt: skip
     for q in inv:
         print(f"    alpha {q['alpha_deg']:4.0f} {'complex' if q['complex_pair'] else 'real   '}"
               f" S model {q['sum_model']:.4f} Fig.15 {q['sum_fig15']:.4f} tol {q['sum_tolerance']:.4f}"
               f" {'PASS' if q['sum_pass'] else 'FAIL'};  P model {q['product_model']:.5f}"
-              f" Fig.15 {q['product_fig15']:.5f} tol {q['product_tolerance']:.5f}"
+              f" Fig.15 {q['product_fig15']:.5f} band [{q['product_band'][0]:+.5f}, {q['product_band'][1]:+.5f}]"
               f" {'PASS' if q['product_pass'] else 'FAIL'}")  # fmt: skip
     cond = roll_spiral_conditioning(model)
     result["post_hoc"]["roll_spiral_conditioning"] = cond

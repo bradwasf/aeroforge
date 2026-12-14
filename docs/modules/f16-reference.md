@@ -124,31 +124,40 @@ two real roots. The four roll and spiral comparisons there therefore have no mod
 compare. The Dutch roll passes at both angles, and all 16 comparisons at α 5–20° pass.
 
 What the post-hoc work found:
-- **No unstated 3-DOF detail separates the model's pair.** The β-slope convention TP 1538
-  states for Fig. 12 (secant over β = ±4°, also tried at ±5°), dropping Ixz, the simplified
-  kinematics φ̇ = p, and ±4° with φ̇ = p together all leave the pair complex. Three further
-  candidates were already ruled out (#137): a stability-axis formulation (identical roots), a
-  1g speed from L = W without thrust, and the flap fixed at 0° or 25°. TP 1538 rules out
-  engine momentum and the flap's own dynamics.
-- **The well-conditioned part agrees.** The pair's sum and product are the coefficients of its
-  quadratic factor of the characteristic polynomial. They are smooth in the matrix while the
-  pair stays apart from the Dutch roll. In 1/t½ units, both agree with Fig. 15 at every α,
-  including 25° and 30°. The tolerances are the worst case of the per-root rule
-  (`compare_roll_spiral_invariants`):
-  - any real pair that passes the registered rule also passes these;
-  - they do not test whether the roots are real.
+- **None of the open 3-DOF details tried separates the model's pair.** Each of these leaves
+  the pair complex, though other unstated details are not excluded:
+  - the β-slope convention TP 1538 states for Fig. 12 (secant over β = ±4°, also tried at ±5°);
+  - dropping Ixz;
+  - the simplified kinematics φ̇ = p;
+  - ±4° with φ̇ = p together.
 
-  The model's sum is 7 % (α 25°) and 12 % (α 30°) smaller than Fig. 15's, against tolerances of
-  24 % and 22 %. Its product is 25 % and 16 % larger, against 54 % and 48 %.
+  Three further candidates were already ruled out (#137): a stability-axis formulation
+  (identical roots), a 1g speed from L = W without thrust, and the flap fixed at 0° or 25°.
+  TP 1538 rules out engine momentum and the flap's own dynamics.
+- **The well-conditioned part is consistent.** The pair's sum and product are the coefficients
+  of its quadratic factor of the characteristic polynomial. They are smooth in the matrix
+  while the pair stays apart from the Dutch roll. In 1/t½ units, both fall within bands
+  propagated from the per-root rule at every α, including 25° and 30°
+  (`compare_roll_spiral_invariants`). The bands are the exact ranges of the sum and product
+  over the per-root tolerance box. The product band is asymmetric.
+  - Any real pair that passes the registered rule passes this check.
+  - The check is **necessary, not sufficient**. It does not check whether the roots are real,
+    which root is which (swapped roots pass), or the trade-off between them. For example, at
+    α 25° roll 0.3468 with spiral 0.2081 passes it but fails the per-root rule.
+
+  The model's sum is 7 % (α 25°) and 12 % (α 30°) smaller than Fig. 15's, against bands of
+  ±24 % and ±22 %. Its product is 25 % and 16 % larger, against bands of −43…+54 % and
+  −39…+48 %.
 - **Fig. 15's own roots are on the double-root boundary**:
   - (λ1 − λ2)²/(λ1 + λ2)² is 0.002 at α 25° and 0.009 at α 30°;
   - at α 25° the two plotted values are equal within the panels' reading uncertainty; at α 30°
     they differ by 2.4 times it.
 
-  As eigenvalues of the nearest matrix that has them, they are ill-conditioned: condition
+  As eigenvalues of a nearby matrix that has them, they are ill-conditioned: condition
   number 186 at α 25° and 68 at α 30°. At α 20° it is 12, and the model's own are 11–13. That
-  nearest matrix (a perturbation in the pair's invariant subspace) is close in norm: 0.2 %
-  (α 25°) and 0.6 % (α 30°) of ‖A‖₂. After diagonal balancing, it is under 3 % of ‖A‖₂. In
+  matrix comes from a perturbation restricted to the pair's invariant subspace, so its
+  distance is an upper bound; an unrestricted search can find closer matrices. It is close in
+  norm: 0.2 % (α 25°) and 0.6 % (α 30°) of ‖A‖₂. After diagonal balancing, it is under 3 % of ‖A‖₂. In
   both scalings it is less than half the change the ±4° β-slope convention makes.
 - **No small physical change gives Fig. 15's roots.** Matching both of Fig. 15's real roots
   by changing the seven aerodynamic entries of the lateral matrix (Yβ, L′β, N′β, L′p, N′p,
@@ -162,17 +171,19 @@ What the post-hoc work found:
   - read by step 7 of `fig15_digitise.py`, `sas_on_check` in the digitisation file;
   - no SAS is modelled, so these are not compared with the model.
 
-**Most probable cause.** Fig. 15 has three points where the roll and spiral values coincide to
-within 0.02–0.05 1/s, and all three are where the roll root collapses. For separate real roots,
-three such near-coincidences would be an unlikely accident. What would produce this
-pattern is a coalesced (complex) roll-spiral pair whose real part is drawn in both panels.
-Read that way:
+**A possible explanation, not established.** A coalesced (complex) roll-spiral pair whose
+real part is drawn in both panels would put roll and spiral at the same value. Read that way:
 - the model's pair agrees with Fig. 15, with its 1/t½ of 0.226 (α 25°) and 0.246 1/s (α 30°)
   inside the registered tolerances of both the roll and the spiral values;
 - TP 1538 gives no period for a roll-spiral oscillation.
 
-However, TP 1538 does not say how it reported such a pair, so this is an inference, not a
-stated fact.
+The evidence for this reading is limited:
+- the SAS-off α 30° values differ by 0.052 1/s, 2.4 times the reading uncertainty;
+- the α 25° and 30° points are adjacent on smooth curves, so they are not independent;
+- the SAS-on point is one more instance, not proof;
+- TP 1538 does not say how it reported such a pair.
+
+The cause of the disagreement therefore remains open.
 
 **Decision.** The four comparisons stay strict xfails under the rule as registered. Replacing
 the per-root rule after seeing the result would be the same post-hoc re-registration the static
@@ -192,7 +203,8 @@ computed by `run_validation.py::roll_spiral_conditioning`.
   held at one angle. It is labelled as an extra output and compared with nothing, and the flap
   angle is a required argument because TP 1538 does not say which flap position its −4 % uses.
   - Flap at 0°: −3.93 %. Flap at 25°: −2.37 %.
-  - The independent verification (#137) found that TP 1538's Figs. 9 and 10 are drawn at 25°;
+  - Informal context, not a comparison: the independent verification (#137) found that
+    TP 1538's Figs. 9 and 10 are drawn at 25°;
     they imply about −2.7 ± 0.5 %.
 
 ## 7. Limitations

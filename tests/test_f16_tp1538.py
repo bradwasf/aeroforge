@@ -242,11 +242,13 @@ _FIG15_KNOWN_FAIL = {
 _COALESCE = (
     "model roll and spiral roots form a complex pair (roll_spiral_coupled) where Fig. 15 plots "
     "two real roots on the double-root boundary (discriminant/trace^2 = +0.002 at alpha 25, "
-    "+0.009 at 30). Post hoc (issue #95): no open 3-DOF detail separates the model's pair; its "
-    "sum and product agree within the per-root tolerances propagated; Fig. 15's roots are "
-    "ill-conditioned eigenvalues (condition number 70-190). Most probable cause: Fig. 15 draws "
-    "the real part of a coalesced pair in both panels (as its SAS-on alpha 30 point also "
-    "suggests), which TP 1538 does not state, so the registered verdict stands"
+    "+0.009 at 30). Post hoc (issue #95): none of the open 3-DOF details tried (beta secant "
+    "+-4 and +-5 deg, Ixz dropped, phi_dot = p, +-4 deg with phi_dot = p) separates the model's "
+    "pair; its sum and product fall within bands propagated from the per-root tolerances (a "
+    "necessary, not sufficient, condition); Fig. 15's roots are ill-conditioned eigenvalues "
+    "(condition number 70-190 at a nearby matrix). A possible explanation, not established: "
+    "Fig. 15 draws the real part of a coalesced pair in both panels. TP 1538 does not say, so "
+    "the registered verdict stands"
 )
 
 
@@ -263,10 +265,11 @@ def test_fig15_sas_off_lateral_modes(fig15: dict, alpha: float, quantity: str,
 
 
 def test_roll_spiral_coalescence_survives_the_open_3dof_details(model: dict) -> None:
-    """POST HOC (issue #95), changes no verdict: the β-slope convention TP 1538 states for
-    Fig. 12 (secants over β = ±4°, also ±5°), dropping Ixz, the simplified kinematics φ̇ = p and
-    ±4° with φ̇ = p together all leave the model's roll and spiral roots a complex pair at α 25°
-    and 30°, so none resolves the four strict xfails above.
+    """POST HOC (issue #95), changes no verdict: each of the open 3-DOF details tried, namely
+    the β-slope convention TP 1538 states for Fig. 12 (secants over β = ±4°, also ±5°), dropping
+    Ixz, the simplified kinematics φ̇ = p and ±4° with φ̇ = p together, leaves the model's roll
+    and spiral roots a complex pair at α 25° and 30°, so none of them resolves the four strict
+    xfails above (other unstated details are not excluded).
     The ±2° secant reproduces the pre-registered linearisation (β = 0 is a table breakpoint
     and the central-difference step is tiny): roots equal to 1e-6 relative (finite-difference
     error of a 1e-7 rad step on a piecewise-linear table, far below the 1e-6 used here).
@@ -280,42 +283,111 @@ def test_roll_spiral_coalescence_survives_the_open_3dof_details(model: dict) -> 
             assert abs(i1) > 0.05 and abs(i2) > 0.05 and abs(r1 - r2) < 1e-9, (row["alpha_deg"], key)
 
 
-def _fake_rows(rv: ModuleType, du: dict[str, float]) -> list[dict]:
+def _fake_rows(rv: ModuleType, du: dict[str, float], values: dict[str, float] | None = None) -> list[dict]:
     """Rows shaped like run_validation.fig15 whose roll/spiral roots are Fig. 15's values moved
-    by ``du`` (1/t_half units) and whose Dutch roll is a dummy pair outside |Im| < 1."""
+    by ``du`` (or replaced by ``values``; keys ``"<quantity>@<alpha>"``, 1/t_half units) and
+    whose Dutch roll is a dummy pair outside |Im| < 1."""
     dig = rv.digitised()["panels"]
     rows = []
-    for i, a in enumerate(rv.ALPHAS):
-        u = {q: dig[q]["points"][i]["value"] + du.get(f"{q}@{a:g}", 0.0)
-             for q in ("roll.inv_t_half", "spiral.inv_t_half")}  # fmt: skip
+    for a in rv.ALPHAS:
+        u = {}
+        for q in ("roll.inv_t_half", "spiral.inv_t_half"):
+            k = f"{q}@{a:g}"
+            u[q] = (values or {}).get(k, rv.fig15_point(dig, q, a)["value"] + du.get(k, 0.0))
         eig = [[-0.2, 2.0], [-0.2, -2.0]] + [[-math.log(2.0) * v, 0.0] for v in u.values()]
         rows.append({"alpha_deg": a, "modes": {"eigenvalues": eig}})
     return rows
 
 
-def test_roll_spiral_invariant_tolerances_are_the_propagated_per_root_bounds() -> None:
-    """The sum/product tolerances of compare_roll_spiral_invariants are exactly the worst case
-    of the per-root rule: roots moved by the full per-root tolerances (same sign) sit on both
-    bounds and pass, and roots moved 0.1 % further fail both. So the check never accepts a real
-    pair that the pre-registered rule rejects for its size."""
+def _per_root_pass(rv: ModuleType, alpha: float, roll: float, spiral: float) -> bool:
+    """The pre-registered per-root rule for a real pair given in 1/t_half units."""
+    tol = rv.plan()["comparisons"]["fig15_lateral_modes_sas_off"]["tolerances"]
+    dig = rv.digitised()["panels"]
+    ok = True
+    for q, v in (("roll.inv_t_half", roll), ("spiral.inv_t_half", spiral)):
+        ref = rv.fig15_point(dig, q, alpha)["value"]
+        t = max(tol[q]["rel"] * abs(ref), tol[q]["abs_floor"]) + dig[q]["reading_uncertainty"]
+        ok = ok and abs(v - ref) <= t
+    return ok
+
+
+def test_roll_spiral_invariant_bands_are_the_exact_per_root_ranges() -> None:
+    """The sum and product bands of compare_roll_spiral_invariants are the exact ranges of S and
+    P over the per-root tolerance box: roots at each of the four corners (just inside) pass, and
+    roots 0.1 % beyond the (+, +) corner fail both. The product band is asymmetric (its lower
+    end is narrower than its upper by 2·t_r·t_s). So every real pair that passes the per-root
+    rule passes these checks; the converse does not hold (next test)."""
     rv = _script("run_validation")
     tol = rv.plan()["comparisons"]["fig15_lateral_modes_sas_off"]["tolerances"]
     dig = rv.digitised()["panels"]
     for i, a in enumerate(rv.ALPHAS):
-        t = {q: max(tol[q]["rel"] * dig[q]["points"][i]["value"], tol[q]["abs_floor"])
-             + dig[q]["reading_uncertainty"] for q in ("roll.inv_t_half", "spiral.inv_t_half")}  # fmt: skip
-        for scale, ok in ((1.0 - 1e-9, True), (1.001, False)):
-            rows = _fake_rows(rv, {f"{q}@{a:g}": scale * v for q, v in t.items()})
-            r = rv.compare_roll_spiral_invariants(rows)[i]
-            assert r["sum_pass"] is ok and r["product_pass"] is ok, (a, scale, r)
+        t = {}
+        for q in ("roll.inv_t_half", "spiral.inv_t_half"):
+            v = rv.fig15_point(dig, q, a)["value"]
+            t[q] = max(tol[q]["rel"] * v, tol[q]["abs_floor"]) + dig[q]["reading_uncertainty"]
+        for sr in (-1.0, 1.0):
+            for ss in (-1.0, 1.0):
+                sign = {"roll.inv_t_half": sr, "spiral.inv_t_half": ss}
+                rows = _fake_rows(rv, {f"{q}@{a:g}": (1.0 - 1e-9) * sign[q] * v for q, v in t.items()})
+                r = rv.compare_roll_spiral_invariants(rows)[i]
+                assert r["sum_pass"] and r["product_pass"], (a, sr, ss, r)
+        rows = _fake_rows(rv, {f"{q}@{a:g}": 1.001 * v for q, v in t.items()})
+        r = rv.compare_roll_spiral_invariants(rows)[i]
+        assert not r["sum_pass"] and not r["product_pass"], (a, r)
+        # the band is the exact range of P - u_r*u_s over the box (dense grid, independent of the
+        # corner formula)
+        lo, hi = r["product_band"]
+        tr_, ts = t["roll.inv_t_half"], t["spiral.inv_t_half"]
+        ur = rv.fig15_point(dig, "roll.inv_t_half", a)["value"]
+        us = rv.fig15_point(dig, "spiral.inv_t_half", a)["value"]
+        dr, ds = np.meshgrid(np.linspace(-tr_, tr_, 201), np.linspace(-ts, ts, 201))
+        dp = us * dr + ur * ds + dr * ds
+        assert lo == pytest.approx(float(dp.min()), abs=1e-15) and hi == pytest.approx(float(dp.max()), abs=1e-15)
+        if a == 25.0:  # lower end narrower than the upper by 2·t_r·t_s
+            assert hi + lo == pytest.approx(2.0 * tr_ * ts, rel=1e-12)
+
+
+def test_roll_spiral_invariant_check_is_necessary_not_sufficient() -> None:
+    """Pins the documented weakness: real pairs that the pre-registered per-root rule rejects
+    can pass the sum/product check, because the check cannot see which root is which or how the
+    error is shared between them.
+
+    * α 25°: roll 0.3468 (outside 0.2525 ± 0.0703) with spiral 0.2081;
+    * α 20°: roll 0.3813 (outside 0.4867 ± 0.0703) with spiral 0.1716;
+    * α 20°: Fig. 15's own roots swapped (roll 0.1417, spiral 0.4867): S and P unchanged.
+    """
+    rv = _script("run_validation")
+    cases = [(25.0, 0.3468, 0.2081), (20.0, 0.3813, 0.1716), (20.0, 0.1417, 0.4867)]
+    for a, roll, spiral in cases:
+        rows = _fake_rows(rv, {}, {f"roll.inv_t_half@{a:g}": roll, f"spiral.inv_t_half@{a:g}": spiral})
+        (r,) = [x for x in rv.compare_roll_spiral_invariants(rows) if x["alpha_deg"] == a]
+        assert r["sum_pass"] and r["product_pass"], (a, roll, spiral, r)
+        assert not _per_root_pass(rv, a, roll, spiral), (a, roll, spiral)
+
+
+def test_fig15_comparisons_match_rows_to_points_by_alpha(fig15: dict) -> None:
+    """compare_fig15 and compare_roll_spiral_invariants look each row's Fig. 15 points up by α,
+    so a subset of rows gives the same results as the full set (rows were once paired with points
+    by position), and a row at an α Fig. 15 does not have is refused."""
+    rv = _script("run_validation")
+    sub = [r for r in fig15["rows"] if r["alpha_deg"] in (25.0, 30.0)]
+    full = rv.compare_fig15(fig15["rows"])
+    assert rv.compare_fig15(sub) == [c for c in full if c["alpha_deg"] in (25.0, 30.0)]
+    inv = rv.compare_roll_spiral_invariants(fig15["rows"])
+    assert rv.compare_roll_spiral_invariants(sub) == [r for r in inv if r["alpha_deg"] in (25.0, 30.0)]
+    odd = [{**fig15["rows"][0], "alpha_deg": 12.0}]
+    for f in (rv.compare_fig15, rv.compare_roll_spiral_invariants, rv.roll_spiral_pair):
+        with pytest.raises(KeyError, match=r"alpha = 12\.0"):
+            f(odd)
 
 
 def test_roll_spiral_pair_sum_and_product_within_propagated_tolerance(fig15: dict) -> None:
     """POST HOC (issue #95), changes no verdict: compared through its sum and product (the
     coefficients of its quadratic factor, well-conditioned while the pair stays apart from the
-    Dutch roll), the model's roll/spiral pair agrees with Fig. 15 at every alpha, including the
-    two where it is complex and the pre-registered per-root rule cannot be applied. This does
-    not test whether the roots are real."""
+    Dutch roll), the model's roll/spiral pair falls within the propagated bands at every alpha,
+    including the two where it is complex and the pre-registered per-root rule cannot be
+    applied. Necessary, not sufficient: this does not check whether the roots are real, which
+    root is which, or the trade-off between them."""
     rv = _script("run_validation")
     inv = rv.compare_roll_spiral_invariants(fig15["rows"])
     assert [r["alpha_deg"] for r in inv] == rv.ALPHAS
@@ -324,15 +396,17 @@ def test_roll_spiral_pair_sum_and_product_within_propagated_tolerance(fig15: dic
     for r in inv:
         print(f"[measure] issue95 alpha {r['alpha_deg']:g}: S {r['sum_model']:.4f} vs "
               f"{r['sum_fig15']:.4f} (tol {r['sum_tolerance']:.4f}), P {r['product_model']:.5f} vs "
-              f"{r['product_fig15']:.5f} (tol {r['product_tolerance']:.5f})")  # fmt: skip
+              f"{r['product_fig15']:.5f} (band {r['product_band'][0]:+.5f}..{r['product_band'][1]:+.5f})")  # fmt: skip
 
 
 def test_roll_spiral_conditioning(model: dict) -> None:
     """POST HOC (issue #95), changes no verdict: the conditioning facts behind the xfail reason.
 
     * The model's roll/spiral eigenvalues are well-conditioned (κ < 15) at α 20-30°.
-    * Fig. 15's roots are not, as eigenvalues of the nearest matrix that has them: κ > 100 at
-      α 25° and > 50 at 30°, against < 15 at 20°, where Fig. 15's roots are well apart.
+    * Fig. 15's roots are not, as eigenvalues of a nearby matrix that has them (the
+      invariant-subspace perturbation, an upper bound on the distance; an unrestricted search
+      can find closer ones): κ > 100 at α 25° and > 50 at 30°, against < 15 at 20°, where
+      Fig. 15's roots are well apart.
     * That matrix is close in norm: the perturbation is below 1 % of ‖A‖₂ (3 % after
       diagonal balancing), and below half the change the β-slope convention TP 1538 states for
       Fig. 12 makes, in both scalings.
@@ -370,8 +444,10 @@ def test_fig15_roll_and_spiral_meet_only_where_the_roll_root_collapses() -> None
     reading uncertainties, and at 30° they differ by 2.4 times it. The SAS-on points (step 7 of
     fig15_digitise.py) behave the same way: apart by a factor above 10 at α 25° and equal
     within the reading uncertainty at 30°, where the SAS-on roll value falls from 2.19 to 0.42.
-    A pair of real roots this close is a near-double root; the real part of a complex pair
-    drawn in both panels would look exactly like this."""
+    A pair of real roots this close is a near-double root. A complex pair whose real part is
+    drawn in both panels is one possible explanation, but the α 30° SAS-off values differ by
+    more than the reading uncertainty, and adjacent points on smooth curves are not independent
+    evidence, so this does not establish it."""
     dig = json.loads((REF / "fig15-sas-off.digitised.json").read_text(encoding="utf-8"))["panels"]
     rl, sp = dig["roll.inv_t_half"], dig["spiral.inv_t_half"]
     u = rl["reading_uncertainty"] + sp["reading_uncertainty"]
