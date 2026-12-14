@@ -472,20 +472,21 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     (a third-party finder runs its own code; meson-python's editable finder, for example,
     may rebuild the package):
     * a submodule of the stdlib, of AeroForge or of an installed distribution that is
-      **not imported** is keyed by its origin (above), read from its file, and the chain
+      **not imported** is keyed by its own origin (above), read from its file, and the chain
       stops there: `np.random.default_rng` is keyed by numpy's name, version and `RECORD`
-      hash plus the digest of `numpy/random/__init__.py`. Once the submodule **is
-      imported**, the chain is followed through it and keyed by the value it reaches, as
-      for any module, except where that value is code the submodule's origin already fixes:
-      a module, or a Python or Cython function without closure cells and with no defaults
-      but `None`, booleans and `...`, defined in a file the same `RECORD` vouches for (or
-      the same stdlib or AeroForge tree). Such a chain keeps the origin form, so
-      `np.random.default_rng` has the same key before and after `numpy.random` loads, in a
-      node process that has not loaded it and on a worker. Data (`pkg.cfg.SCALE`, also one
-      computed from the environment at import or set by project code), classes, compiled
-      callables, functions with other defaults or closures and functions in a hand-edited
-      file are keyed by value, so a changed value or a hand edit is seen; the key of such a
-      chain changes when the submodule loads (the node runs again once);
+      hash plus the digest of `numpy/random/__init__.py`. A chain that passes through
+      imported modules first (`pkg.sub.other.lazy.f`, with `other` another distribution)
+      is keyed by the origin of the submodule that is not imported (`other.lazy`), not by
+      that of the chain's first module. Once the submodule **is imported**, the chain is
+      followed through it and keyed by the value it reaches, as for any module, so a value
+      the submodule computes at import, one project code sets on it, and a hand edit are
+      seen. A chain keyed while the submodule is loaded never shares a key with the same
+      chain keyed while it is not. So the key of such a node **changes once** when the
+      submodule loads (`np.random.default_rng`: the first run imports `numpy.random`, the
+      next key differs and the node runs again once; from then on the results are found,
+      also by later processes that load it the same way). The key names the submodules it
+      keyed as not imported (`impl.not_imported`); a node process or a worker that has
+      already imported them keys those links the same way, so its identity still matches;
     * a submodule of project code is followed through its namespace once it is imported, as
       any module is. While it is not imported, what the chain reaches in it (a function it
       defines, one it re-exports from another module, a value it computes at import) can
@@ -504,7 +505,9 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     A node process, or a worker, whose identity differs from the key's because the
     engine's process had loaded a submodule (or a `__getattr__` name) that it has not
     loads those links (the node's code is about to) and compares again, so such a node runs
-    there too; the worker does so only after the node's version matched;
+    there too; the worker does so only after the node's version matched. In the other
+    direction (it has loaded a submodule the key names as not imported) it keys that link
+    as not imported, as the engine's process did;
   * framework attributes (`type_id`, `version`, `reads`, `needs`, `solver`, …,
     `runtime_state`) and `produces` and `settings_model` (as pydantic classes, above);
   * supplementary: the source file of every module that defines a class in that MRO. It is
@@ -581,16 +584,17 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
   * imports inside function bodies (`import x` within `run`);
   * **an attribute chain through an installed submodule that is not imported yet**
     ([#185](https://github.com/bradwasf/aeroforge/issues/185), above). Until it loads, the
-    chain is keyed by the origin of the first installed submodule on it, so what that
-    origin does not fix is not seen: a value the submodule computes at import (from the
-    environment, a configuration file), a value project code sets on it before the node
-    runs, a hand-edited sibling file it imports from (its own file is verified against
-    `RECORD`, its siblings are not), and a function it re-exports from another
-    distribution. Once it is imported these are keyed by value. Import a submodule whose
-    values matter at module level. (Before this, such a chain was not keyed at all.) A
-    project submodule, or a name a module's `__getattr__` provides, that is not loaded makes
-    the node uncacheable (above): it is never served stale, but it runs again in each
-    process until it is loaded, and its key changes when it loads;
+    chain is keyed by that submodule's origin, so what the origin does not fix is not seen:
+    a value the submodule computes at import (from the environment, a configuration file)
+    and a hand-edited sibling file it imports from (its own file is verified against
+    `RECORD`, its siblings are not). Once it is imported these are keyed by value; the key
+    of the node then changes once and it runs again. Import a submodule whose values
+    matter at module level. (Before this, such a chain was not keyed at all.) As for any
+    installed module, the module globals of an installed function the chain reaches are
+    not followed (above), loaded or not. A project submodule, or a name a module's
+    `__getattr__` provides, that is not loaded makes the node uncacheable (above): it is
+    never served stale, but it runs again in each process until it is loaded, and its key
+    changes when it loads;
   * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
     walk does not otherwise reach);
   * **run-time patching** of the stdlib, of AeroForge, of an installed distribution or of a

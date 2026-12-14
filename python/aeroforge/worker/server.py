@@ -198,9 +198,16 @@ class Worker:
                                 "was computed for (version or implementation digest differs)")
         if cls.version != kd.get("version") or not isinstance(want, str):
             raise refusal  # before anything is loaded for the identity below
+        # installed submodules the client had not imported are keyed here the same way
+        assumed = (kd.get("impl") or {}).get("not_imported", [])
+        if not (isinstance(assumed, list) and len(assumed) <= 1024
+                and all(isinstance(n, str) for n in assumed)):
+            raise WorkerRefusal("invalid_spec", "key_doc impl.not_imported must be a list of "
+                                "module names")
         # a submodule the client had loaded and this process has not (``lazy_links``) is
         # loaded before comparing: the node's code is about to run here
-        impl = identity_after_lazy_links(cls, implementation_identity(cls), want)
+        impl = identity_after_lazy_links(
+            cls, implementation_identity(cls, not_imported=assumed), want, assumed)
         if impl.get("code") is None or impl["code"] != want:
             raise refusal
         solver = None

@@ -501,26 +501,32 @@ def _py(d: Path, code: str) -> dict:
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-def test_g7a_the_key_does_not_change_when_a_lazy_submodule_loads(tmp_path):
-    """numpy loads numpy.random lazily: the key computed before it is imported equals the
-    key computed after, and computing it does not import it."""
+def test_g7a_the_key_changes_once_when_a_lazy_submodule_loads(tmp_path):
+    """numpy loads numpy.random lazily. Before it is imported the chain
+    ``np.random.default_rng`` is keyed by numpy's origin (computing the key imports
+    nothing); once it is imported, by the value reached, as any imported module is. So the
+    key changes once: the first run after the load executes, the next is a cache hit."""
     _write(tmp_path, {"lazynode.py": LAZY_NODE})
     res = _py(tmp_path, '''
         import json, sys
         from lazynode import RngNode
         from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
-        def key():
-            g = AnalysisGraph([NodeSpec("r", RngNode)])
-            return Engine(g, MemoryStore(), model_loader=None).compute_inputs({})[0]["r"].key
+        eng = Engine(AnalysisGraph([NodeSpec("r", RngNode)]), MemoryStore(), model_loader=None)
         pre = "numpy.random" in sys.modules
-        k1 = key()
+        k1 = eng.compute_inputs({})[0]["r"]
         post = "numpy.random" in sys.modules
-        import numpy.random
-        print(json.dumps({"pre": pre, "post": post, "k1": k1, "k2": key()}))
+        runs = [eng.run({}) for _ in range(3)]  # the first run imports numpy.random
+        k2 = eng.compute_inputs({})[0]["r"].key
+        print(json.dumps({"pre": pre, "post": post, "k1": k1.key, "k2": k2,
+                          "not_imported": k1.doc["impl"].get("not_imported"),
+                          "runs": [[r.outcomes["r"], r.records["r"].key] for r in runs]}))
     ''')
     assert res["pre"] is False  # the precondition of the check
     assert res["post"] is False  # computing the key imported nothing
-    assert res["k1"] == res["k2"]
+    assert res["not_imported"] == ["numpy.random"]
+    assert res["k1"] != res["k2"]
+    assert res["runs"] == [["executed", res["k1"]], ["executed", res["k2"]],
+                           ["cached", res["k2"]]]
 
 
 @pytest.mark.parametrize("variant", ["process", "limits", "memory_budget"])
@@ -676,9 +682,9 @@ def _install(site: Path, version: str, sub_src: str) -> None:
 
 
 def test_g7f_a_lazy_submodule_of_an_installed_distribution_is_keyed_by_its_version(tmp_path):
-    """``lazydist.sub.f`` reached before the submodule is imported: the key is the same
-    before and after it loads, a later process with the same install finds the result, and
-    an upgrade (another version, another ``sub.py``) re-runs the node."""
+    """``lazydist.sub.f`` reached before the submodule is imported is keyed by the
+    distribution's origin: a later process with the same install finds the result, and an
+    upgrade (another version, another ``sub.py``) re-runs the node."""
     site = tmp_path / "site"
     _install(site, "1.0", "GAIN = 2.0\n\ndef f(x):\n    return GAIN * x\n")
     _write(tmp_path, {"distnode.py": LAZY_PKG_NODE.replace("lazypkg", "lazydist")
@@ -705,7 +711,7 @@ def test_g7f_a_lazy_submodule_of_an_installed_distribution_is_keyed_by_its_versi
     a = _py(tmp_path, run)
     assert a["pre"] is False and a["loaded"] is True  # the key was computed before it loaded
     assert a["impl"]["code"] is not None
-    assert a["k1"] == a["key"] == a["k2"]
+    assert a["k1"] == a["key"] != a["k2"]  # keyed by value once imported
     assert (a["outcome"], a["v"]) == ("executed", 2.0)
     again = _py(tmp_path, run)
     assert (again["outcome"], again["key"]) == ("cached", a["key"])
@@ -1132,7 +1138,7 @@ def test_g7r_a_module_a_package_holds_under_another_name_is_not_its_submodule(tm
     no ``adist/alias.py``): that attribute is a value of the package, not a submodule, so
     the chain ``adist.alias.f`` is keyed by what it reaches, not by an origin named
     ``adist.alias`` (a submodule must be what the import system registers under its
-    name)."""
+    name), also where the key names ``adist.alias`` as not imported."""
     site = tmp_path / "site"
     _install_dist(site, "adist", "1.0", {
         "adist/__init__.py": "from adist import impl as alias\n",
@@ -1146,10 +1152,13 @@ def test_g7r_a_module_a_package_holds_under_another_name_is_not_its_submodule(tm
         def g():
             return adist.alias.f
 
-        print(json.dumps(_referenced_globals(g, (), _Walk())))
+        # also where a key names adist.alias as not imported: only a submodule is keyed so
+        print(json.dumps([_referenced_globals(g, (), _Walk(assume=a))
+                          for a in (frozenset(), frozenset({{"adist.alias"}}))]))
     ''')
-    assert [k for k, _ in res] == ["adist.alias.f"]
-    assert "submodule" not in json.dumps(res)
+    for got in res:
+        assert [k for k, _ in got] == ["adist.alias.f"]
+        assert "submodule" not in json.dumps(got)
 
 
 FN_SOURCES = {
@@ -1193,3 +1202,210 @@ def test_g7t_a_function_re_exported_from_another_distribution_is_keyed_by_its_ow
                                          "bdist/impl.py": "def f(x):\n    return 3.0 * x\n"})
     b = _py(tmp_path, run)
     assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b} under the key of {a}"
+
+
+# --- an imported installed submodule is followed by value: what main keys stays keyed ------
+XD_NODE = '''
+from typing import Annotated
+import os
+{imports}
+import settings
+from pydantic import BaseModel
+from aeroforge.graph import AnalysisNode
+from aeroforge.model.quantity import Q
+
+class Out(BaseModel):
+    v: Annotated[float, Q("1")]
+
+class XNode(AnalysisNode):
+    type_id = "verify.ge.xd"
+    version = "1"
+    produces = Out
+
+    def run(self, ctx):
+        {body}
+'''
+
+XD_RUN = '''
+    import json, os, sys
+    os.environ.update({env!r})
+    sys.path.insert(0, {site!r})
+    from pathlib import Path
+    from xnode import XNode
+    from aeroforge.graph import AnalysisGraph, Engine, NodeSpec
+    from aeroforge.project import ResultStore
+    rep = Engine(AnalysisGraph([NodeSpec("n", XNode)]), ResultStore(Path("store")),
+                 model_loader=None).run({{}})
+    print(json.dumps({{"outcome": rep.outcomes["n"], "v": rep.records["n"].outputs["v"]}}))
+'''
+
+_F23 = "def f(x):\n    return 2.0 * x\n\ndef g(x):\n    return 3.0 * x\n"
+_BIG = "def f(x, big=False):\n    return (3.0 if big else 2.0) * x\n"
+_XS = "import xdist.sub\n"
+XD_CASES = {
+    "env_selects_the_function": dict(
+        files={"xdist/sub.py": "import os\n\ndef _a(x):\n    return 2.0 * x\n\n"
+                               "def _b(x):\n    return 3.0 * x\n\n"
+                               "f = _b if os.environ.get('XD_FAST') else _a\n"},
+        env=({}, {"XD_FAST": "1"})),
+    "env_sets_a_default": dict(
+        files={"xdist/sub.py": "import os\n_FLAG = bool(os.environ.get('XD_FLAG'))\n\n"
+                               "def f(x, big=_FLAG):\n    return (3.0 if big else 2.0) * x\n"},
+        env=({}, {"XD_FLAG": "1"})),
+    "project_rebinds_the_function": dict(
+        files={"xdist/sub.py": _F23}, settings=(_XS, _XS + "xdist.sub.f = xdist.sub.g\n")),
+    "project_sets_defaults": dict(
+        files={"xdist/sub.py": _BIG},
+        settings=(_XS + "xdist.sub.f.__defaults__ = (False,)\n",
+                  _XS + "xdist.sub.f.__defaults__ = (True,)\n")),
+    "project_sets_code": dict(
+        files={"xdist/sub.py": _F23},
+        settings=(_XS + "xdist.sub.f.__code__ = (lambda x: 2.0 * x).__code__\n",
+                  _XS + "xdist.sub.f.__code__ = (lambda x: 5.0 * x).__code__\n"), vb=5.0),
+    "loaded_then_not_loaded_after_a_hand_edit": dict(
+        dist="hdist", files={"hdist/__init__.py": LAZY_PKG_INIT,
+                             "hdist/sub/__init__.py": "from ._impl import f\n",
+                             "hdist/sub/_impl.py": "def f(x):\n    return 2.0 * x\n"},
+        imports="import hdist\nif os.environ.get('XD_EAGER'):\n    import hdist.sub",
+        body="return Out(v=hdist.sub.f(1.0))", env=({"XD_EAGER": "1"}, {}),
+        edit=("hdist/sub/_impl.py", "def f(x):\n    return 3.0 * x\n")),
+    "project_swaps_a_module_read_as_a_value": dict(
+        files={"xdist/sub.py": "from xdist import b1 as backend\n",
+               "xdist/b1.py": "def compute(x):\n    return 2.0 * x\n",
+               "xdist/b2.py": "def compute(x):\n    return 3.0 * x\n"},
+        body="m = xdist.sub.backend\n        return Out(v=m.compute(1.0))",
+        settings=(_XS, _XS + "import xdist.b2\nxdist.sub.backend = xdist.b2\n")),
+    "project_swaps_a_module_called_through": dict(
+        files={"xdist/sub.py": "from xdist import b1 as backend\n",
+               "xdist/b1.py": "def compute(x):\n    return 2.0 * x\n",
+               "xdist/b2.py": "def compute(x):\n    return 3.0 * x\n"},
+        body="return Out(v=xdist.sub.backend.compute(1.0))",
+        settings=(_XS, _XS + "import xdist.b2\nxdist.sub.backend = xdist.b2\n")),
+}
+
+
+@pytest.mark.parametrize("case", sorted(XD_CASES))
+def test_g7u_what_an_imported_installed_submodule_holds_is_keyed_as_main_keys_it(
+        tmp_path, case):
+    """An installed submodule the node's module imports is followed by value: a function
+    chosen, given defaults or code, or a module swapped, by the environment at import or by
+    project code, is keyed, and a change re-runs the node in the next process. A chain keyed
+    with the submodule loaded and the same chain keyed while it is not loaded never share a
+    key (the hand-edited case: loaded first, then not loaded)."""
+    c = XD_CASES[case]
+    dist = c.get("dist", "xdist")
+    site = tmp_path / "site"
+    _install_dist(site, dist, "1.0", {f"{dist}/__init__.py": "", **c["files"]})
+    node = XD_NODE.format(imports=c.get("imports", "import xdist.sub"),
+                          body=c.get("body", "return Out(v=xdist.sub.f(1.0))"))
+    settings = c.get("settings", ("", ""))
+    env = c.get("env", ({}, {}))
+    _write(tmp_path, {"xnode.py": node, "settings.py": settings[0]})
+    a = _py(tmp_path, XD_RUN.format(env=env[0], site=str(site)))
+    assert a == {"outcome": "executed", "v": 2.0}
+    (tmp_path / "settings.py").write_text(settings[1])
+    if "edit" in c:
+        (site / c["edit"][0]).write_text(c["edit"][1])
+    b = _py(tmp_path, XD_RUN.format(env=env[1], site=str(site)))
+    assert b == {"outcome": "executed", "v": c.get("vb", 3.0)}, f"stale: {b}"
+
+
+def test_g7v_a_not_imported_submodule_of_another_distribution_is_keyed_by_its_own(tmp_path):
+    """``adist.sub`` (imported) holds the package ``lazydist``, whose ``sub`` loads lazily:
+    the chain ``adist.sub.lazydist.sub.f`` reaches ``lazydist.sub`` before it is imported
+    and is keyed by that submodule's own origin, so upgrading ``lazydist`` alone re-runs the
+    node."""
+    site = tmp_path / "site"
+    _install(site, "1.0", "def f(x):\n    return 2.0 * x\n")  # lazydist: lazy sub
+    _install_dist(site, "adist", "1.0", {"adist/__init__.py": "",
+                                         "adist/sub/__init__.py": "import lazydist\n"})
+    node = XD_NODE.format(imports="import adist.sub",
+                          body="return Out(v=adist.sub.lazydist.sub.f(1.0))")
+    _write(tmp_path, {"xnode.py": node, "settings.py": ""})
+    run = XD_RUN.format(env={}, site=str(site))
+    a = _py(tmp_path, run)
+    assert a == {"outcome": "executed", "v": 2.0}
+    _install(site, "1.1", "def f(x):\n    return 3.0 * x\n")
+    b = _py(tmp_path, run)
+    assert b == {"outcome": "executed", "v": 3.0}, f"stale: {b}"
+
+
+def test_g7w_a_node_process_that_has_imported_what_the_engine_had_not_runs(tmp_path):
+    """The engine's process keyed ``np.random.default_rng`` with ``numpy.random`` not
+    imported (``not_imported``); the node process imports it while loading the node's
+    module. It keys the chain as the engine did and runs the node."""
+    node = LAZY_NODE.replace("import numpy as np\n", textwrap.dedent('''
+        import os
+        import numpy as np
+        if os.environ["ENGINE_PID"] != str(os.getpid()):
+            import numpy.random  # only in a node process
+    '''), 1)
+    assert "ENGINE_PID" in node
+    _write(tmp_path, {"lazynode.py": node})
+    res = _py(tmp_path, '''
+        import json, os, sys
+        os.environ["ENGINE_PID"] = str(os.getpid())  # inherited by the node process
+        from lazynode import RngProc
+        from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+        eng = Engine(AnalysisGraph([NodeSpec("r", RngProc)]), MemoryStore(), model_loader=None)
+        doc = eng.compute_inputs({})[0]["r"].doc
+        assert "numpy.random" not in sys.modules
+        rep = eng.run({})
+        rec = rep.records["r"]
+        print(json.dumps({"not_imported": doc["impl"].get("not_imported"),
+                          "outcome": rep.outcomes["r"],
+                          "error": rec.error.message if rec.error else None}))
+    ''')
+    assert res["not_imported"] == ["numpy.random"]
+    assert res["outcome"] == "executed", res["error"]
+
+
+RNG_PLUGIN = textwrap.dedent('''
+    from aeroforge.service import Plugins
+    from lazynode import RngNode
+
+    def plugins():
+        p = Plugins()
+        p.node_types.register(RngNode)
+        return p
+''')
+
+
+def test_g7x_a_worker_admits_a_job_whatever_numpy_random_is_imported_on_either_side(
+        tmp_path):
+    """Jobs for a node using ``np.random.default_rng``, keyed by a client that had imported
+    ``numpy.random`` and by one that had not, are admitted by a worker that has imported it
+    (an earlier job did) and by one that has not."""
+    _write(tmp_path, {"lazynode.py": LAZY_NODE, "rngplug.py": RNG_PLUGIN})
+    job = '''
+        import json
+        {pre}
+        from lazynode import RngNode
+        from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+        from aeroforge.worker.protocol import JOB_SCHEMA
+        ni = Engine(AnalysisGraph([NodeSpec("r", RngNode)]), MemoryStore(),
+                    model_loader=None).compute_inputs({{}})[0]["r"]
+        print(json.dumps({{"schema": JOB_SCHEMA, "node": "r", "key": ni.key, "key_doc": ni.doc,
+                          "upstream": {{}}, "solver_preference": None}}))
+    '''
+    specs = {"client_loaded": _py(tmp_path, job.format(pre="import numpy.random")),
+             "client_not": _py(tmp_path, job.format(pre=""))}
+    assert specs["client_not"]["key_doc"]["impl"]["not_imported"] == ["numpy.random"]
+    assert "not_imported" not in specs["client_loaded"]["key_doc"]["impl"]
+    for pre in ("import numpy.random", ""):
+        res = _py(tmp_path, f'''
+            import json, pathlib
+            {pre}
+            import rngplug
+            from aeroforge.worker.protocol import PROTOCOL, content_id
+            from aeroforge.worker.server import Worker
+            tok = "t" * 43
+            w = Worker(tok, rngplug.plugins(), pathlib.Path("w-{bool(pre)}"))
+            assert w.handle({{"op": "hello", "protocol": PROTOCOL, "token": tok}})["ok"]
+            out = {{}}
+            for name, spec in json.loads({json.dumps(json.dumps(specs))}).items():
+                r = w.handle({{"op": "run", "spec_id": content_id(spec), "spec": spec}})
+                out[name] = r["ok"] or r["error"]
+            print(json.dumps(out))
+        ''')
+        assert res == {"client_loaded": True, "client_not": True}, (pre, res)

@@ -153,13 +153,14 @@ not reach it; a bare ``object()`` sentinel is keyed by the order in which the wa
 project extension image whose module left ``sys.modules`` makes the node uncacheable. ``/11``
 keys could be shared by code that behaves differently, so no ``/11`` result may be reused.
 ``/13`` (issue #185): an attribute chain through a submodule of the stdlib, AeroForge or an
-installed distribution that is not imported yet is keyed by the submodule's origin, read from
-its file (``/12`` keyed it as unresolved), and so is the chain through such a submodule once
-imported where it reaches code that origin fixes (``np.random.default_rng``), so the key does
-not change when the submodule loads; a project submodule not imported yet, or a name only a
-module's ``__getattr__`` provides, makes the node uncacheable. A ``/12`` key computed before a
-lazily loaded project submodule was imported did not cover its code, so ``/12`` keys could be
-shared by code that behaves differently, and no ``/12`` result may be reused.
+installed distribution that is not imported yet is keyed by that submodule's origin, read from
+its file (``/12`` keyed it as unresolved), and ``impl.not_imported`` names such submodules so a
+node process or a worker that has imported them keys the chain the same way; once imported, a
+submodule is followed by value as before, so the key changes once when it loads. A project
+submodule not imported yet, or a name only a module's ``__getattr__`` provides, makes the node
+uncacheable. A ``/12`` key computed before a lazily loaded project submodule was imported did
+not cover its code, so ``/12`` keys could be shared by code that behaves differently, and no
+``/12`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -488,6 +489,9 @@ class _Payload:
     workdir: _WorkdirFactory
     impl_code: str | None = None
     """Implementation digest the key was computed with (checked in spawned children)."""
+    impl_not_imported: list[str] = field(default_factory=list)
+    """Installed submodules the engine's process had not imported when it keyed the node
+    (``impl.not_imported``): the node process keys them the same way."""
     extensions: list[tuple[str, str | None]] = field(default_factory=list)
     """Project extension modules loaded in the engine's process, ``(name, file)``: a spawned
     child loads them before checking the identity, which covers them."""
@@ -800,10 +804,12 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
             # the key covers the project extensions loaded in the engine's process:
             # load the same ones here, or fail (never run under a key for other code)
             load_project_extensions(p.extensions)
-            # a project submodule (or a name a module __getattr__ provides) the engine's
-            # process had loaded: load it here too, as the node's code is about to
-            now = identity_after_lazy_links(p.node, implementation_identity(p.node),
-                                            p.impl_code)
+            # a submodule (or a name a module __getattr__ provides) the engine's process
+            # had loaded: load it here too, as the node's code is about to; one it had not
+            # imported is keyed here as not imported
+            now = identity_after_lazy_links(
+                p.node, implementation_identity(p.node, not_imported=p.impl_not_imported),
+                p.impl_code, p.impl_not_imported)
             if now.get("code") != p.impl_code:
                 raise RuntimeError(
                     f"{p.node.__qualname__}: the implementation loaded in the node process "
@@ -1651,6 +1657,7 @@ class Engine:
             solver=ni.solver,
             workdir=_WorkdirFactory(self.workdir, name),
             impl_code=ni.doc["impl"].get("code"),
+            impl_not_imported=list(ni.doc["impl"].get("not_imported") or []),
             extensions=loaded_project_extension_files() if isolate else [],
             orphans=list(ni.doc["impl"].get("orphan_images") or []),
             key=key,
