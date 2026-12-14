@@ -78,6 +78,8 @@ def fetch_bytes(url: str, *, max_bytes: int, ssl_context: ssl.SSLContext | None 
             data = r.read(max_bytes + 1)
     except NetworkError:
         raise
+    except urllib.error.HTTPError as e:
+        raise NetworkError(f"cannot fetch {url}: {e}", status=e.code) from e
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise NetworkError(f"cannot fetch {url}: {e}") from e
     if len(data) > max_bytes:

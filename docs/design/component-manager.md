@@ -374,9 +374,10 @@ Archives are untrusted until verified, and verified archives are still extracted
     together), refused as an unsafe archive;
   - symlinks, hard links, devices, FIFOs and sparse members;
 - an entry count limit and a total-size limit equal to the signed `installed_size`;
-- an archive-wide budget for metadata headers: the bytes of every pax and GNU long-name or
-  long-link header count against the signed `installed_size` plus 1 MiB, so a run of small
-  headers cannot make extraction read far more than the signed size;
+- an archive-wide budget for metadata headers: every pax and GNU long-name or long-link header
+  counts as `tarfile` reads it (its 512-byte header block plus its content padded to whole
+  blocks) against the signed `installed_size` plus 1 MiB, so a run of small headers cannot
+  make extraction read far more than the signed size;
 - modes are reduced to `0o755` / `0o644`;
 - the Python 3.12+ `tarfile` `data` filter runs in addition to these checks;
 - metadata headers are bounded where `tarfile` reads them: a `TarInfo` subclass checks each pax
@@ -396,10 +397,14 @@ Archives are untrusted until verified, and verified archives are still extracted
 - `<project>/components.lock.json` pins
   `{id: {version, revision, artifacts: {platform: sha256}, origin, index: {source, version, sha256}}}`.
   `aeroforge components lock <id>[@version] --project P` writes it, and the manager registers the
-  project in `projects.json`. `resolve()` for a project registers its lock too (best effort,
-  waiting at most a few seconds for the store lock), so a lock written by hand, copied or
+  project in `projects.json`. `resolve()` for a project registers its lock too, so a lock written by hand, copied or
   checked out from version control becomes a GC root, and a changed lock replaces its
-  registered pins, the first time the project uses it.
+  registered pins, the first time the project uses it. That registration is best effort and
+  never delays the run: it takes the store lock only if it is free at that moment (without
+  crash recovery), and skips it when the lock is held or `projects.json` cannot be read or
+  written; a later use tries again. Until its first use a cloned project is unknown to `gc`,
+  which may then remove a version only that project pins (the lock still names it, so it is
+  reinstalled on demand).
 - Resolution for a project: the lock decides the version. If it is not installed, the error says
   exactly what to install. Without a lock, the highest installed version is used, and
   `resolve()` reports that it was unpinned.
@@ -411,7 +416,11 @@ Archives are untrusted until verified, and verified archives are still extracted
     newest installed version of each component;
   - it removes cached artifacts that no remaining install record names, by content hash
     (`artifacts/<sha256>/`), so a kept version never loses its cached archive to another
-    artifact of the same file name;
+    artifact of the same file name. A cached file of the earlier name-keyed layout
+    (`artifacts/<name>`) that a kept version uses is moved into `artifacts/<sha256>/`, not
+    deleted. Symbolic links in the cache are never followed: the link itself is removed;
+  - a registered lock that cannot be read neither stops `gc` nor loses its protection: `gc`
+    warns and keeps every installed version of the components that lock names;
   - a registered project whose directory is missing (for example an unmounted drive) still
     protects its pins unless the user passes `--forget-missing`;
   - `remove` refuses a pinned version unless `--force` is given.
@@ -912,9 +921,13 @@ generated and held offline by the maintainer, and never seen by AI agents):
    `--execute` runs them, one asset per command, stopping at the first failure). It uploads the
    component releases first, then the `components-index-v<N>` copy, then the rolling
    `components-index` assets: keyset transition records, then `index.json.minisig`, then
-   `index.json` last. A client that reads the two index files during that last step may see a
-   new signature with the old index; it fetches both once more, after a short delay, before it
-   reports a signature mismatch.
+   `index.json` last. Re-running it skips assets already up with the same SHA-256 and
+   never replaces an immutable release's asset; `--index-only` re-uploads the rolling release
+   alone (the recovery in `docs/release.md`). A client that reads the two index files during
+   that last step may see a
+   new signature with the old index, or get HTTP 404 for a file GitHub is replacing
+   (`--clobber` deletes the old asset first); it fetches both once more, after a short delay,
+   before it reports the error.
 
 Hosting changes nothing about trust. The client reads only the public keyset from
 configuration (the packaged `trust/keyset.json`, or `--trust-root`) and verifies the index's

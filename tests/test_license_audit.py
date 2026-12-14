@@ -783,6 +783,19 @@ def test_installed_files_are_compared_with_the_reviewed_wheel(
     assert v.status == la.NEEDS_REVIEW and not v.acknowledged
 
 
+@pytest.mark.parametrize("path", ["some_pkg/", "some_pkg", "some_pkg.py", "./some_pkg/x",
+                                  "some_pkg-1.0.dist-info/RECORD", "some_pkg-1.0.data/scripts/x"])
+def test_an_exclusion_of_a_whole_package_is_refused(policy: la.Policy, path: str) -> None:
+    """Leaving a whole package (or its dist-info, which holds RECORD) out of the `record` digest
+    would make the pin verify nothing of it."""
+    for key, entry in (("bundle_exclude", {"path": path, "reason": "test"}),
+                       ("platform_bundle_exclude", {"path": path, "reason": "test",
+                                                    "wheel_tags": ["cp313-cp313-macosx_11_0_arm64"]})):
+        with pytest.raises(ValueError, match="covers a whole package"):
+            _policy_with(policy, **_WHEELED, **{key: [entry]})
+    _policy_with(policy, **_WHEELED, bundle_exclude=[{"path": "some_pkg/data/", "reason": "test"}])
+
+
 def test_a_bundle_exclude_package_keeps_its_record_pin_in_the_bundle(
     policy: la.Policy,
     tmp_path: Path,

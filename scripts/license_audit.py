@@ -590,6 +590,15 @@ class Policy:
                     "`wheel_tags` (tags of the override's `wheels`), a relative `path` and a "
                     "non-blank `reason`"
                 )
+            for e in [*excl, *pexcl]:
+                parts = [s for s in e["path"].split("/") if s]
+                if len(parts) < 2 or "." in parts or parts[0].endswith((".dist-info", ".data")):
+                    # a top-level entry is a whole import package (or module), and the
+                    # dist-info holds RECORD itself: leaving either out of the `record` digest
+                    # would make the pin vacuous (it would verify nothing of the package)
+                    raise ValueError(
+                        f"override {o['name']!r}: exclusion path {e['path']!r} covers a whole "
+                        "package or its metadata; name the files or directories inside it")
             for key in ("notices", "package_notices"):
                 vals = o.get(key, [])
                 if not isinstance(vals, list) or any(

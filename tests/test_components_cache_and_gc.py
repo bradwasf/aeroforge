@@ -164,3 +164,150 @@ def test_resolve_still_works_on_a_store_it_cannot_register_in(tmp_path: Path, ca
 
     monkeypatch.setattr(lockfile, "_register", busy)
     assert resolve(m, "fakesolver", tmp_path).pinned
+
+
+# ---- review fixes (PR #237) -----------------------------------------------------------------
+def _installed(tmp: Path, ca: ThrowawayCA, versions: tuple[str, ...] = ("1.2.0",)):
+    pub = Publisher(tmp)
+    for v in versions:
+        pub.add_solver("fakesolver", v)
+    pub.publish(1)
+    with HttpsServer(pub.out, ca) as srv:
+        m = pub.manager(tmp / "store", srv, ca)
+        m.refresh()
+        for v in versions:
+            m.install("fakesolver", v)
+    return m
+
+
+@pytest.mark.parametrize("content", ["{not json", '{"projects": [1]}', '{"projects": {}}'])
+def test_resolve_ignores_an_unreadable_project_registry(tmp_path: Path, ca: ThrowawayCA,
+                                                        content: str) -> None:
+    """A damaged ``projects.json`` must not stop a run: registering is best effort, and the
+    resolution (find_executable, activate_python) goes ahead. gc, which needs the registry to
+    know what is pinned, still refuses to guess."""
+    from aeroforge.components.errors import ManifestError
+
+    m = _installed(tmp_path, ca)
+    lock_component(m, tmp_path, "fakesolver")
+    m.store.p("projects.json").write_text(content)
+    assert resolve(m, "fakesolver", tmp_path).pinned
+    assert m.store.p("projects.json").read_text() == content  # left as it was
+    with pytest.raises(ManifestError):
+        m.gc(dry_run=True)
+
+
+_HOLD = """
+import sys
+from aeroforge.components.store import Store
+with Store(sys.argv[1]).locked():
+    print("held", flush=True)
+    sys.stdin.readline()
+"""
+
+
+def test_resolve_does_not_wait_for_a_held_store_lock(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """While another process holds the store lock (an install, a gc), resolve neither waits
+    for it nor registers; the next resolve after the lock is released registers."""
+    import subprocess
+    import sys
+    import time
+
+    m = _installed(tmp_path, ca)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    lock_component(m, proj, "fakesolver")
+    m.store.p("projects.json").unlink()
+    holder = subprocess.Popen([sys.executable, "-c", _HOLD, str(m.store.root)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        t0 = time.monotonic()
+        assert resolve(m, "fakesolver", proj).pinned
+        assert time.monotonic() - t0 < 1.0
+        assert registered_projects(m.store) == []
+    finally:
+        holder.communicate("\n", timeout=30)
+    assert resolve(m, "fakesolver", proj).pinned
+    assert [p["lock"] for p in registered_projects(m.store)] == [str((proj / LOCK_FILE).resolve())]
+
+
+def test_registering_from_resolve_runs_no_crash_recovery(tmp_path: Path, ca: ThrowawayCA,
+                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    m = _installed(tmp_path, ca)
+    lock_component(m, tmp_path, "fakesolver")
+    m.store.p("projects.json").unlink()
+
+    def no_recovery(*_a, **_k):
+        raise AssertionError("resolve ran crash recovery")
+
+    monkeypatch.setattr(m.store, "recover", no_recovery)
+    assert resolve(m, "fakesolver", tmp_path).pinned
+    assert len(registered_projects(m.store)) == 1
+
+
+def _symlink_or_skip(link: Path, target: Path) -> None:
+    import os
+
+    try:
+        os.symlink(target, link, target_is_directory=target.is_dir())
+    except (OSError, NotImplementedError) as e:  # Windows without the symlink privilege
+        pytest.skip(f"cannot create a symbolic link here: {e}")
+
+
+def test_gc_never_follows_a_symlink_out_of_the_cache(tmp_path: Path, ca: ThrowawayCA) -> None:
+    m = _installed(tmp_path, ca)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "precious.txt").write_text("keep me")
+    (outside / "keep.minisig").write_text("keep me too")
+    (outside / "file.bin").write_text("and me")
+    dlink = m.store.artifacts / ("ab" * 32)
+    flink = m.store.artifacts / "some-artifact.tar.xz"
+    _symlink_or_skip(dlink, outside)
+    _symlink_or_skip(flink, outside / "file.bin")
+    plan = m.gc()
+    assert sorted((outside).iterdir()) == [outside / "file.bin", outside / "keep.minisig",
+                                           outside / "precious.txt"]
+    assert not dlink.is_symlink() and not flink.is_symlink()  # the links themselves are gone
+    assert {dlink.name, flink.name} <= set(plan["artifacts"])
+
+
+def test_gc_moves_a_kept_artifact_of_the_old_layout_instead_of_deleting_it(
+        tmp_path: Path, ca: ThrowawayCA) -> None:
+    """An offline user's cache from before #106 (``artifacts/<name>``): gc keeps the payload
+    (and signature) of every kept version by moving it into ``artifacts/<sha256>/``, and removes
+    the rest, including a signature whose payload is gone."""
+    m = _installed(tmp_path, ca)
+    (rec,) = m.installed()
+    art = rec["artifact"]
+    new = m.store.artifact_path(art["sha256"], art["name"])
+    old = m.store.artifacts / art["name"]
+    shutil.move(new, old)
+    shutil.move(new.with_name(f"{art['name']}.minisig"), old.with_name(f"{art['name']}.minisig"))
+    new.parent.rmdir()
+    (m.store.artifacts / "gone-1.0.tar.xz").write_bytes(b"an artifact no record names")
+    (m.store.artifacts / "gone-1.0.tar.xz.minisig").write_text("sig")
+    (m.store.artifacts / "orphan.tar.xz.minisig").write_text("sig")
+    assert m.gc(dry_run=True)["artifacts"] == ["gone-1.0.tar.xz"]
+    assert old.is_file()  # a dry run moves nothing
+    plan = m.gc()
+    assert plan["artifacts"] == ["gone-1.0.tar.xz"]
+    assert file_sha256(new) == art["sha256"] and new.with_name(f"{art['name']}.minisig").is_file()
+    assert sorted(p.name for p in m.store.artifacts.iterdir()) == [art["sha256"]]
+
+
+def test_gc_keeps_what_an_unreadable_project_lock_might_pin(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """One damaged project lock neither stops gc nor loses its protection: gc warns, and keeps
+    every installed version of the components that lock names."""
+    m = _installed(tmp_path, ca, ("1.0.0", "1.2.0"))
+    lock_component(m, tmp_path, "fakesolver", "1.0.0")
+    doc = json.loads((tmp_path / LOCK_FILE).read_text())
+    del doc["components"]["fakesolver"]["version"]  # damaged: what does it pin?
+    (tmp_path / LOCK_FILE).write_text(json.dumps(doc))
+    plan = m.gc()
+    assert plan["versions"] == [] and len(plan["warnings"]) == 1
+    assert "unreadable project lock" in plan["warnings"][0]
+    assert sorted(r["version"] for r in m.installed()) == ["1.0.0", "1.2.0"]
+    (tmp_path / LOCK_FILE).write_text("{not json")
+    assert m.gc(dry_run=True)["versions"] == []  # the registered pins still name the component

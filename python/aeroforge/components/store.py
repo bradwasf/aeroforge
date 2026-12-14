@@ -269,6 +269,27 @@ class Store:
             yield self
 
     @contextlib.contextmanager
+    def try_locked(self) -> Iterator[bool]:
+        """The store's mutation lock if it is free *now*: yields True while it is held, False
+        (without waiting) if another process holds it or the store cannot be locked (missing,
+        read-only). Unlike :meth:`locked`, it neither creates the layout nor runs crash
+        recovery, so a read path can use it for a small best-effort write (registering a
+        project lock) without ever stalling behind an install or a gc (issue #106)."""
+        if not self.p("store.json").is_file():
+            yield False
+            return
+        lock = _FileLock(self.p(".lock"), 0.0)
+        try:
+            lock.__enter__()
+        except (ComponentError, OSError):
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            lock.__exit__(None, None, None)
+
+    @contextlib.contextmanager
     def index_lock(self, timeout_s: float = 120.0) -> Iterator[None]:
         """Hold ``.index.lock``, which orders readers and writers of the trust snapshot
         (``index/``, ``trust/``): :meth:`write_index_files` and its recovery write under it,

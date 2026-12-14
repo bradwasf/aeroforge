@@ -13,9 +13,15 @@ command so the order holds:
    replaced (``--clobber``).
 
 ``index.json`` and its signature are two files, so a client may read one new and one old while
-step 3 runs; the client fetches both once more on a signature mismatch
+step 3 runs, or find one missing (``--clobber`` deletes the old asset before the new one is
+up); the client fetches both once more on a signature mismatch or an HTTP 404
 (``ComponentManager.refresh``). Uploading the index last means a new index is never served
 before everything it names is in place.
+
+Re-running is safe: assets already up with the same SHA-256 are skipped, and an immutable
+release's asset is never replaced. If the run stops after ``index.json.minisig`` and before
+``index.json``, re-run it (or ``--index-only``) until it completes: clients refuse the
+mismatched pair, and keep the index they have, meanwhile (docs/release.md).
 
 Without ``--execute`` the commands are only printed. Publishing is the maintainer's step: run
 it yourself, never from CI or an agent. Before any upload every listed asset must exist in
@@ -34,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from aeroforge.components import distribution
+from aeroforge.components.archive import file_sha256
 
 PLAN_FORMAT = "aeroforge-release-plan/1"
 INDEX_LAST = ["index.json.minisig", "index.json"]
@@ -68,10 +75,11 @@ def upload_order(plan: dict[str, Any]) -> list[tuple[str, str, bool]]:
     return out
 
 
-def commands(plan: dict[str, Any], directory: Path) -> list[list[str]]:
-    """The ``gh`` commands, in order. Refuses (SystemExit) if an asset is not in ``directory``."""
+def commands(plan: dict[str, Any], directory: Path, *, index_only: bool = False) -> list[list[str]]:
+    """The ``gh`` commands, in order, before any skipping of assets already up (:func:`run`).
+    Refuses (SystemExit) if an asset is not in ``directory``."""
     repo = plan.get("repository", distribution.REPOSITORY)
-    order = upload_order(plan)
+    order = [o for o in upload_order(plan) if not index_only or o[0] == distribution.INDEX_TAG]
     missing = sorted({a for _, a, _ in order if not (directory / a).is_file()})
     if missing:
         raise SystemExit(f"not in {directory}: {', '.join(missing)} (sign and copy them first)")
@@ -86,26 +94,71 @@ def commands(plan: dict[str, Any], directory: Path) -> list[list[str]]:
     return out
 
 
-def run(plan: dict[str, Any], directory: Path, *,
-        runner: Callable[[list[str]], int] | None = None) -> int:
-    """Execute :func:`commands` in order; a missing release is created first; the first failed
-    upload stops the run (nothing after it, in particular not ``index.json``, is uploaded)."""
-    def default(cmd: list[str]) -> int:
-        return subprocess.run(cmd, check=False).returncode
+def _release_assets(tag: str, repo: str, runner: Runner) -> dict[str, str | None] | None:
+    """The assets of release ``tag`` already on GitHub, name -> ``sha256:<hex>`` digest (None
+    if GitHub reports none), or None if the release does not exist."""
+    rc, out = runner(["gh", "api", f"repos/{repo}/releases/tags/{tag}"])
+    if rc != 0:
+        return None
+    try:
+        doc = json.loads(out)
+    except json.JSONDecodeError:
+        raise SystemExit(f"upload_release: unreadable answer for release {tag}") from None
+    return {a["name"]: a.get("digest") for a in doc.get("assets", [])}
+
+
+Runner = Callable[[list[str]], tuple[int, str]]
+
+
+def run(plan: dict[str, Any], directory: Path, *, runner: Runner | None = None,
+        index_only: bool = False) -> int:
+    """Upload ``plan`` in :func:`upload_order`; the first failure stops the run (nothing after
+    it, in particular not ``index.json``, is uploaded). Returns 0 on success, 1 on a failure.
+
+    Re-running is safe and repairs an interrupted publication: a release that is missing is
+    created; an asset already on GitHub with the same SHA-256 (GitHub's asset ``digest``) is
+    skipped; an asset of an immutable release (a component release or the index copy) that is
+    there with *other* content is never replaced, and stops the run. ``index_only`` uploads
+    only the rolling ``components-index`` assets: the repair when ``index.json.minisig`` is up
+    but ``index.json`` failed (docs/release.md)."""
+    def default(cmd: list[str]) -> tuple[int, str]:
+        p = subprocess.run(cmd, check=False, stdout=subprocess.PIPE, text=True)
+        return p.returncode, p.stdout
 
     runner = runner or default
     repo = plan.get("repository", distribution.REPOSITORY)
-    for cmd in commands(plan, directory):
-        if cmd[2] == "view":
-            if runner(cmd) != 0:
-                tag = cmd[3]
-                create = ["gh", "release", "create", tag, "--repo", repo, "--title", tag,
-                          "--notes", f"AeroForge components release {tag} (signed; see index.json)."]
-                if runner(create) != 0:
+    order = upload_order(plan)
+    missing = sorted({a for _, a, _ in order if not (directory / a).is_file()})
+    if missing:
+        raise SystemExit(f"not in {directory}: {', '.join(missing)} (sign and copy them first)")
+    remote: dict[str, dict[str, str | None]] = {}
+    for tag, asset, replace in order:
+        if index_only and tag != distribution.INDEX_TAG:
+            continue
+        if tag not in remote:
+            have = _release_assets(tag, repo, runner)
+            if have is None:
+                create = ["gh", "release", "create", tag, "--repo", repo, "--title", tag, "--notes",
+                          f"AeroForge components release {tag} (signed; see index.json)."]
+                if runner(create)[0] != 0:
                     print(f"upload_release: could not create {tag}; stopped", file=sys.stderr)
                     return 1
-            continue
-        if runner(cmd) != 0:
+                have = {}
+            remote[tag] = have
+        digest = f"sha256:{file_sha256(directory / asset)}"
+        if asset in remote[tag]:
+            if remote[tag][asset] == digest:
+                print(f"upload_release: {tag}/{asset} is already up (same SHA-256); skipped",
+                      file=sys.stderr)
+                continue
+            if not replace:
+                print(f"upload_release: {tag}/{asset} is already up with other content (GitHub "
+                      f"digest {remote[tag][asset]}, local {digest}); a {tag} release is "
+                      "immutable, nothing was replaced; stopped", file=sys.stderr)
+                return 1
+        cmd = ["gh", "release", "upload", tag, str(directory / asset), "--repo", repo]
+        cmd = [*cmd, "--clobber"] if replace else cmd
+        if runner(cmd)[0] != 0:
             print(f"upload_release: failed: {shlex.join(cmd)}; stopped before the rest",
                   file=sys.stderr)
             return 1
@@ -117,13 +170,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("directory", type=Path, help="the release directory (release-plan.json)")
     ap.add_argument("--execute", action="store_true",
                     help="run the uploads (maintainer only); default: print the commands")
+    ap.add_argument("--index-only", action="store_true",
+                    help="upload only the rolling components-index assets (repair, see "
+                         "docs/release.md)")
     args = ap.parse_args(argv)
     plan = json.loads((args.directory / "release-plan.json").read_text(encoding="utf-8"))
     if not args.execute:
-        for cmd in commands(plan, args.directory):
+        for cmd in commands(plan, args.directory, index_only=args.index_only):
             print(shlex.join(cmd) + ("   # create the release if this fails" if cmd[2] == "view" else ""))
         return 0
-    return run(plan, args.directory)
+    return run(plan, args.directory, index_only=args.index_only)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,12 @@ Lock document::
 Writing a lock registers the project in the store's ``projects.json`` so that garbage
 collection never removes a pinned version. So does using one (:func:`resolve`): a lock that
 reached this machine some other way (a cloned or copied project) is registered the first time
-it decides which version runs, and gc keeps what it pins from then on (issue #106).
+it decides which version runs, and gc keeps what it pins from then on (issue #106). Until that
+first use, gc does not know the project: a gc run between cloning a project and using it may
+remove a version only that project pins (it is reinstalled on demand; the lock names it).
+The registration is best effort and never delays the resolution: it is skipped while another
+process holds the store lock, or when ``projects.json`` cannot be read or written, and tried
+again on a later :func:`resolve`.
 """
 
 from __future__ import annotations
@@ -59,10 +64,17 @@ def read_lock(path: Path) -> dict[str, Any]:
 
 
 def registered_projects(store: Store) -> list[dict[str, Any]]:
+    """The store's registered project locks. Raises :class:`ManifestError` if ``projects.json``
+    is not readable as such (gc then collects nothing; :func:`resolve` skips registering)."""
     f = store.p("projects.json")
     if not f.exists():
         return []
-    return list(read_json(f).get("projects", []))
+    doc = read_json(f)
+    projects = doc.get("projects", []) if isinstance(doc, dict) else None
+    if not isinstance(projects, list) or not all(
+            isinstance(p, dict) and isinstance(p.get("lock"), str) for p in projects):
+        raise ManifestError(f"{f}: not a list of registered project locks")
+    return list(projects)
 
 
 def _register(store: Store, lock_path: Path, pins: list[tuple[str, str]]) -> None:
@@ -76,20 +88,28 @@ def _pins(doc: dict[str, Any]) -> list[tuple[str, str]]:
     return [(c, f"{e['version']}+{e['revision']}") for c, e in doc["components"].items()]
 
 
-#: How long :func:`resolve` waits for the store lock to register a lock it uses (seconds).
-REGISTER_TIMEOUT_S = 5.0
+def _is_registered(store: Store, lock_path: Path, pins: list[tuple[str, str]]) -> bool:
+    for p in registered_projects(store):
+        if p["lock"] == str(lock_path) and isinstance(p.get("pins"), list) and sorted(
+                tuple(x) for x in p["pins"] if isinstance(x, list)) == pins:
+            return True
+    return False
 
 
 def _ensure_registered(store: Store, lock_path: Path, doc: dict[str, Any]) -> None:
-    """Register ``lock_path`` with its current pins unless that is already recorded. Best
-    effort: a store that cannot be written (read-only; or its lock held longer than
-    :data:`REGISTER_TIMEOUT_S`) is left as it is, and the resolution goes ahead."""
+    """Register ``lock_path`` with its current pins unless that is already recorded.
+
+    Best effort, and never a wait: the store lock is taken only if it is free now
+    (:meth:`Store.try_locked`, no crash recovery); a held lock, a read-only store or an
+    unreadable ``projects.json`` leaves the registry as it is, the resolution goes ahead, and a
+    later call tries again."""
     pins = sorted(_pins(doc))
-    for p in registered_projects(store):
-        if p.get("lock") == str(lock_path) and sorted(tuple(x) for x in p.get("pins", [])) == pins:
-            return
     try:
-        with store.locked(timeout_s=REGISTER_TIMEOUT_S):
+        if _is_registered(store, lock_path, pins):
+            return
+        with store.try_locked() as held:
+            if not held or _is_registered(store, lock_path, pins):
+                return
             _register(store, lock_path, pins)
             store.log("lock-registered", lock=str(lock_path))
     except (ComponentError, OSError):
