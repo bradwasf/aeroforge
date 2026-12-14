@@ -46,7 +46,10 @@ def _age(root: Path, rels: list[str], seconds: float = 2 * HOUR) -> None:
         top = root / rel
         paths = [top, *top.rglob("*")] if top.is_dir() and not top.is_symlink() else [top]
         for p in paths:
-            os.utime(p, (t, t), follow_symlinks=False)
+            if os.utime in os.supports_follow_symlinks:
+                os.utime(p, (t, t), follow_symlinks=False)
+            elif not p.is_symlink():  # Windows: no symlinks in these tests
+                os.utime(p, (t, t))
 
 
 def _project(tmp_path: Path) -> Project:
