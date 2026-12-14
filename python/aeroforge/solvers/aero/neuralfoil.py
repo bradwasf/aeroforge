@@ -33,6 +33,7 @@ from aeroforge.solvers.base import (
     Manifest,
     Quantity,
     RawOutput,
+    ResultFlag,
     SolverInputError,
     ValidationStatus,
     check_domain,
@@ -45,6 +46,44 @@ MODEL_SIZES = ("xxsmall", "xsmall", "small", "medium", "large", "xlarge", "xxlar
 #: Policy threshold below which a per-point warning is attached. NeuralFoil documents
 #: ``analysis_confidence`` only qualitatively (1 = high, 0 = low); 0.5 is an AeroForge choice.
 DEFAULT_CONFIDENCE_WARN = 0.5
+#: Flag on ``cm`` of every run with a flap deflection: AeroSandbox's flap model is an
+#: effective-alpha shift, so the flap's own section pitching-moment increment is absent.
+FLAG_FLAP_MOMENT = "neuralfoil.flap_section_moment_missing"
+#: Flag on the points where AeroSandbox's empirical post-stall blend
+#: (``include_360_deg_effects``) changes cl, cd or cm by more than 3 × NeuralFoil's published
+#: test-set MAE against XFoil (cl 0.013, ln cd 0.024, cm 0.002, model xlarge).
+FLAG_POST_STALL_BLEND = "neuralfoil.post_stall_blend"
+BLEND_TOL = {"cl": 3 * 0.013, "cd_ln": 3 * 0.024, "cm": 3 * 0.002}
+
+
+def post_stall_blend_flag(aero: Mapping[str, Any], shape: tuple[int, ...]) -> ResultFlag | None:
+    """``unvalidated`` flag naming cl/cd/cm where the post-stall blend moved them beyond
+    :data:`BLEND_TOL` (``None`` without the blend or where it changes nothing beyond it)."""
+    raw = aero.get("_without_360")
+    if raw is None:
+        return None
+
+    def pair(k: str) -> tuple[np.ndarray, np.ndarray]:
+        return (np.broadcast_to(np.asarray(aero[k], float), shape),
+                np.broadcast_to(np.asarray(raw[k], float), shape))
+
+    (cl, cl0), (cd, cd0), (cm, cm0) = pair("CL"), pair("CD"), pair("CM")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        moved = {"cl": np.abs(cl - cl0) > BLEND_TOL["cl"],
+                 "cd": np.abs(np.log(cd / cd0)) > BLEND_TOL["cd_ln"],
+                 "cm": np.abs(cm - cm0) > BLEND_TOL["cm"]}
+    qs = tuple(k for k, m in moved.items() if np.any(m))
+    if not qs:
+        return None
+    n_pts = int(np.count_nonzero(moved["cl"] | moved["cd"] | moved["cm"]))
+    return ResultFlag(
+        FLAG_POST_STALL_BLEND,
+        f"neuralfoil: at {n_pts} point(s) AeroSandbox's empirical post-stall blend "
+        "(include_360_deg_effects) changes the NeuralFoil result by more than 3 x its published "
+        "error against XFoil; the blended values there are not those of the XFoil surrogate "
+        "(NACA 0012, Re 8.9e6, M 0.15, alpha 17.4 deg: cm -0.041 blended vs +0.021 unblended, "
+        "+0.031 XFOIL, +0.028 NASA TM-4074)",
+        qs)
 
 
 @dataclass
@@ -98,7 +137,9 @@ class NeuralFoilAdapter:
         conventions="α positive nose-up; cm about c/4 positive nose-up; chord-normalised x/c",
         valid_domain=(
             DomainBound("alpha", -20 * DEG, 20 * DEG, "rad",
-                        "beyond ≈±20° AeroSandbox blends to an empirical post-stall model"),
+                        "AeroSandbox blends to an empirical post-stall model near and beyond "
+                        "stall, also inside this range (points it moves are flagged "
+                        f"{FLAG_POST_STALL_BLEND})"),
             DomainBound("reynolds", NF_RE_RANGE[0], NF_RE_RANGE[1], "1",
                         "±2σ of NeuralFoil's training inputs in ln Re (shipped npz)"),
             DomainBound("mach", 0.0, 0.3, "1",
@@ -107,7 +148,7 @@ class NeuralFoilAdapter:
         ),
         fidelity=Fidelity.SURROGATE,
         cost_class=CostClass.TRIVIAL,
-        validation_status=ValidationStatus.IMPLEMENTED,
+        validation_status=ValidationStatus.BENCHMARK_VALIDATED,
         known_limitations=(
             "surrogate of XFoil, not a flow solver: accuracy relative to XFoil is the package's "
             "published test-set MAE (README table), and XFoil's own limits (attached subsonic "
@@ -117,7 +158,12 @@ class NeuralFoilAdapter:
             "no Mach input in the neural network; compressibility via AeroSandbox fits",
             "flap via AeroSandbox effective-alpha and drag-multiplier fits (not a geometric flap): "
             "the flap's own nose-down cm increment is NOT modelled (measured Δcm = +0.0007 vs "
-            "thin-airfoil −0.057 for 5° on a 25 % flap, NACA 0012, Re 3e6)",
+            "thin-airfoil −0.057 for 5° on a 25 % flap, NACA 0012, Re 3e6); flagged "
+            f"({FLAG_FLAP_MOMENT})",
+            "AeroSandbox's post-stall blend (include_360_deg_effects, default on) acts from "
+            "about 14° on NACA 0012 at Re 8.9e6 and can reverse the sign of cm there; points "
+            "where it moves cl, cd or cm by more than 3 × the published MAE are flagged "
+            f"({FLAG_POST_STALL_BLEND})",
         ),
         homepage="https://github.com/peterdsharpe/NeuralFoil",
         version_source="importlib.metadata('neuralfoil')",
@@ -201,17 +247,24 @@ class NeuralFoilAdapter:
             cs = [asb.ControlSurface(name="flap", symmetric=True,
                                      deflection=math.degrees(case.flap_deflection),
                                      hinge_point=case.flap_hinge_x_over_c)]
-        aero = case.airfoil.get_aero_from_neuralfoil(
-            alpha=np.degrees(case.alpha),
-            Re=case.reynolds,
-            mach=case.mach,
-            n_crit=case.n_crit,
-            xtr_upper=case.xtr_upper,
-            xtr_lower=case.xtr_lower,
-            model_size=case.model_size,
-            control_surfaces=cs,
-            include_360_deg_effects=case.include_360_deg_effects,
-        )
+        def evaluate(include_360: bool) -> dict[str, Any]:
+            return dict(case.airfoil.get_aero_from_neuralfoil(
+                alpha=np.degrees(case.alpha),
+                Re=case.reynolds,
+                mach=case.mach,
+                n_crit=case.n_crit,
+                xtr_upper=case.xtr_upper,
+                xtr_lower=case.xtr_lower,
+                model_size=case.model_size,
+                control_surfaces=cs,
+                include_360_deg_effects=include_360,
+            ))
+
+        aero = evaluate(case.include_360_deg_effects)
+        if case.include_360_deg_effects:
+            # the same evaluation without AeroSandbox's post-stall blend, to flag the points the
+            # blend changes (normalize)
+            aero["_without_360"] = evaluate(False)
         return RawOutput(payload=aero, wall_time_s=time.perf_counter() - t0)
 
     def normalize(self, raw: RawOutput, case: PolarCase) -> AnalysisOutput:
@@ -247,8 +300,19 @@ class NeuralFoilAdapter:
         sup = case.mach > vals["mach_crit"]
         if np.any(sup):
             warnings.append(f"{int(sup.sum())} points exceed the estimated critical Mach number")
+        flags: list[ResultFlag] = []
+        blend = post_stall_blend_flag(a, n)
+        if blend is not None:
+            flags.append(blend)
         if case.flap_deflection != 0.0:
             warnings.append("flap modelled by AeroSandbox effective-alpha/drag fits, not geometry")
+            flags.append(ResultFlag(
+                FLAG_FLAP_MOMENT,
+                "neuralfoil: AeroSandbox models the flap as an angle-of-attack shift and omits "
+                "the flap's section pitching-moment increment; for a TE-down flap cm about c/4 "
+                "then lacks the nose-down increment (5° on a 25 % flap, NACA 0012, Re 3e6: "
+                "Δcm +0.0007 vs thin-airfoil −0.057)",
+                ("cm",)))
         return AnalysisOutput(
             adapter_id=self.manifest.id,
             solver_version=self.detect().version,
@@ -257,6 +321,7 @@ class NeuralFoilAdapter:
             units=units,
             wall_time_s=raw.wall_time_s,
             warnings=warnings,
+            flags=flags,
             domain_warnings=check_domain(
                 self.manifest.valid_domain,
                 {"alpha": case.alpha, "reynolds": case.reynolds, "mach": case.mach},

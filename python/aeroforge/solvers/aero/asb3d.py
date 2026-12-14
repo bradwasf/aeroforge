@@ -1645,7 +1645,7 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
         valid_domain=_VLM_DOMAIN,
         fidelity=Fidelity.POTENTIAL_FLOW,
         cost_class=CostClass.SECONDS,
-        validation_status=ValidationStatus.IMPLEMENTED,
+        validation_status=ValidationStatus.NUMERICALLY_VERIFIED,
         known_limitations=(
             "inviscid and incompressible: CD is near-field induced drag only, no Mach effect",
             "no stall; linear in angle",
