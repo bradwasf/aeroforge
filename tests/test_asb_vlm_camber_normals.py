@@ -245,6 +245,24 @@ def test_avl_lattice_keys_are_accepted_with_a_warning(adapter):
         go({"nchord": 16, "nchords": 16})
 
 
+def test_the_aero_lattice_template_settings_run_on_asb_vlm():
+    """The template's aero_lattice node (#238) passes templates.AVL_LATTICE as options and,
+    with convergence switched off, settings['convergence'] = False. Switched to asb.vlm the
+    node still runs; both are named in warnings and change nothing."""
+    from aeroforge.analyses.nodes.templates import AVL_LATTICE
+
+    ap = _wing_airplane(asb.Airfoil("naca2412"))
+    adapter = default_registry().get("asb.vlm")
+    base = {"conditions": [FlightCondition(velocity=30.0, alpha=math.radians(2.0))]}
+    view = {"airplane": ap, "moment_ref_struct": [0.25, 0.0, 0.0]}
+    out = execute(adapter, view, {**base, "options": dict(AVL_LATTICE), "convergence": False})
+    ref = execute(adapter, view, base)
+    assert any("are AVL lattice options" in w for w in out.warnings)
+    assert any("settings['convergence'] = False" in w for w in out.warnings)
+    assert not any("convergence" in w for w in ref.warnings)
+    assert float(out["CL"][0]) == float(ref["CL"][0])
+
+
 def test_invalid_camber_normals_value_is_refused():
     with pytest.raises(SolverInputError, match="camber_normals"):
         _native({"camber_normals": "colocation"})

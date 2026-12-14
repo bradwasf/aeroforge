@@ -278,6 +278,10 @@ class _AsbAdapterBase:
                 "apply here; ignored"
                 + (" (the AeroSandbox VLM lattice is set by spanwise_resolution and "
                    "chordwise_resolution)" if "spanwise_resolution" in allowed else ""))
+        if settings.get("convergence", True) is False:
+            warnings.append(
+                f"{self.manifest.id}: settings['convergence'] = False switches off AVL's lattice "
+                "study; it does not apply here and is ignored")
         bad_keys = sorted(set(user_opts) - allowed)
         if bad_keys:
             raise SolverInputError(

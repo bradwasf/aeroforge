@@ -66,6 +66,7 @@ rule, or `"collocation"`; "VLM: lattice checks and cambered wings", below) and
 (`nchord`, `cspace`, `nspan`, `sspace`, `nspan_by_surface`, `vortex_core`) are the exception:
 a graph that switches its `aero_lattice` or `aero_derivatives` adapter from `avl` to an
 AeroSandbox adapter still passes them, so they are accepted, ignored and named in a warning.
+The same holds for the setting `convergence = False` (AVL's lattice study switched off).
 
 ### AeroBuildup (`asb.aerobuildup`)
 Workbook-style component buildup. Per wing section: geometric angle from the local velocity
