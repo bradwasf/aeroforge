@@ -90,10 +90,9 @@ full statement in the `importer` module docstring). The chord must lie roughly a
    moves a point, and the line through the two rounded ends, by up to u/√2 each).
    - Ends that coincide (to the duplicate tolerance) are refused (`ambiguous_order`).
    - A run no longer than 4t (a few printed units) is below the resolution of the print, and
-     every split lies within it. A TE row repeated near itself (see below) whose run does not
-     fold back gives the gap as its longest segment; a folded run (the repeat lies beyond an
-     end row, which repeating either TE row produces) goes to the single-segment rule above,
-     or the file is refused.
+     every split lies within it: each of its segments is a reading of the gap (a row inside
+     the gap repeats either TE row). The single-segment rule above decides if every segment's
+     midpoint is within √2 printed units of the one it picks; otherwise the file is refused.
    - A straight run (every point within t of the line through its ends, not folding back) is a
      cut TE. The TE is the midpoint of the cut: the point half-way between its two end rows,
      where the surfaces meet it. A row within t of that point is a closed TE, otherwise the
@@ -117,7 +116,9 @@ full statement in the `importer` module docstring). The chord must lie roughly a
      refused (`ambiguous_order`, "cannot be told apart at the printed precision"). A TE row
      repeated a few units from a narrow open TE gives such clusters. A run of several
      across-chord segments is decided by the run rules above, with their own tolerance t. The
-     TE-start file of the same rows is not affected;
+     check is one-directional: a short gap segment that rounding could turn into a surface (so
+     that the rows would read as a closed TE) is not considered, as before. The TE-start file
+     of the same rows is not affected;
 3. two monotonic runs (Lednicer order without counts), split at the single blank line or at the
    largest backward jump in x; the upper surface is the one with the larger integrated y
    (`order_split_surfaces`, `surfaces_swapped`); refused if the integral is ≤ 1e-9·E²;

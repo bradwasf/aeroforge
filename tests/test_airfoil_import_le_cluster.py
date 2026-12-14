@@ -2,10 +2,11 @@
 
 A TE row repeated a few printed units away, next to a narrow open TE, makes the far end of an
 LE-start file a cluster of rows at the resolution of the print. Each such file must import as
-the TE-start file of the same rows, or be refused with a typed ``ambiguous_order`` error. The
-rule for the cluster: a segment at the far point that is read as a surface, but that rounding
-the printed values (±½ unit per coordinate) could turn across the chord, gives a second reading;
-if that reading puts the TE more than √2 printed units away, the file is refused.
+the TE-start file of the same rows, or be refused with a typed ``ambiguous_order`` error. Two
+rules: a segment next to the TE that is read as a surface, but that rounding the printed values
+(±½ unit per coordinate) could turn across the chord, gives a second reading; and in a far run
+below the print's resolution every segment is a reading of the gap. A reading that puts the TE
+more than √2 printed units from the one taken makes the file refused.
 
 Tolerances fixed before the runs: the same rows in another order give the same points to
 float64 round-off (1e-12), and a shape comparison uses the sweep's 1e-4 c (normalised chord).
@@ -38,6 +39,8 @@ def _section(name: str):
         return S.naca4(0, 0, 0.18, 60, closed=True, gap=5e-4)
     if name == "6418gap5e-4":
         return S.naca4(0.06, 0.4, 0.18, 60, closed=True, gap=5e-4)
+    if name == "0018gap2e-5":
+        return S.naca4(0, 0, 0.18, 60, closed=True, gap=2e-5)
     raise ValueError(name)
 
 
@@ -62,19 +65,29 @@ def _refusal(txt: str) -> AirfoilImportError:
     return ei.value
 
 
-# ---------------------------------------------------------------- imported as the TE-start file
-def test_one_unit_repeat_inside_a_narrow_gap_takes_the_long_segment():
-    """NACA 0018 with a 5e-4 c gap at 4 decimals, the lower TE row repeated one unit up: the far
-    run TE_l → repeat → TE_u is 1 + 4 units, below the resolved size, and does not fold back.
-    The near-duplicate rule now applies there too: the 4-unit segment is the gap, as in the
-    TE-start file (it was the 1-unit segment)."""
-    rows, le = _repeat("0018gap5e-4", "L", (0, 1), 1, 4)
-    te_txt, le_txt = _texts(rows, le, 4, 0.0)
-    te = import_airfoil(te_txt, normalise=False, surface_order="loop")
-    r = import_airfoil(le_txt, normalise=False)
-    assert "le_start_near_duplicate_row" in r.codes()
-    assert r.te_gap == te.te_gap
-    assert float(np.max(np.abs(np.asarray(r.coordinates) - np.asarray(te.coordinates)))) <= 1e-12
+# ---------------------------------------------------------------- one text, two TE-start files
+def test_same_le_start_text_from_two_te_start_files_is_refused():
+    """NACA 0018, 5e-4 c gap, 4 decimals, 0°: the upper TE row repeated 3 units down and the
+    lower TE row repeated 1 unit up land on the same printed row inside the vertical gap. The
+    two LE-start files are the same text, in every LE-start order, while their TE-start files
+    read different gaps (1e-4 c and 3e-4 c). One import can match at most one of them, so the
+    text is refused: the far run (1 + 3 units) is below the print's resolution, and its two
+    segments read as the gap put the TE 2 units apart. On main the text imported with the
+    3e-4 c gap, matching only the second file."""
+    texts = {}
+    for which, d, mult in (("U", (0, -1), 3), ("L", (0, 1), 1)):
+        rows, le = _repeat("0018gap5e-4", which, d, mult, 4)
+        te_txt, le_txt = _texts(rows, le, 4, 0.0)
+        body = _le_start(rows, le)
+        texts[which] = (te_txt, le_txt, S.fmt(np.vstack([body, body[:1]]), ".4f")[0])
+    assert texts["U"][0] != texts["L"][0]
+    assert texts["U"][1:] == texts["L"][1:]
+    gaps = sorted(round(import_airfoil(t[0]).te_gap, 6) for t in texts.values())
+    assert gaps == [1e-4, 3e-4]
+    for txt in texts["U"][1:]:
+        e = _refusal(txt)
+        assert e.code == "ambiguous_order"
+        assert "resolution of the printed values" in e.diagnostic.message
 
 
 # ---------------------------------------------------------------- refused: rounding decides
@@ -132,11 +145,49 @@ def test_closed_reading_through_a_wide_gap_is_refused():
 def test_folded_short_run_stays_refused():
     """NACA 6418, 5e-4 c gap, 4 decimals, upper TE row repeated 5 units down: the repeat lands
     one unit beyond the lower TE row, so the short far run folds back. The same rows arise from
-    repeating either TE row (the TE-start file reads a 1-unit gap, the section has 4 units), so
-    the near-duplicate rule is not applied and the file is refused, as before."""
+    repeating either TE row (the TE-start file reads a 1-unit gap, the section has 4 units):
+    refused, as on main."""
     rows, le = _repeat("6418gap5e-4", "U", (0, -1), 5, 4)
     _, le_txt = _texts(rows, le, 4, 0.0)
     assert _refusal(le_txt).code == "ambiguous_order"
+
+
+# ---------------------------------------------------------------- readings that do not compete
+def test_other_reading_within_rounding_does_not_refuse():
+    """NACA 0018, 2e-5 c gap (2 units at 5 decimals), upper TE row repeated 1 unit aft, -17°.
+    The LE-start rows read a closed TE at the repeat; the 1.1-unit segment next to it could be
+    turned across the chord by rounding, and that reading puts the TE 1.1 printed units away:
+    no more than rounding alone moves a point pair (√2 units), so the file imports. Its contour
+    is within 1e-4 c of the TE-start file's, and its TE point within √2 units of the TE-start
+    file's TE (the midpoint of its 2.2-unit gap)."""
+    u = 1e-5
+    rows, le = _repeat("0018gap2e-5", "U", (1, 0), 1, 5)
+    te_txt, le_txt = _texts(rows, le, 5, -17.0)
+    r = import_airfoil(le_txt)
+    te = import_airfoil(te_txt)
+    assert r.ok and te.ok
+    assert S.sym_dist(np.asarray(r.coordinates), np.asarray(te.coordinates)) <= 1e-4
+    r_raw = np.asarray(import_airfoil(le_txt, normalise=False).coordinates)
+    te_raw = np.asarray(import_airfoil(te_txt, normalise=False).coordinates)
+    te_r = 0.5 * (r_raw[0] + r_raw[-1])
+    te_t = 0.5 * (te_raw[0] + te_raw[-1])
+    assert u < float(np.hypot(*(te_r - te_t))) <= math.sqrt(2.0) * u
+
+
+def test_other_reading_the_split_rules_refuse_does_not_compete():
+    """NACA 0018, 5e-4 c gap, 4 decimals, lower TE row repeated 1 unit aft, 0°. The LE-start
+    rows read the 4-unit gap between the repeat and the upper TE row; the 1-unit segment from
+    the lower TE row to the repeat, along the chord, could be turned across by rounding. Read
+    that way the far end is a 1 + 4-unit run that its own rules refuse, so it is no competing
+    reading: the file imports, as its TE-start file does (same coordinates)."""
+    rows, le = _repeat("0018gap5e-4", "L", (1, 0), 1, 4)
+    te_txt, le_txt = _texts(rows, le, 4, 0.0)
+    r = import_airfoil(le_txt, normalise=False)
+    te = import_airfoil(te_txt, normalise=False)
+    assert r.ok and te.ok
+    assert r.te_gap == pytest.approx(te.te_gap, abs=1e-12)
+    assert len(r.coordinates) == len(te.coordinates)
+    assert float(np.max(np.abs(np.asarray(r.coordinates) - np.asarray(te.coordinates)))) <= 1e-12
 
 
 # ---------------------------------------------------------------- unchanged
@@ -173,41 +224,68 @@ def test_full_precision_rows_are_not_affected():
 
 
 # ---------------------------------------------------------------- what remains
-def _gap_could_be_across(te_rows: np.ndarray, le_rows: np.ndarray, unit: float) -> bool:
-    """Whether the TE-start file's gap segment (last row → first row) is at least 60° from the
-    chord for some rounding of the printed values (worst case: the angle + asin(√2 u/ℓ))."""
-    g = te_rows[0] - te_rows[-1]
+_DIRECTIONS = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))
+
+
+def _angle_range(p: np.ndarray, q: np.ndarray, c: np.ndarray, unit: float) -> tuple[float, float]:
+    """The angle of segment p→q to the chord direction c, in degrees, widened by the most
+    rounding the printed values (±½ unit per coordinate) can turn it: asin(√2 u/ℓ)."""
+    g = q - p
     length = float(np.hypot(*g))
-    if length == 0.0:
-        return False
+    theta = math.degrees(math.acos(min(1.0, abs(float(g @ c)) / length)))
+    slack = math.degrees(math.asin(min(1.0, math.sqrt(2.0) * unit / length)))
+    return theta - slack, theta + slack
+
+
+def _kind_of_difference(te_rows: np.ndarray, le_rows: np.ndarray, te_dist: float, u: float) -> str:
+    """Why an LE-start file that imports differs from its TE-start twin, from the twin's rows
+    (gap: last row → first row; the segments either side of it are surfaces)."""
+    if np.array_equal(te_rows[0], te_rows[-1]):
+        return "twin closed by a copy of its first row"
     mid = 0.5 * (le_rows[0] + le_rows[-1])
     far = le_rows[int(np.argmax(np.hypot(*(le_rows - mid).T)))]
     c = (far - mid) / float(np.hypot(*(far - mid)))
-    theta = math.degrees(math.acos(min(1.0, abs(float(g @ c)) / length)))
-    slack = math.degrees(math.asin(min(1.0, math.sqrt(2.0) * unit / length)))
-    return theta + slack >= 60.0
+    if _angle_range(te_rows[-1], te_rows[0], c, u)[1] < 60.0:
+        return "twin's gap is a surface at every rounding"
+    sides = (
+        _angle_range(te_rows[0], te_rows[1], c, u),
+        _angle_range(te_rows[-2], te_rows[-1], c, u),
+    )
+    if max(lo for lo, _ in sides) > 60.0:
+        return "twin's surface is across the chord at every rounding"
+    if te_dist <= math.sqrt(2.0) * u * (1 + 1e-9):
+        return "TE within rounding"
+    if any(lo <= 60.0 < 0.5 * (lo + hi) for lo, hi in sides):
+        return "twin's surface is across the chord as printed (one-directional)"
+    return "unexplained"
 
 
 @pytest.mark.parametrize("name", ["8304o", "0018gap5e-4", "6418gap5e-4"])
 def test_remaining_differences_are_readings_the_le_start_rows_cannot_give(name):
-    """TE rows repeated 1 or 5 printed units (across, along and diagonal to the chord, either
-    surface) at 4 decimals, 0° and 31°. Every LE-start file is refused, or has its TE-start
-    twin's shape (1e-4 c, the sweep's criterion), or has a twin that is itself refused, or is
-    one of two cases the LE-start rows cannot decide:
+    """Each TE row repeated 1, 2, 3 and 5 printed units in 8 directions at 4 decimals, 0°, 31°
+    and -17° (192 files). Every LE-start file is refused, or has its TE-start twin's shape
+    (1e-4 c, the sweep's criterion), or has a twin that is itself refused, or differs for a
+    reason the LE-start rows cannot resolve:
 
-    - the TE-start file's gap is within 60° of the chord even after worst-case rounding, so in
-      LE-start order it is a surface by the split rules (a TE row repeated diagonally aft: the
-      TE-start file reads a 5-unit 'gap' 9–42° from the chord, the LE-start file a closed TE);
-    - after duplicate removal the LE-start rows are those of the section without the repeat,
-      and the import equals that section's import."""
+    - the twin's gap is within 60° of the chord even after worst-case rounding, so the
+      LE-start rules read it as a surface (a TE row repeated aft: the TE-start file closes on
+      a 'gap' along the chord);
+    - the twin reads as a surface a segment next to its gap that is across the chord after any
+      rounding, which no LE-start reading does;
+    - the twin's last row is a copy of its first (a repeat printed onto the other TE row), so it
+      reads a closed TE, while the LE-start file drops the copy as a duplicate;
+    - the two TE points are within √2 printed units, what rounding alone moves a point pair
+      (the sweep's 1e-4 c is one printed unit at 4 decimals);
+    - the twin's reading needs a segment that is across the chord as printed to be a surface,
+      which rounding could do; the rule considers rounding only the other way (a surface
+      turned across), so such a file keeps its as-printed reading."""
     u = 1e-4
-    seen = {"same": 0, "refused": 0, "no reference": 0, "undecidable": 0}
-    plain_loop, plain_le = _section(name)
+    seen: dict[str, int] = {"same": 0, "refused": 0, "no reference": 0}
     for which in ("U", "L"):
-        for d in ((0, 1), (0, -1), (-1, 0), (1, 1)):
-            for mult in (1, 5):
+        for d in _DIRECTIONS:
+            for mult in (1, 2, 3, 5):
                 rows, le = _repeat(name, which, d, mult, 4)
-                for deg in (0.0, 31.0):
+                for deg in (0.0, 31.0, -17.0):
                     te_txt, le_txt = _texts(rows, le, 4, deg)
                     try:
                         r = import_airfoil(le_txt, raise_on_error=False)
@@ -225,31 +303,17 @@ def test_remaining_differences_are_readings_the_le_start_rows_cannot_give(name):
                     if te is None or not te.ok:  # the TE-start file itself has no reading
                         seen["no reference"] += 1
                         continue
-                    d_te = S.sym_dist(np.asarray(r.coordinates), np.asarray(te.coordinates))
-                    if d_te <= 1e-4:
+                    if S.sym_dist(np.asarray(r.coordinates), np.asarray(te.coordinates)) <= 1e-4:
                         seen["same"] += 1
                         continue
+                    a = np.asarray(import_airfoil(le_txt, normalise=False).coordinates)
+                    b = np.asarray(import_airfoil(te_txt, normalise=False).coordinates)
+                    te_dist = float(np.hypot(*(0.5 * (a[0] + a[-1]) - 0.5 * (b[0] + b[-1]))))
                     rot = S.rot(rows, deg)
-                    te_rows = S.fmt(rot, ".4f")[1]
-                    le_rows = S.fmt(_le_start(rot, le), ".4f")[1]
-                    _, plain_txt = _texts(plain_loop, plain_le, 4, deg)
-                    plain = import_airfoil(plain_txt, raise_on_error=False)
-                    same_as_plain = (
-                        len(plain.coordinates) == len(r.coordinates)
-                        and float(
-                            np.max(
-                                np.abs(np.asarray(plain.coordinates) - np.asarray(r.coordinates))
-                            )
-                        )
-                        <= 1e-12
+                    kind = _kind_of_difference(
+                        S.fmt(rot, ".4f")[1], S.fmt(_le_start(rot, le), ".4f")[1], te_dist, u
                     )
-                    assert same_as_plain or not _gap_could_be_across(te_rows, le_rows, u), (
-                        which,
-                        d,
-                        mult,
-                        deg,
-                        d_te,
-                    )
-                    seen["undecidable"] += 1
-    assert sum(seen.values()) == 32, seen
+                    assert kind != "unexplained", (which, d, mult, deg)
+                    seen[kind] = seen.get(kind, 0) + 1
+    assert sum(seen.values()) == 192, seen
     assert seen["same"] > 0, seen
