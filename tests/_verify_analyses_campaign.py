@@ -23,6 +23,7 @@ XFOIL = REPO / ".tools" / "bin" / "xfoil"
 _NUM = r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?"
 _PAIR = re.compile(r"([A-Za-z][A-Za-z0-9'/]*)\s*=\s*(" + _NUM + ")")
 _CTRL = re.compile(r"^\s{2,}([a-z][a-z0-9_]*)\s+=\s+(" + _NUM + r")\s*$", re.M)
+_SPIRAL = re.compile(r"Clb\s+Cnr\s*/\s*Clr\s+Cnb\s*=\s*(" + _NUM + ")")
 
 
 def have(exe: Path) -> bool:
@@ -37,12 +38,16 @@ def run_avl(workdir: Path, keys: list[str], timeout: float = 120.0) -> str:
 
 
 def parse_st(text: str) -> dict[str, float]:
-    """Every ``label = number`` of an AVL ST file, plus the control deflections (deg)."""
+    """Every ``label = number`` of an AVL ST file (first occurrence of each label), the control
+    deflections (deg) as ``defl:<name>`` and AVL's spiral parameter as ``spiral_param``."""
     out: dict[str, float] = {}
     for k, v in _PAIR.findall(text):
         out.setdefault(k, float(v))
     for k, v in _CTRL.findall(text):
         out[f"defl:{k}"] = float(v)
+    m = _SPIRAL.search(text)
+    if m:
+        out["spiral_param"] = float(m.group(1))
     return out
 
 

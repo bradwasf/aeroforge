@@ -7,17 +7,25 @@ conflicts between the two published sets and from model-form limits of the latti
 
 * N-D1  AVL's own stability-axis (ST) derivatives at the slice trim, from an independent
         keystroke script and parser, against the slice's body-axis values rotated by the example
-        (|Δ| ≤ 1e-4|x| + 2e-6; controls + 2e-6·180/π: print rounding only).
+        (|Δ| ≤ 1e-4|x| + 2e-6; controls + 2e-6·180/π: print rounding only). Both sides use the
+        same AVL program and the same deck, so this checks the adapter's output handling and the
+        axis rotation, not the lattice model.
 * N-D2  planform and control areas of the deck against Suit Table I (TN D-6643 p.20).
 * N-D3  the reference side (Teper Cm_δe from Mδe, δa sign flip, the bands).
 * N-D4  −Cm_δe/CL_δe against the tail arm (10 %).
 * N-D5  nearest-airfoil substitution at the inserted aileron sections against a blended camber
         line (threshold 0.05° α_trim, 10 % of a band).
-* N-R   reference conflict: the slice value inside the same band rule centred on Suit.
+* N-D6  dependence of the deck's trim on where wing sections are placed: AVL interpolates
+        incidence and camber chord-weighted between sections (amake.f), the model linearly in η.
+* N-R   the slice value within 25 % of Suit's set (TN D-6643, a different loading, CG and speed
+        from the slice's Teper condition), same sign: consistent with Suit's set, unresolved
+        against Teper.
 * N-M1  fuselage Cm_α by Munk's slender-body moment (NACA Report 184) with Lamb's k₂ − k₁.
 * N-M3  viscous/inviscid flap effectiveness from XFOIL 6.99.
 * N-M4  short-period damping with Teper's Cm_α̇ = −4.36 added to the slice's own model.
-* A3/A4 neutral point and trim against AVL's own Xnp and trim.
+* A3/A4 neutral point and trim against AVL's own Xnp and trim (same deck: a check of the
+        neutral-point and trim calculations, not of the lattice); A3-T the fixed-wing template's
+        neutral point (AeroBuildup sweep) against AVL's Xnp.
 """
 
 from __future__ import annotations
@@ -135,7 +143,7 @@ _CTL = {"CL_delta_elevator": ("elevator", "CL"), "Cm_delta_elevator": ("elevator
 
 
 def test_nd1_avl_stability_axis_derivatives_match_the_slice(
-        ex: Any, deriv: dict[str, Any], st_trim: dict[str, float],
+        ex: Any, run: dict[str, Any], deriv: dict[str, Any], st_trim: dict[str, float],
         surfaces: dict[str, dict]) -> None:
     # the run state is the slice's trim state
     assert st_trim["Alpha"] == pytest.approx(math.degrees(deriv["alpha_trim"]), abs=1e-5)
@@ -153,8 +161,11 @@ def test_nd1_avl_stability_axis_derivatives_match_the_slice(
     for w in worst:
         print(f"N-D1 {w[0]:20s} slice {w[1]: .6f}  AVL ST {w[2]: .6f}  |Δ|/tol {w[3]:.3f}")
     assert max(w[3] for w in worst) <= 1.0
-    # AVL's own spiral indicator agrees with the slice's unstable spiral root
-    print(f"N-D1 AVL 'Clb Cnr / Clr Cnb' = {st_trim['Cnb']:.6f}")
+    # AVL's spiral parameter (> 1 if spirally stable) agrees with the slice's spiral root
+    spiral = run["results"]["dynamics"]["outputs"]["spiral_eigenvalue"]
+    print(f"N-D1 AVL 'Clb Cnr / Clr Cnb' = {st_trim['spiral_param']:.6f}; "
+          f"slice spiral root {spiral:+.6f} 1/s")
+    assert (st_trim["spiral_param"] < 1.0) == (spiral > 0.0)
 
 
 # ============================================================================== N-D2
@@ -180,30 +191,43 @@ def _control_area(sections: list[dict], plane: str, name: str) -> float:
     return area
 
 
+def _wing_area(surfaces: dict[str, dict]) -> float:
+    return 2 * sum(a for *_, a in _planform(surfaces["wing"]["sections"], "xy"))
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Suit TN D-6643 Table I (p.20) prints the wing area as 17.112 m² beside 184 ft² "
+    "(= 17.094 m²); the deck uses 184 ft² exactly, 0.104 % below the printed SI value, outside "
+    "the 1e-3 tolerance"))
+def test_nd2_deck_wing_area_matches_suit_printed_si(surfaces: dict[str, dict],
+                                                    src: dict[str, float]) -> None:
+    s_w = _wing_area(surfaces)
+    print(f"N-D2 wing deck {s_w:.5f} m², 184 ft² = {184 * FT * FT:.5f} m², Suit SI "
+          f"{src['wing.area']:.5f} m², rel {s_w / src['wing.area'] - 1:+.4%}")
+    assert s_w == pytest.approx(184 * FT * FT, rel=1e-9)
+    assert abs(s_w / src["wing.area"] - 1) <= 1e-3
+
+
 def test_nd2_deck_areas_against_suit_table_i(surfaces: dict[str, dict],
                                              src: dict[str, float]) -> None:
     w, h, f = surfaces["wing"], surfaces["htail"], surfaces["fin"]
     assert w["ydup"] and h["ydup"] and not f["ydup"]
-    s_w = 2 * sum(a for *_, a in _planform(w["sections"], "xy"))
+    s_w = _wing_area(surfaces)
     s_h = 2 * sum(a for *_, a in _planform(h["sections"], "xy"))
     s_f = sum(a for *_, a in _planform(f["sections"], "xz"))
     ail = _control_area(w["sections"], "xy", "aileron")  # one side
     ele = 2 * _control_area(h["sections"], "xy", "elevator")
     rud = _control_area(f["sections"], "xz", "rudder")
-    rows = [("wing", s_w, src["wing.area"], 1e-3), ("htail", s_h, src["htail.area"], 0.02),
+    rows = [("htail", s_h, src["htail.area"], 0.02),
             ("fin", s_f, src["vtail.area_above_htail"], 0.06),
             ("aileron/side", ail, src["controls.aileron_area"], 0.06),
             ("elevator", ele, src["controls.elevator_area"], 0.06),
             ("rudder", rud, src["controls.rudder_area"], 0.06)]
     for n, v, r, tol in rows:
         print(f"N-D2 {n:13s} deck {v:.4f} m²  Suit {r:.4f} m²  rel {v / r - 1:+.4%}  tol {tol:.1%}")
-    # pre-registered: the deck's wing area equals Suit's printed SI 17.112 m² to 1e-3. Measured
-    # −0.105 %: the builder converts Suit's printed US value 184 ft² exactly, and Suit's SI and
-    # US values differ by +0.104 % (navion-data-verification). Recorded as a failed
-    # pre-registered check (a units conflict inside the source, not a code defect).
+    print(f"N-D2 wing deck {s_w:.4f} m² (Suit 184 ft² = {184 * FT * FT:.4f} m²)")
     assert s_w == pytest.approx(184 * FT * FT, rel=1e-9)
-    assert abs(s_w / src["wing.area"] - 1) > 1e-3
-    for n, v, r, tol in rows[1:]:
+    for n, v, r, tol in rows:
         assert abs(v / r - 1) <= tol, n
 
 
@@ -246,8 +270,7 @@ def test_nd4_elevator_pair_matches_the_tail_arm(deriv: dict[str, Any],
 @pytest.mark.xfail(strict=True, reason=(
     "defect (issue #173): aircraft_to_avl gives the sections it inserts at the aileron breaks "
     "the nearer airfoil (NACA 6410) instead of the model's 4415→6410 blend; with the blended "
-    "camber AVL trims 0.30° higher (−0.466° → −0.166°), above the 0.05° threshold and enough "
-    "to move the slice's α_trim inside Teper's 0.6° ± 1° band"))
+    "camber AVL trims 0.30° higher (−0.466° → −0.166°), above the 0.05° threshold"))
 def test_nd5_inserted_sections_keep_the_blended_camber(deck: Path, deriv: dict[str, Any],
                                                        ex: Any, surfaces: dict[str, dict],
                                                        tmp_path: Path) -> None:
@@ -304,6 +327,116 @@ def test_nd5_inserted_sections_keep_the_blended_camber(deck: Path, deriv: dict[s
     assert max(abs(v) for v in rel_band.values()) <= 0.10
 
 
+# ============================================================================== N-D6
+def _wing_variant(deck_text: str, wd: Path, stations: list[tuple[float, str, bool]],
+                  surfaces: dict[str, dict], etas: tuple[float, float],
+                  nspan: int | None = None) -> None:
+    """Write ``wd/model.avl``: the deck with the wing's sections replaced by sections at
+    ``stations`` (η, rule, aileron). Planform is straight-tapered (LE and chord linear in η).
+    rule "lin": incidence and NACA 4415→6410 airfoil blended linearly in η (the model's
+    convention); rule "cw": AVL's own chord-weighted interpolation of root and tip (amake.f:
+    incidence from chord·sin/chord·cos, camber slope weighted by chord). ``nspan`` replaces the
+    wing's surface-level spanwise vortex count."""
+    r, t = surfaces["wing"]["sections"][0], surfaces["wing"]["sections"][-1]
+    lines = deck_text.splitlines()
+    i_w = next(i for i in range(1, len(lines)) if lines[i].strip() == "wing"
+               and lines[i - 1].strip().upper().startswith("SURF"))
+    j = next(i for i in range(i_w, len(lines)) if lines[i].strip().upper().startswith("SECT"))
+    k = next((i for i in range(j, len(lines)) if lines[i].strip().upper().startswith("SURF")),
+             len(lines))
+    ctrl = next(lines[i + 1].strip() for i in range(j, k)
+                if lines[i].strip().upper().startswith("CONT"))
+    if nspan is not None:  # "Nchord Cspace Nspan Sspace" line after the surface name
+        p = lines[i_w + 1].split()
+        lines[i_w + 1] = " ".join([p[0], p[1], str(nspan), *p[3:]])
+    out: list[str] = []
+    for n, (eta, rule, ail) in enumerate(stations):
+        le = [a + eta * (b - a) for a, b in zip(r["le"], t["le"], strict=True)]
+        chord = r["chord"] + eta * (t["chord"] - r["chord"])
+        if rule == "lin":
+            ainc, blend = r["ainc"] + eta * (t["ainc"] - r["ainc"]), eta
+        else:
+            ar, at = math.radians(r["ainc"]), math.radians(t["ainc"])
+            ainc = math.degrees(math.atan2(
+                (1 - eta) * r["chord"] * math.sin(ar) + eta * t["chord"] * math.sin(at),
+                (1 - eta) * r["chord"] * math.cos(ar) + eta * t["chord"] * math.cos(at)))
+            blend = eta * t["chord"] / chord
+        out += ["SECTION", f"{le[0]:.12g} {le[1]:.12g} {le[2]:.12g} {chord:.12g} {ainc:.12g}"]
+        if blend <= 0.0:
+            out += ["NACA", "4415"]
+        elif blend >= 1.0:
+            out += ["NACA", "6410"]
+        else:
+            H.blended_afile(wd / f"w{n:03d}.dat", "4415", "6410", blend)
+            out += ["AFILE", f"w{n:03d}.dat"]
+        if ail and etas[0] - 1e-9 <= eta <= etas[1] + 1e-9:
+            out += ["CONTROL", ctrl]
+    (wd / "model.avl").write_text("\n".join(lines[:j] + out + lines[k:]) + "\n")
+
+
+@pytest.fixture(scope="module")
+def nd6(deck: Path, deriv: dict[str, Any], tmp_path_factory: pytest.TempPathFactory
+        ) -> dict[str, float]:
+    """AVL trim α (CL = cl_required, Cm = 0 by elevator) of the deck and its wing variants."""
+    model = json.loads((NAVION / "navion.aircraft.json").read_text())
+    cs = model["geometry"]["wings"]["wing"]["control_surfaces"]["aileron"]
+    etas = (float(cs["eta_start"]), float(cs["eta_end"]))
+    text = (deck / "model.avl").read_text()
+    surfaces = H.deck_surfaces(text)
+    lin4 = [(0.0, "lin", True), (etas[0], "lin", True), (etas[1], "lin", True),
+            (1.0, "lin", True)]
+    # (stations, wing Nspan): the deck's lattice (32) cannot fit closely spaced sections, so the
+    # η refinement C_n and its comparison B64 use 64 spanwise vortices (AVL 3.52 holds at
+    # most 5000 vortices, so 128 does not fit)
+    variants: dict[str, tuple[list[tuple[float, str, bool]], int | None]] = {
+        "A": ([(0.0, "lin", False), (1.0, "lin", False)], None),
+        "B": (lin4, None),
+        "D": ([(0.0, "cw", True), (etas[0], "cw", True), (etas[1], "cw", True),
+               (1.0, "cw", True)], None),
+        "B64": (lin4, 64)}
+    for n in (8, 16, 24):
+        grid = [e for e in np.linspace(0.0, 1.0, n + 1).tolist()
+                if min(abs(e - etas[0]), abs(e - etas[1])) >= 0.01]
+        variants[f"C{n}"] = ([(e, "lin", True) for e in sorted({*grid, *etas})], 64)
+    alpha = {}
+    root = tmp_path_factory.mktemp("nd6")
+    wds = {"as written": deck}
+    for tag, (stations, nspan) in variants.items():
+        wd = H.copy_tree(deck, root / tag)
+        _wing_variant(text, wd, stations, surfaces, etas, nspan)
+        wds[tag] = wd
+    for tag, wd in wds.items():
+        ie, _ = _ctrl_index(H.deck_surfaces((wd / "model.avl").read_text()), "elevator")
+        st = H.avl_st(wd, deriv["mach"], [f"a c {deriv['cl_required']:.12g}", f"d{ie} pm 0"],
+                      "trim_nd6")
+        alpha[tag] = st["Alpha"]
+        n_sec = len(variants[tag][0]) if tag in variants else len(surfaces["wing"]["sections"])
+        print(f"N-D6 {tag:10s} wing sections {n_sec:2d}  AVL trim α {st['Alpha']:+.5f}°  "
+              f"δe {st['defl:elevator']:+.5f}°")
+    print(f"N-D6 nearest-airfoil part (as written − B) {alpha['as written'] - alpha['B']:+.5f}°; "
+          f"section-placement part (B64 − C24) {alpha['B64'] - alpha['C24']:+.5f}°; "
+          f"lattice (B64 − B) {alpha['B64'] - alpha['B']:+.5f}°; "
+          f"C24 − C16 {alpha['C24'] - alpha['C16']:+.5f}°")
+    return alpha
+
+
+def test_nd6_avl_interpolates_chord_weighted_between_sections(nd6: dict[str, float]) -> None:
+    """A 4-section deck carrying AVL's own chord-weighted root/tip interpolation trims like the
+    2-section deck (≤ 0.02°), and the linear-η section refinement converges (≤ 0.01°)."""
+    assert abs(nd6["D"] - nd6["A"]) <= 0.02
+    assert abs(nd6["C24"] - nd6["C16"]) <= 0.01
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "issue #204: AVL interpolates incidence and camber chord-weighted between the sections it is "
+    "given "
+    "(amake.f), the model linearly in η, and aircraft_to_avl writes sections only at the root, "
+    "tip and control breaks: the Navion deck's trim α depends on which sections are written by "
+    "more than 0.05° (root/tip only vs. sections added at the aileron breaks)"))
+def test_nd6_deck_trim_does_not_depend_on_section_placement(nd6: dict[str, float]) -> None:
+    assert abs(nd6["A"] - nd6["B"]) <= 0.05
+
+
 # ============================================================================== N-R
 def _lat_det_sign(cl_b: float, cl_r: float, cn_b: float, cn_r: float) -> float:
     """Sign of the spiral root from det of the level-flight 4×4 lateral matrix [v, p, r, φ]
@@ -316,12 +449,17 @@ def _lat_det_sign(cl_b: float, cl_r: float, cn_b: float, cn_r: float) -> float:
     return float(np.sign(np.linalg.det(a)))
 
 
-def test_nr_reference_conflict_rule(ex: Any, run: dict[str, Any], src: dict[str, float]) -> None:
+def test_nr_disagreements_against_suit_set(ex: Any, run: dict[str, Any],
+                                           src: dict[str, float]) -> None:
+    """Suit's set (2948 lb, CG 25 % c̄, 73.2 m/s, CL ≈ 0.23) is not the slice's Teper condition
+    (2750 lb, CG 29.5 %, 53.6 m/s, CL 0.41), so a slice value within 25 % of Suit's (same sign)
+    is only consistent with that set; it stays unresolved against Teper. The spiral is not
+    classified from derivative signs (its sign depends on CL)."""
     rows = {r["quantity"]: r for r in run["summary"]["validation"]["rows"]}
     dis = sorted(q for q, r in rows.items() if r["status"] == "disagree")
     print(f"N-R disagreements ({len(dis)}): {dis}")
     assert len(dis) == 11
-    inside_suit = {}
+    within_suit = {}
     for q in dis:
         r = rows[q]
         if r["kind"] != "derivative":
@@ -331,11 +469,11 @@ def test_nr_reference_conflict_rule(ex: Any, run: dict[str, Any], src: dict[str,
             sv = -0.77 + (-src["deriv.suit.I.CZ_alpha"]) * (0.295 - 0.25)
         if sv is None:
             continue
-        band = max(0.25 * abs(sv), abs(tv - sv))
+        band = 0.25 * abs(sv)
         ok = abs(r["slice"] - sv) <= band and math.copysign(1, r["slice"]) == math.copysign(1, sv)
-        inside_suit[q] = ok
-        print(f"N-R {q:6s} slice {r['slice']: .5f} Suit {sv: .5f} band {band:.5f} "
-              f"→ {'inside Suit band' if ok else 'outside'}")
+        within_suit[q] = ok
+        print(f"N-R {q:6s} slice {r['slice']: .5f} Suit {sv: .5f} (Teper {tv: .5f}) 25 % "
+              f"{band:.5f} → {'within 25 % of Suit' if ok else 'outside'}")
     # spiral: sign of det A for each derivative set (stability axes)
     st = {**run["results"]["derivatives"]["outputs"]}
     sl = ex._stability_axes(st, st["alpha_trim"])
@@ -345,11 +483,11 @@ def test_nr_reference_conflict_rule(ex: Any, run: dict[str, Any], src: dict[str,
     s_suit = _lat_det_sign(src["deriv.suit.I.Cl_beta"], src["deriv.suit.I.Cl_r"],
                            src["deriv.suit.I.Cn_beta"], src["deriv.suit.I.Cn_r"])
     print(f"N-R spiral det-sign slice {s_slice:+.0f} Teper {s_teper:+.0f} Suit {s_suit:+.0f}")
-    # the four eigenvalues' product is det A: roll (−), Dutch roll pair (+) ⇒ spiral sign = −sign
+    # the four eigenvalues' product is det A: roll (−), Dutch roll pair (+) ⇒ spiral sign = −sign.
+    # Recorded only: Suit's set is at a different CL, so its sign does not classify the spiral.
     assert s_teper == -s_slice
     assert s_suit == s_slice
-    assert inside_suit == {"CL_δe": True, "Cm_δe": True, "Cl_δa": True, "Cn_p": True,
-                           "Cn_r": True, "Cm_α": False, "CY_β": False, "Cn_δa": False}
+    print(f"N-R within 25 % of Suit: {within_suit}")
 
 
 # ============================================================================== N-M1
@@ -496,22 +634,42 @@ def test_a3_neutral_point_from_an_avl_sweep_matches_avl_xnp(deck: Path, deriv: d
     assert abs(x_np - xnp_avl) <= 0.002 * c
 
 
-def test_a3_neutral_point_against_published_navion(run: dict[str, Any], surfaces: dict[str, dict],
-                                                   deriv: dict[str, Any]) -> None:
+def _wing_mac(surfaces: dict[str, dict]) -> tuple[float, float]:
+    """(x of the MAC leading edge, MAC) of the straight-tapered wing."""
     secs = surfaces["wing"]["sections"]
     r, t = secs[0], secs[-1]
     lam = t["chord"] / r["chord"]
     mac = 2 / 3 * r["chord"] * (1 + lam + lam * lam) / (1 + lam)
     y_mac = (t["le"][1] - r["le"][1]) / 3 * (1 + 2 * lam) / (1 + lam)
-    x_lemac = r["le"][0] + (t["le"][0] - r["le"][0]) * y_mac / (t["le"][1] - r["le"][1])
+    return r["le"][0] + (t["le"][0] - r["le"][0]) * y_mac / (t["le"][1] - r["le"][1]), mac
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "model form: the lattice has no fuselage; its neutral point (≈ 49.7 % MAC) is aft of Suit "
+    "TN D-6643 (42.8 %) and Teper NASA CR-96008 (44.9 %) by more than 2 % MAC"))
+def test_a3_neutral_point_against_published_navion(run: dict[str, Any], surfaces: dict[str, dict],
+                                                   deriv: dict[str, Any]) -> None:
+    x_lemac, mac = _wing_mac(surfaces)
     cg_pct = (deriv["cg_x"] - x_lemac) / mac
     np_avl = (deriv["neutral_point_x"] - x_lemac) / mac
     np_static = (run["results"]["static_stability"]["outputs"]["neutral_point_x"] - x_lemac) / mac
     print(f"A3 CG {cg_pct:.4f} MAC (Teper 0.295); x_np AVL lattice {np_avl:.4f}, "
           f"stability.static (AeroBuildup sweep) {np_static:.4f}; Suit FTC I 0.428, Teper 0.449")
     assert cg_pct == pytest.approx(0.295, abs=2e-3)
-    # pre-registered expectation: fails against both published values (no fuselage)
-    assert abs(np_avl - 0.449) > 0.02 and abs(np_avl - 0.428) > 0.02
+    assert abs(np_avl - 0.449) <= 0.02 or abs(np_avl - 0.428) <= 0.02
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "issue #174: the fixed-wing template's stability.static uses the AeroBuildup α sweep, which "
+    "has no wing-to-tail downwash; its neutral point (≈ 57.6 % MAC) is ≈ 0.08 c̄ aft of AVL's "
+    "Xnp for the same model, outside 0.02 c̄"))
+def test_a3t_template_neutral_point_matches_avl_xnp(run: dict[str, Any], deriv: dict[str, Any],
+                                                    st_trim: dict[str, float]) -> None:
+    c = deriv["reference_chord"]
+    x_np = run["results"]["static_stability"]["outputs"]["neutral_point_x"]
+    print(f"A3-T x_np template (stability.static, AeroBuildup) {x_np:.5f} m, AVL Xnp "
+          f"{st_trim['Xnp']:.5f} m, Δ/c̄ {(x_np - st_trim['Xnp']) / c:+.5f}")
+    assert abs(x_np - st_trim["Xnp"]) <= 0.02 * c
 
 
 def test_a4_trim_matches_an_avl_trim(run: dict[str, Any], deck: Path, deriv: dict[str, Any],

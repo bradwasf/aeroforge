@@ -107,10 +107,10 @@ def test_a2_radii_and_formula_match_aeromatic_source() -> None:
 
 
 @pytest.mark.xfail(strict=True, reason=(
-    "method benchmark fails (model form): aeromatic light-GA R̄x = 0.27 applied at the stated "
-    "gross mass overpredicts the Navion roll inertia by +44.4 % (Suit TN D-6643 Table I) and "
-    "+65.7 % (Teper CR-96008 Table X-A), beyond the 25 % acceptance; aeromatic applies its "
-    "radii to the empty aircraft, so the published loaded inertias are not like-for-like"))
+    "not a like-for-like comparison: aeromatic's light-GA one-engine R̄x is meant for the empty "
+    "aircraft, while Suit TN D-6643 Table I and Teper CR-96008 Table X-A give loaded roll "
+    "inertias; applied at the loaded mass the estimate is +44 % and +66 % above them, outside "
+    "25 %"))
 def test_a2_radius_of_gyration_method_against_navion_roll_inertia() -> None:
     slug, ft = 14.593902937206364, 0.3048
     cases = {  # (mass kg, span m, Ixx kg m²)
@@ -119,7 +119,7 @@ def test_a2_radius_of_gyration_method_against_navion_roll_inertia() -> None:
     }
     errs = {}
     for name, (m, b, ixx) in cases.items():
-        rx = 0.27  # light GA, one engine
+        rx = ROSKAM_RADII_AEROMATIC["light_ga"][1][0]  # light GA, one engine
         errs[name] = m * (rx * b / 2) ** 2 / ixx - 1
         print(f"A2 {name}: Ixx estimate {m * (rx * b / 2) ** 2:.0f} vs {ixx:.0f} kg m² "
               f"({errs[name]:+.1%})")
