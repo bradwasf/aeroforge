@@ -1509,3 +1509,41 @@ SHA-256 hashes are recorded in the JSON.
   — Verified: transcription cross-checked against the printed T_σ and Q_σ columns.
 - [JSBSIM-1.3.3] (above) is also the oracle for the round-2 cross-check,
   `validation/scripts/jsbsim_crossval_r2.py` and `tests/verify_dynamics_jsbsim_r2.py`.
+
+## Core and atmosphere benchmark oracles (accessed 2026-12-14)
+None of these is a project dependency or imported by the library; the scripts run them with
+`uv run --no-project --with <pkg>==<version>` (JSBSim: the existing `oracle` extra).
+- [PYPROJ-3.8.0] pyproj 3.8.0 (MIT) with PROJ 9.8.1 (MIT), https://pyproj4.github.io/pyproj/.
+  — Used for: WGS 84 ellipsoid parameters (EPSG:7030) and the EPSG:4979 ↔ EPSG:4978 transform,
+  `validation/scripts/core_atmos_external_reference.py`.
+- [PYMAP3D-3.2.0] M. Hirsch, *pymap3d* 3.2.0 (BSD-2-Clause). — Used for: `ecef2ned`, `enu2uvw`
+  (same script).
+- [BOULE-0.7.0] Fatiando a Terra, *boule* 0.7.0 (BSD-3-Clause). — Used for: `WGS84` constants and
+  `Ellipsoid.normal_gravity` (closed form at height, Lakshmanan 1991 / Li & Götze 2001, documented
+  for heights ≥ 0) (same script).
+- [WINDPOWERLIB-0.2.2] oemof developer group, *windpowerlib* 0.2.2 (MIT). — Used for:
+  `wind_speed.logarithmic_profile` and `wind_speed.hellman` (same script).
+- [METPY-1.7.1] Unidata, *MetPy* 1.7.1 (BSD-3-Clause). — Used for: `calc.wind_components`
+  (meteorological direction convention) (same script).
+- [HAIRER-DOPRI5] E. Hairer, `dopri5.f` (Fortran, unige.ch/~hairer/prog/nonstiff/dopri5.f; Internet
+  Archive copy, sha256 e4fbbe080508134f743d9934e76e45f49f03a320b7b024273757a7c278804c95).
+  — Used for: subroutine CDOPRI coefficients and the CONT/CONTD5 dense-output form, typed into
+  `tests/verify_core_atmos_coefficients.py`. Only these numerical coefficients and the form of
+  the dense-output polynomial were taken (as exact rationals); no code was copied. Read only; not
+  compiled or run.
+- [QUADPACK-QK15] (above) — also typed into `tests/verify_core_atmos_coefficients.py`
+  (netlib copy, sha256 e7d54ae07615a4f0e229c0d90ea22eefe5b66b7c12870509dd0c70c8ab82f5d2).
+- [SCIPY-LSQ-BENCH] SciPy developers, `benchmarks/benchmarks/lsq_problems.py` at v1.18.1 (BSD-3-Clause):
+  ExponentialFitting, ThermistorResistance, EnzymeReaction data, starting points and `fopt`, citing
+  B. M. Averick et al., *The MINPACK-2 Test Problem Collection*, pp. 26, 28, 29. — Used for: the
+  least-squares problems in `validation/scripts/core_atmos_scipy_reference.py`.
+- [JSBSIM-FGWINDS] JSBSim `src/models/atmosphere/FGWinds.cpp` at tag v1.3.3 (LGPL-2.0-or-later,
+  sha256 10ee07653be88b43ef5df5697fe41438ed4414dd68f2b72d603d15b56d4b287b), read for the turbulence
+  types `ttMilspec`/`ttTustin` (MIL-F-8785C low-altitude σ and L, Tustin filters after Yeager 1998,
+  MIL-HDBK-1797 p form). — Used for: `validation/scripts/core_atmos_jsbsim_turbulence.py`, whose
+  `low_altitude_formulas` transcribes lines 283–286 (h ≤ 1000 ft σ and L) for the parameter grid.
+- [NIST-SP811] (above) — Appendix B.8 factors and footnotes 20, 22, 23 read from the 2008 PDF
+  (nvlpubs.nist.gov, sha256 788dd8f0bcb0ec06e40c300690266742532a7e760a93be57764b77ed0ef3482f);
+  typed into `crates/aeroforge-core/tests/verify_core_atmos_sources.rs`.
+- [NIMA-TR8350.2] (above) — Tables 3.1, 3.3, 3.4 read again from the gis-lab.info mirror
+  (sha256 831093a17398000d14c65197ea910843cc80522b7585278ec686b09c6bfcdd13); typed into the same test.
