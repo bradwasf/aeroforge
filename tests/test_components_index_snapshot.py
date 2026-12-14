@@ -20,6 +20,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -33,6 +34,7 @@ from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
 import aeroforge.project.fsutil as fsutil
 from aeroforge.components.manager import ComponentManager, IndexSource
+from aeroforge.components.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -145,6 +147,68 @@ _CRASH_CHILD = textwrap.dedent("""
         m._accept_index(IndexSource(index, ks), raw, sig, {}, chain, {"kind": "test"})
     print("not reached")
 """)
+
+
+def _committed_txn(root: Path) -> tuple[Store, Path]:
+    """A store with one committed index transaction whose file is still staged."""
+    st = Store(root)
+    st.ensure()
+    txn = st.begin({"op": "index"})
+    (txn / "stage").mkdir()
+    (txn / "stage" / "0").write_bytes(b"{}")
+    (txn / "commit.json").write_text(json.dumps({"files": [["0", "index/s/index.json"]]}))
+    return st, txn
+
+
+def _denied_while_deleted(monkeypatch: pytest.MonkeyPatch, stage: Path, *, deleted: bool,
+                          times: int = 1) -> list[int]:
+    """Listing ``stage`` fails with WinError 5, as Windows fails it while the directory is
+    being deleted (delete pending), ``times`` times; then the transaction is gone
+    (``deleted``) or the listing works. Windows is simulated for fsutil's retry."""
+    real = Path.iterdir
+    calls = [0]
+
+    def iterdir(self: Path):  # type: ignore[no-untyped-def]
+        if self == stage and calls[0] < times:
+            calls[0] += 1
+            if deleted and calls[0] == times:
+                shutil.rmtree(stage.parent)
+            e = PermissionError(errno.EACCES, "Access is denied", str(self))
+            e.winerror = 5  # type: ignore[attr-defined]
+            raise e
+        return real(self)
+
+    monkeypatch.setattr(fsutil, "_WINDOWS", True)
+    monkeypatch.setattr(fsutil, "SHARING_RETRY_S", 0.5)
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    return calls
+
+
+def test_a_transaction_being_deleted_is_waited_out_not_raised(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#239: a reader listed txn/<id>/stage while the writer deleted the finished transaction
+    (Store.finish, outside .index.lock); on Windows that listing fails with WinError 5 until the
+    delete completes, and the reader raised it instead of seeing no pending update."""
+    st, txn = _committed_txn(tmp_path / "store")
+    calls = _denied_while_deleted(monkeypatch, txn / "stage", deleted=True)
+    assert st.pending_index_txns() == []
+    assert calls[0] == 1 and not txn.exists()
+
+
+def test_a_briefly_denied_stage_listing_still_finds_the_pending_update(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    st, txn = _committed_txn(tmp_path / "store")
+    calls = _denied_while_deleted(monkeypatch, txn / "stage", deleted=False, times=2)
+    assert st.pending_index_txns() == [txn.name]
+    assert calls[0] == 2
+
+
+def test_a_lasting_denial_of_the_stage_listing_is_raised(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    st, txn = _committed_txn(tmp_path / "store")
+    _denied_while_deleted(monkeypatch, txn / "stage", deleted=False, times=10**9)
+    with pytest.raises(PermissionError):
+        st.pending_index_txns()
 
 
 @pytest.mark.parametrize(("point", "version"), [("before-commit", 1), ("mid-apply", 2)])

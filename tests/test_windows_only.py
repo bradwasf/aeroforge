@@ -749,3 +749,50 @@ def test_gc_of_a_running_version_and_a_later_gc_empties_the_trash(tmp_path):
     assert plan["versions"] == [] and plan["pending_trash"] == [], plan
     dirs = _store_dirs(m)
     assert dirs["txn"] == [] and dirs["trash"] == [] and len(dirs["objects/sha256"]) == 1
+
+
+def test_listing_index_transactions_while_finished_ones_are_deleted(tmp_path):
+    """#239: one thread finishes index transactions (an emptied stage/ and commit.json, removed
+    by Store.finish outside .index.lock, as write_index_files does) while another lists them as
+    a reader does (Store.pending_index_txns). Listing a stage/ that is being deleted failed with
+    WinError 5; it must neither raise nor report a finished transaction as pending."""
+    import json
+    import threading
+
+    from aeroforge.components.store import Store
+
+    st = Store(tmp_path / "store")
+    st.ensure()
+    stop = threading.Event()
+    errors: list[str] = []
+    counts = {"finished": 0, "listed": 0}
+
+    def writer():
+        while not stop.is_set():
+            txn = st.begin({"op": "index"})
+            (txn / "stage").mkdir()
+            (txn / "commit.json").write_text(json.dumps({"files": [["0", "index/s/x.json"]]}))
+            st.finish(txn)
+            counts["finished"] += 1
+
+    def reader():
+        r = Store(tmp_path / "store")  # its own Store object, as another process has
+        while not stop.is_set():
+            try:
+                pending = r.pending_index_txns()
+            except Exception as e:  # every failure is reported
+                errors.append(f"{type(e).__name__}: {e}")
+                continue
+            if pending:
+                errors.append(f"finished transactions reported pending: {pending}")
+            counts["listed"] += 1
+
+    threads = [threading.Thread(target=writer), threading.Thread(target=reader)]
+    for t in threads:
+        t.start()
+    time.sleep(5.0)
+    stop.set()
+    for t in threads:
+        t.join(timeout=60)
+    assert errors == [], (errors[:5], len(errors), counts)
+    assert counts["finished"] > 50 and counts["listed"] > 50, counts

@@ -393,9 +393,13 @@ class Store:
             commit = txn / "commit.json"
             # Cheap checks first, without opening anything: a writer may be deleting a finished
             # transaction meanwhile (outside .index.lock), and on Windows opening a file being
-            # deleted fails. Every staged file is moved out by a complete update.
+            # deleted fails. Every staged file is moved out by a complete update. Listing a
+            # stage/ that is being deleted fails on Windows with ERROR_ACCESS_DENIED (a
+            # delete-pending directory) until the delete completes, so that is waited out
+            # (retry_sharing; #239) until the folder is gone; a denial that persists is raised.
             try:
-                if not commit.exists() or not any((txn / "stage").iterdir()):
+                if not commit.exists() or not _fs.retry_sharing(
+                        lambda t=txn: any((t / "stage").iterdir())):
                     continue
             except (FileNotFoundError, NotADirectoryError):
                 continue  # no stage/ (not an index update), or finished meanwhile
