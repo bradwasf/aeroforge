@@ -3,8 +3,9 @@
  *
  * The panel only shows what the service returns (docs/modules/mc-optimisation.md): it never
  * decides whether a run converged or a KKT check passed. Run statuses and KKT verdicts are shown
- * as the strings the service sends, and every KKT field is listed, including ones this client
- * does not know, so a service that adds a status or a field is shown faithfully.
+ * as the strings the service sends, and every KKT field is listed unrounded under its own key,
+ * including ones this client does not know, so a service that adds a status or a field is shown
+ * faithfully.
  */
 import type { RunInfo } from '../api/types';
 import { formatNumber } from './format';
@@ -114,28 +115,40 @@ const KKT_ORDER = [
   'method',
 ];
 
-/** Plain-text rendering of any JSON value (numbers in engineering format). */
-export function valueText(v: unknown): string {
-  if (v === null || v === undefined) return '—';
-  if (typeof v === 'number') return formatNumber(v);
-  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+/**
+ * A JSON value exactly as the service returned it: numbers in JavaScript's shortest round-trip
+ * form (every digit the service sent, no rounding), `true`/`false`, `null`, strings verbatim,
+ * arrays and objects as JSON. Only a missing value (`undefined`) shows as "—".
+ */
+export function rawText(v: unknown): string {
+  if (v === undefined) return '—';
   if (typeof v === 'string') return v;
-  if (Array.isArray(v)) return v.length === 0 ? '(none)' : v.map(valueText).join(', ');
-  if (typeof v === 'object') {
-    const e = Object.entries(v as Record<string, unknown>);
-    if (e.length === 0) return '(none)';
-    return e.map(([k, x]) => `${k}: ${x && typeof x === 'object' && !Array.isArray(x) ? `{${valueText(x)}}` : valueText(x)}`).join('; ');
-  }
-  return String(v);
+  if (typeof v === 'number' || typeof v === 'boolean' || v === null) return String(v);
+  return JSON.stringify(v);
 }
 
-/** Every field of a KKT result as [key, text], in a stable order, unknown fields included. */
+/** Every field of a KKT result as [key, raw text], in a stable order, unknown fields included. */
 export function kktEntries(kkt: Record<string, unknown> | null | undefined): [string, string][] {
   if (!kkt) return [];
   const keys = Object.keys(kkt);
   const known = KKT_ORDER.filter((k) => keys.includes(k));
   const rest = keys.filter((k) => !KKT_ORDER.includes(k)).sort();
-  return [...known, ...rest].map((k) => [k, valueText(kkt[k])]);
+  return [...known, ...rest].map((k) => [k, rawText(kkt[k])]);
+}
+
+/**
+ * Identity of a stored experiment result (FNV-1a 32-bit over its canonical JSON): equal for the
+ * same run refetched, different once another run has written new rows. Statistics recomputed
+ * at another confidence are shown only while the result they were computed from is shown.
+ */
+export function resultFingerprint(res: unknown): string {
+  const text = JSON.stringify(res) ?? '';
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${text.length}:${h.toString(16)}`;
 }
 
 /** Starter definitions for the editor (field names from docs/api.md; the service validates). */

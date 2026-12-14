@@ -78,15 +78,24 @@ web/src
   (`…/experiments`, `…/optimisations`) and defines new ones from a JSON definition, which the
   service validates (its error locations are shown). `POST …/runs` returns 202 with a job of kind
   `experiment` or `optimisation`; `state/studies.ts` polls it like a report job and shows its
-  progress (`done/total` cases, or `evaluations` against the `max_evaluations` limit). A running
-  job of the study started elsewhere is picked up from the project's job list. Lifecycle events
+  progress (`done/total` cases, or `evaluations` against the `max_evaluations` limit). Jobs are
+  tracked by job id: a running job of the study started elsewhere is picked up from the
+  project's job list and shown beside this window's, each with its own Cancel, and a job already
+  seen to finish is not followed again from a stale list. A failed poll is retried (1 s, doubling,
+  4 retries); a job that still cannot be read (404 after a service restart) is shown as "state
+  unknown", not as running. Lifecycle events
   (`experiment.*`, `optimisation.*`) refetch the studies and the job list; per-case and
   per-evaluation events do not. Monte Carlo statistics show the mean with its interval, the
   quantiles with their intervals or the service's reason for none, failures by reason, the
   replicate warnings and the cancelled cases; they can be recomputed at another confidence level
-  or other quantiles (`GET …/statistics`). An optimisation shows its `status` and every field of
-  its `kkt` result as the strings and numbers the service returns: the panel never derives a
-  verdict, so a new status or KKT field appears unchanged. "Propose optimum as draft" calls
+  or other quantiles (`GET …/statistics`); a recomputation is shown only with the run it was
+  computed from (a fingerprint of the stored result), so another run's rows replace it. Quantile
+  levels are plain numbers; values are in the output's display unit. An optimisation shows its
+  `status`, termination and evaluation counts, and every field of its `kkt` result under its own
+  key, with values exactly as returned: strings verbatim, numbers unrounded (JavaScript's
+  shortest round-trip form), `true`/`false`/`null`, arrays and objects as JSON. The panel never
+  derives a verdict, so a new status or KKT field appears unchanged. Objective values, the best
+  feasible one included, are shown in the display unit. "Propose optimum as draft" calls
   `POST …/draft`; the head does not move, and the draft is approved in the Explorer like any other.
 - **Run limits.** The service enforces the execution limits (per-node CPU time, memory and timeout,
   and the memory budget) while a run executes; a node over one fails, and the graph view shows its

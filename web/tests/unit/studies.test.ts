@@ -13,9 +13,10 @@ import {
   parseConfidence,
   parseDefinition,
   parseQuantileLevels,
+  rawText,
+  resultFingerprint,
   runningJobOf,
   studiesKey,
-  valueText,
 } from '../../src/lib/studies';
 import { invalidationsFor, type ServerEvent } from '../../src/state/events';
 
@@ -96,27 +97,31 @@ describe('caseStatusCounts', () => {
 });
 
 describe('kktEntries', () => {
-  it('lists every field as returned: verdict first, unknown fields and statuses kept verbatim', () => {
+  it('lists every field exactly as returned: verdict first, unknown fields and statuses kept, nothing rounded', () => {
     const kkt = {
       method: 'first-order KKT …',
-      relative_residual: 2.5e-9,
+      relative_residual: 2.512345678901e-9,
       status: 'a_status_this_client_does_not_know',
       a_new_field: 'kept',
       feasible: true,
       active_constraints: ['loading.wing_loading'],
-      bound_multipliers: { '/geometry/x': { bound: 'lower', multiplier: 0.25 } },
+      bound_multipliers: { '/geometry/x': { bound: 'lower', multiplier: 0.2500000001 } },
       tolerance: 1e-4,
     };
     const e = kktEntries(kkt);
     expect(e.map(([k]) => k)).toEqual(['status', 'feasible', 'relative_residual', 'tolerance', 'active_constraints', 'bound_multipliers', 'method', 'a_new_field']);
-    expect(Object.fromEntries(e)).toMatchObject({
+    expect(Object.fromEntries(e)).toEqual({
       status: 'a_status_this_client_does_not_know',
       a_new_field: 'kept',
-      feasible: 'yes',
-      relative_residual: '2.5e−09',
-      active_constraints: 'loading.wing_loading',
-      bound_multipliers: '/geometry/x: {bound: lower; multiplier: 0.25}',
+      feasible: 'true',
+      relative_residual: '2.512345678901e-9',
+      tolerance: '0.0001',
+      active_constraints: '["loading.wing_loading"]',
+      bound_multipliers: '{"/geometry/x":{"bound":"lower","multiplier":0.2500000001}}',
+      method: 'first-order KKT …',
     });
+    // every number reads back to the value the service sent
+    expect(Number(Object.fromEntries(e).relative_residual)).toBe(kkt.relative_residual);
   });
   it('a check that did not run shows its reason', () => {
     expect(kktEntries({ status: 'not_checked', reason: 'run stopped: cancelled' })).toEqual([
@@ -125,10 +130,23 @@ describe('kktEntries', () => {
     ]);
     expect(kktEntries(null)).toEqual([]);
   });
-  it('valueText never hides a missing value', () => {
-    expect(valueText(null)).toBe('—');
-    expect(valueText([])).toBe('(none)');
-    expect(valueText({})).toBe('(none)');
+  it('rawText: null stays null; only a missing value is a dash', () => {
+    expect(rawText(undefined)).toBe('—');
+    expect(rawText(null)).toBe('null');
+    expect(rawText(false)).toBe('false');
+    expect(rawText([])).toBe('[]');
+    expect(rawText(0.1 + 0.2)).toBe('0.30000000000000004');
+  });
+});
+
+describe('resultFingerprint', () => {
+  it('is the same for a refetched copy of a run and differs once the rows change', () => {
+    const run = { revision: 'r1', complete: true, rows: [{ case: 0, status: 'ok', outputs: { 'a.b': { value: 1.5 } } }] };
+    expect(resultFingerprint(structuredClone(run))).toBe(resultFingerprint(run));
+    const next = structuredClone(run);
+    next.rows[0]!.outputs['a.b']!.value = 1.6;
+    expect(resultFingerprint(next)).not.toBe(resultFingerprint(run));
+    expect(resultFingerprint({ ...run, revision: 'r2' })).not.toBe(resultFingerprint(run));
   });
 });
 
@@ -163,7 +181,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (req: Request) => {
     const u = new URL(req.url, 'http://x');
     sent.push({ method: req.method, url: u.pathname + u.search, body: req.method === 'GET' ? '' : await req.text() });
-    const r = replies.shift() ?? { body: job() };
+    // unscripted job polls answer "still running" for the job asked about
+    const polled = /^\/api\/runs\/([^/]+)$/.exec(u.pathname)?.[1];
+    const r = replies.shift() ?? { body: job(polled ? { id: polled } : {}) };
     return new Response(JSON.stringify(r.body), { status: r.status ?? 200, headers: { 'content-type': 'application/json' } });
   });
   vi.resetModules();
@@ -218,40 +238,78 @@ describe('study API calls', () => {
 });
 
 describe('study job follower', () => {
+  const opt = (state: RunInfo['state'], evaluations: number, id = 'job1') => ({ body: job({ id, kind: 'optimisation', state, progress: { evaluations, max: 50 } }) });
+
   it('starts a run, follows its progress until it ends, then refetches the study', async () => {
     vi.useFakeTimers();
-    const { runStudy, studyJobs, studyJobKey } = await import('../../src/state/studies');
+    const { runStudy, studyJobs } = await import('../../src/state/studies');
     const { queryCache } = await import('../../src/api/query');
     const inv = vi.spyOn(queryCache, 'invalidate');
-    const k = studyJobKey('optimisation', 'p', 'o1');
-    const opt = (state: RunInfo['state'], evaluations: number) => ({ body: job({ kind: 'optimisation', state, progress: { evaluations, max: 50 } }) });
     replies = [{ status: 202, ...opt('running', 0) }, opt('running', 4), opt('completed', 9)];
     const done = runStudy('optimisation', 'p', 'o1');
     await vi.advanceTimersByTimeAsync(0);
-    expect(studyJobs.get()[k]?.job?.progress).toEqual({ evaluations: 4, max: 50 });
+    expect(studyJobs.get().jobs.job1?.job.progress).toEqual({ evaluations: 4, max: 50 });
     await vi.advanceTimersByTimeAsync(300);
     await done;
-    expect(studyJobs.get()[k]?.job?.state).toBe('completed');
+    expect(studyJobs.get().jobs.job1?.job.state).toBe('completed');
     expect(sent.map((s) => s.url)).toEqual(['/api/projects/p/optimisations/o1/runs', '/api/runs/job1', '/api/runs/job1']);
     expect(inv.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['optimisations:p', 'runs:p']));
   });
 
-  it('a refused start is shown, and cancel asks the service to stop the running job', async () => {
+  it('a job already seen to finish is not followed again from a stale job list', async () => {
     vi.useFakeTimers();
-    const { cancelStudy, runStudy, studyJobs, studyJobKey } = await import('../../src/state/studies');
+    const { followStudyJob, runStudy, studyBusy, studyJobKey, studyJobs } = await import('../../src/state/studies');
+    const app = await import('../../src/state/app');
+    replies = [{ status: 202, ...opt('running', 0) }, opt('completed', 9)];
+    await runStudy('optimisation', 'p', 'o1');
+    const n = sent.length;
+    const lines = app.app.get().console.length;
+    // the cached GET …/runs list still says "running"
+    await followStudyJob('optimisation', 'p', 'o1', job({ kind: 'optimisation', state: 'running', params: { optimisation: 'o1' } }));
+    expect(sent.length).toBe(n); // no request
+    expect(studyJobs.get().jobs.job1?.job.state).toBe('completed'); // never shown running again
+    expect(studyBusy(studyJobs.get(), studyJobKey('optimisation', 'p', 'o1'))).toBe(false);
+    expect(app.app.get().console.length).toBe(lines); // "completed" logged once
+  });
+
+  it('two runs of one study are both tracked, and cancel stops the job it is asked for', async () => {
+    vi.useFakeTimers();
+    const { activeJobs, cancelStudyJob, followStudyJob, runStudy, studyJobKey, studyJobs } = await import('../../src/state/studies');
+    const key = studyJobKey('experiment', 'p', 'e1');
+    replies = [{ status: 202, body: job({ id: 'mine', created: '2026-12-14T10:00:00Z' }) }];
+    void runStudy('experiment', 'p', 'e1');
+    await vi.advanceTimersByTimeAsync(0);
+    void followStudyJob('experiment', 'p', 'e1', job({ id: 'other', created: '2026-12-14T10:00:01Z' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(activeJobs(studyJobs.get(), key).map((t) => t.job.id)).toEqual(['mine', 'other']);
+    await cancelStudyJob('p', 'other');
+    expect(sent.filter((s) => s.url.endsWith('/cancel')).map((s) => s.url)).toEqual(['/api/runs/other/cancel']);
+  });
+
+  it('a failed poll is retried, so a job that ended during a blip is not left running', async () => {
+    vi.useFakeTimers();
+    const { runStudy, studyBusy, studyJobKey, studyJobs } = await import('../../src/state/studies');
+    replies = [{ status: 202, ...opt('running', 0) }, { status: 503, body: { error: { code: 'unavailable', message: 'busy', details: null } } }, opt('completed', 9)];
+    const done = runStudy('optimisation', 'p', 'o1');
+    await vi.advanceTimersByTimeAsync(5000);
+    await done;
+    expect(studyJobs.get().jobs.job1).toMatchObject({ lost: null, job: { state: 'completed' } });
+    expect(studyBusy(studyJobs.get(), studyJobKey('optimisation', 'p', 'o1'))).toBe(false);
+  });
+
+  it('a job that cannot be read any more is marked lost, not running', async () => {
+    vi.useFakeTimers();
+    const { runStudy, studyBusy, studyJobKey, studyJobs } = await import('../../src/state/studies');
+    replies = [{ status: 202, ...opt('running', 0) }, { status: 404, body: { error: { code: 'not_found', message: "run 'job1' not found", details: null } } }];
+    await runStudy('optimisation', 'p', 'o1');
+    expect((studyJobs.get().jobs.job1?.lost as Error).message).toBe("run 'job1' not found");
+    expect(studyBusy(studyJobs.get(), studyJobKey('optimisation', 'p', 'o1'))).toBe(false);
+  });
+
+  it('a refused start is shown', async () => {
+    const { runStudy, studyJobs, studyJobKey } = await import('../../src/state/studies');
     replies = [{ status: 409, body: { error: { code: 'quota_exceeded', message: 'too many cases', details: null } } }];
     await runStudy('experiment', 'p', 'e1');
-    expect((studyJobs.get()[studyJobKey('experiment', 'p', 'e1')]?.error as Error).message).toBe('too many cases');
-
-    replies = [{ status: 202, body: job({ params: { experiment: 'e2' } }) }];
-    const p = runStudy('experiment', 'p', 'e2');
-    await vi.advanceTimersByTimeAsync(0);
-    replies = [{ body: job({ state: 'running' }) }];
-    await cancelStudy('experiment', 'p', 'e2');
-    expect(sent.at(-1)).toMatchObject({ method: 'POST', url: '/api/runs/job1/cancel' });
-    replies = [{ body: job({ state: 'cancelled' }) }];
-    await vi.advanceTimersByTimeAsync(2000);
-    await p;
-    expect(studyJobs.get()[studyJobKey('experiment', 'p', 'e2')]?.job?.state).toBe('cancelled');
+    expect((studyJobs.get().startError[studyJobKey('experiment', 'p', 'e1')] as Error).message).toBe('too many cases');
   });
 });

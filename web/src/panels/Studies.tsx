@@ -10,7 +10,7 @@
  * strings it returns (no colour or meaning is inferred), and every KKT field is listed, so the
  * panel stays faithful when the service adds a status or a field.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api, downloadFile } from '../api/client';
 import { useExperiment, useExperiments, useOptimisation, useOptimisations, useRuns } from '../api/hooks';
 import { queryCache } from '../api/query';
@@ -27,14 +27,15 @@ import {
   parseConfidence,
   parseDefinition,
   parseQuantileLevels,
+  rawText,
+  resultFingerprint,
   runningJobOf,
   studiesKey,
-  valueText,
   type StatInterval,
   type StudyKind,
 } from '../lib/studies';
 import { useApp } from '../state/app';
-import { cancelStudy, followStudyJob, runStudy, studyBusy, studyJobKey, studyJobs } from '../state/studies';
+import { activeJobs, cancelStudyJob, followStudyJob, jobsOfStudy, runStudy, studyBusy, studyJobKey, studyJobs, type TrackedJob } from '../state/studies';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null);
@@ -223,42 +224,57 @@ function DefinitionView({ definition, onDuplicate }: { definition: Obj; onDuplic
 
 function RunControls({ kind, project, id, hasResults }: { kind: StudyKind; project: string; id: string; hasResults: boolean }) {
   const key = studyJobKey(kind, project, id);
-  const st = useStore(studyJobs, (s) => s[key]);
+  const all = useStore(studyJobs, (s) => s);
   const runs = useRuns(project);
-  const busy = studyBusy(st);
-  // a run of this study started elsewhere (another window, an agent): follow it too
+  const busy = studyBusy(all, key);
+  // a run of this study started elsewhere (another window, an agent): follow it too. Jobs this
+  // client already saw finish are skipped by followStudyJob, so a stale list cannot revive one.
   useEffect(() => {
     const j = runningJobOf(runs.data, kind, id);
     if (j) void followStudyJob(kind, project, id, j);
   }, [runs.data, kind, project, id]);
-  const job = st?.job ?? null;
-  const prog = job ? jobProgress(job) : null;
+  // every running job of the study, each with its own Cancel; else the last one that ended
+  const active = activeJobs(all, key);
+  const shown = active.length ? active : jobsOfStudy(all, key).slice(-1);
+  const startError = all.startError[key];
   return (
     <div className="toolbar" data-testid="study-run">
       <button className="btn primary" disabled={busy} onClick={() => void runStudy(kind, project, id)} data-testid="study-run-start">
         {busy ? 'Running…' : hasResults ? 'Run again' : 'Run'}
       </button>
-      {busy && (
-        <button className="btn danger" disabled={!job} onClick={() => void cancelStudy(kind, project, id)} data-testid="study-run-cancel">
+      {shown.map((t) => (
+        <JobPill key={t.job.id} kind={kind} project={project} t={t} />
+      ))}
+      {startError != null && <ErrorBanner error={startError} />}
+    </div>
+  );
+}
+
+function JobPill({ kind, project, t }: { kind: StudyKind; project: string; t: TrackedJob }) {
+  const { job, lost } = t;
+  const prog = jobProgress(job);
+  const running = job.state === 'running' && !lost;
+  return (
+    <span className="hstack" style={{ display: 'inline-flex', gap: 'var(--sp-3)' }} data-testid={`study-job-${job.id}`}>
+      <span className={`pill ${running ? 'st-running' : ''}`} data-testid="study-job" data-state={lost ? 'unknown' : job.state}>
+        <span className="dot" /> job {job.id.slice(0, 8)} · {lost ? `state unknown (last seen ${job.state})` : job.state}
+        {prog && (
+          <span data-testid="study-progress">
+            {' '}
+            · {prog.done}
+            {prog.total !== null ? `/${prog.total}` : ''} {prog.unit}
+            {kind === 'optimisation' && prog.total !== null ? ' (limit)' : ''}
+          </span>
+        )}
+      </span>
+      {running && (
+        <button className="btn danger" onClick={() => void cancelStudyJob(project, job.id)} data-testid="study-run-cancel">
           Cancel
         </button>
       )}
-      {job && (
-        <span className={`pill ${job.state === 'running' ? 'st-running' : ''}`} data-testid="study-job" data-state={job.state}>
-          <span className="dot" /> job {job.id.slice(0, 8)} · {job.state}
-          {prog && (
-            <span data-testid="study-progress">
-              {' '}
-              · {prog.done}
-              {prog.total !== null ? `/${prog.total}` : ''} {prog.unit}
-              {kind === 'optimisation' && prog.total !== null ? ' (limit)' : ''}
-            </span>
-          )}
-        </span>
-      )}
-      {job?.error && <span className="err-text mono">{job.error}</span>}
-      {st?.error != null && <ErrorBanner error={st.error} />}
-    </div>
+      {job.error && <span className="err-text mono">{job.error}</span>}
+      {lost != null && <span className="err-text">{lost instanceof Error ? lost.message : String(lost)}</span>}
+    </span>
   );
 }
 
@@ -302,7 +318,7 @@ function ExperimentDetail({ project, id, onDuplicate }: { project: string; id: s
               <ExportButtons project={project} id={id} />
             </dd>
           </dl>
-          {stats && <StatisticsView project={project} id={id} stored={stats} />}
+          {stats && <StatisticsView project={project} id={id} stored={stats} result={res} />}
           {!stats && <div className="dim" style={{ padding: 'var(--sp-4)' }}>Statistics are computed for random-mode experiments only.</div>}
         </>
       )}
@@ -331,10 +347,12 @@ function ExportButtons({ project, id }: { project: string; id: string }) {
   );
 }
 
-function StatisticsView({ project, id, stored }: { project: string; id: string; stored: ExperimentStatistics }) {
-  // statistics recomputed at another confidence / other quantiles, for this stored result only
-  const [override, setOverride] = useState<{ base: ExperimentStatistics; stats: ExperimentStatistics } | null>(null);
-  const shown = override?.base === stored ? override.stats : stored;
+function StatisticsView({ project, id, stored, result }: { project: string; id: string; stored: ExperimentStatistics; result: Obj }) {
+  // statistics recomputed at another confidence / other quantiles belong to the run they were
+  // computed from: kept across refetches of that run, dropped once another run's rows are shown
+  const fp = useMemo(() => resultFingerprint(result), [result]);
+  const [override, setOverride] = useState<{ fp: string; stats: ExperimentStatistics } | null>(null);
+  const shown = override?.fp === fp ? override.stats : stored;
   const [conf, setConf] = useState(String(stored.confidence));
   const firstOut = obj(Object.values(stored.outputs)[0]);
   const [levels, setLevels] = useState(arr(firstOut?.quantiles).map((q) => String(obj(q)?.p ?? '')).filter(Boolean).join(', ') || '0.05, 0.5, 0.95');
@@ -344,10 +362,11 @@ function StatisticsView({ project, id, stored }: { project: string; id: string; 
   const pq = parseQuantileLevels(levels);
   const recompute = async () => {
     if (!('value' in pc) || !('levels' in pq)) return;
+    const base = fp; // the run shown when asked; a reply that arrives after another run is not shown
     setBusy(true);
     setError(null);
     try {
-      setOverride({ base: stored, stats: await api.experimentStatistics(project, id, { confidence: pc.value, quantiles: pq.levels }) });
+      setOverride({ fp: base, stats: await api.experimentStatistics(project, id, { confidence: pc.value, quantiles: pq.levels }) });
     } catch (e) {
       setError(e);
     } finally {
@@ -413,7 +432,7 @@ function useFmt(unit: string | null): { fmt: (v: number) => string; unitText: st
   return { fmt: (v) => formatQuantity(v, unit, disp).text, unitText: probe.unit };
 }
 
-function OutputStats({ name, s }: { name: string; s: Obj }) {
+export function OutputStats({ name, s }: { name: string; s: Obj }) {
   const unit = str(s.unit);
   const { fmt, unitText } = useFmt(unit);
   const v = (x: unknown) => (num(x) === null ? '—' : fmt(num(x) as number));
@@ -464,7 +483,7 @@ function OutputStats({ name, s }: { name: string; s: Obj }) {
         <dt>failed cases</dt>
         <dd data-testid="stats-failures">
           {String(s.n_failed ?? 0)}
-          {Object.keys(failures).length > 0 && ` (${valueText(failures)})`}
+          {Object.keys(failures).length > 0 && ` (${rawText(failures)})`}
         </dd>
         {repFail.length > 0 && (
           <>
@@ -502,7 +521,7 @@ function OutputStats({ name, s }: { name: string; s: Obj }) {
             const t = intervalText(iv, fmt);
             return (
               <tr key={i} data-testid={`stats-quantile-${String(q.p)}`}>
-                <td className="num">{v(q.p)}</td>
+                <td className="num">{num(q.p) === null ? '—' : formatNumber(q.p as number)}</td>
                 <td className="num">{v(q.value)}</td>
                 <td title={iv?.reason || undefined}>
                   {t ?? <span className="dim">none</span>}
@@ -569,11 +588,13 @@ function OptimisationDetail({ project, id, onDuplicate }: { project: string; id:
   );
 }
 
-function OptimisationResult({ project, id, res }: { project: string; id: string; res: Obj }) {
+export function OptimisationResult({ project, id, res }: { project: string; id: string; res: Obj }) {
   const term = obj(res.termination) ?? {};
   const evals = obj(res.evaluations) ?? {};
   const opt = obj(res.optimum);
   const best = obj(res.best_feasible);
+  // the optimum's objective unit (SI); best_feasible carries values only, in the same unit
+  const objUnit = str(obj(opt?.objective)?.unit);
   const kkt = obj(res.kkt);
   const status = str(res.status);
   return (
@@ -592,9 +613,9 @@ function OptimisationResult({ project, id, res }: { project: string; id: string;
           )}
         </dd>
         <dt>termination</dt>
-        <dd data-testid="opt-termination">{valueText(term)}</dd>
+        <dd className="mono" data-testid="opt-termination">{rawText(term)}</dd>
         <dt>evaluations</dt>
-        <dd data-testid="opt-evaluations">{valueText(evals)}</dd>
+        <dd className="mono" data-testid="opt-evaluations">{rawText(evals)}</dd>
         <dt>base revision</dt>
         <dd className="mono">{shortHash(str(res.revision), 10) === '—' ? 'head at definition' : shortHash(str(res.revision), 10)}</dd>
       </dl>
@@ -607,7 +628,7 @@ function OptimisationResult({ project, id, res }: { project: string; id: string;
             ))}
           </dl>
           <div className="dim" style={{ padding: '0 var(--sp-4) var(--sp-3)' }}>
-            Values as returned by the service, in SI: multipliers in objective unit per constraint unit, bound multipliers in objective unit per variable unit. The
+            Keys and values exactly as returned by the service (numbers unrounded), in SI: multipliers in objective unit per constraint unit, bound multipliers in objective unit per variable unit. The
             check confirms a first-order KKT point to finite-difference accuracy only, not a global optimum.
           </div>
         </>
@@ -622,7 +643,14 @@ function OptimisationResult({ project, id, res }: { project: string; id: string;
         <dl className="props" data-testid="opt-best-feasible">
           <dt>best feasible evaluation</dt>
           <dd>
-            #{String(best.index)} · objective {num(best.objective) === null ? '—' : formatNumber(best.objective as number)}
+            #{String(best.index)} · objective{' '}
+            {num(best.objective) === null ? (
+              '—'
+            ) : objUnit ? (
+              <QuantityText valueSi={best.objective as number} unit={objUnit} />
+            ) : (
+              <span className="num">{rawText(best.objective)} (SI)</span>
+            )}
           </dd>
         </dl>
       )}
@@ -632,10 +660,19 @@ function OptimisationResult({ project, id, res }: { project: string; id: string;
 }
 
 function KktRow({ name, text }: { name: string; text: string }) {
+  // the key and the value exactly as the service returned them (no rounding, no relabelling)
   return (
     <>
-      <dt>{name.replace(/_/g, ' ')}</dt>
-      <dd data-testid={`kkt-${name}`}>{name === 'status' ? <span className="tag" data-status={text}>{text}</span> : text}</dd>
+      <dt className="mono">{name}</dt>
+      <dd className="mono" style={{ wordBreak: 'break-word' }} title={text} data-testid={`kkt-${name}`}>
+        {name === 'status' ? (
+          <span className="tag" data-status={text}>
+            {text}
+          </span>
+        ) : (
+          text
+        )}
+      </dd>
     </>
   );
 }
@@ -647,7 +684,7 @@ function Optimum({ opt }: { opt: Obj }) {
     <div data-testid="opt-optimum">
       <dl className="props">
         <dt>feasible</dt>
-        <dd data-testid="opt-feasible">{valueText(opt.feasible)}</dd>
+        <dd data-testid="opt-feasible">{rawText(opt.feasible)}</dd>
         <dt>objective</dt>
         <dd>
           <span className="mono">{str(objective.name)}</span>
@@ -706,7 +743,7 @@ function Optimum({ opt }: { opt: Obj }) {
                     {str(c.comparator)} {q(c.bound)}
                   </td>
                   <td className="num">{q(c.margin)}</td>
-                  <td>{valueText(c.satisfied)}</td>
+                  <td>{rawText(c.satisfied)}</td>
                 </tr>
               );
             })}

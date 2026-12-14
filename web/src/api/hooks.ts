@@ -25,7 +25,7 @@ export const useExperiment = (p: string | null, id: string | null) =>
 export const useOptimisations = (p: string | null) => useQuery(p ? `optimisations:${p}` : null, () => api.listOptimisations(p as string));
 export const useOptimisation = (p: string | null, id: string | null) =>
   useQuery(p && id ? `optimisations:${p}:${id}` : null, () => api.getOptimisation(p as string, id as string));
-export const useTemplates =() => useQuery('templates', api.listTemplates);
+export const useTemplates = () => useQuery('templates', api.listTemplates);
 export const useSolvers = () => useQuery('solvers', api.listSolvers);
 /** Every setting (`GET /api/settings`); invalidated by `settings.updated` events. */
 export const useSettings = () => useQuery('settings', api.getSettings);
