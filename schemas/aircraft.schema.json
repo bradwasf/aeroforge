@@ -197,26 +197,22 @@
           "type": "string"
         },
         "gains": {
+          "additionalProperties": false,
           "description": "Named gains, each with its own SI unit (e.g. rad/rad, rad/(rad/s)).",
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
-              "additionalProperties": false,
-              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-              "properties": {
-                "unit": {
-                  "title": "Unit",
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "description": "number followed by a unit, e.g. '36 ft'",
                   "type": "string"
                 },
-                "value": {
-                  "title": "Value",
-                  "type": "number"
+                {
+                  "$ref": "#/$defs/Quantity"
                 }
-              },
-              "required": [
-                "value",
-                "unit"
-              ],
-              "type": "object"
+              ]
             }
           },
           "title": "Gains",
@@ -238,24 +234,14 @@
         "target": {
           "anyOf": [
             {
-              "additionalProperties": false,
-              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-              "properties": {
-                "unit": {
-                  "title": "Unit",
-                  "type": "string"
-                },
-                "value": {
-                  "title": "Value",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "value",
-                "unit"
-              ],
-              "title": "Quantity",
-              "type": "object"
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Quantity"
             },
             {
               "type": "null"
@@ -881,24 +867,18 @@
       "description": "An inequality constraint ``expression <comparator> bound`` on analysis outputs.\n\nThe expression is evaluated with SI output values; ``bound`` fixes the expected unit.",
       "properties": {
         "bound": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         },
         "comparator": {
           "enum": [
@@ -940,6 +920,7 @@
       "additionalProperties": false,
       "properties": {
         "actuators": {
+          "additionalProperties": false,
           "description": "Keyed by control-surface id; position limits come from the control surface.",
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
@@ -950,6 +931,7 @@
           "type": "object"
         },
         "autopilots": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/Autopilot"
@@ -1423,6 +1405,7 @@
       "additionalProperties": false,
       "properties": {
         "batteries": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/Battery"
@@ -1432,6 +1415,7 @@
           "type": "object"
         },
         "fuel_tanks": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/FuelTank"
@@ -1839,6 +1823,7 @@
       "description": "External geometry.",
       "properties": {
         "bodies": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/Body"
@@ -1854,6 +1839,7 @@
           "type": "string"
         },
         "landing_gear": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/GearContact"
@@ -1874,6 +1860,7 @@
           "default": null
         },
         "reference_geometry": {
+          "additionalProperties": false,
           "description": "Imported CAD/mesh reference components (display, properties, comparison only).",
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
@@ -1884,6 +1871,7 @@
           "type": "object"
         },
         "rotors": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/Rotor"
@@ -1893,6 +1881,7 @@
           "type": "object"
         },
         "wings": {
+          "additionalProperties": false,
           "description": "All lifting surfaces, including tails (``role`` distinguishes them).",
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
@@ -2343,6 +2332,7 @@
       "additionalProperties": false,
       "properties": {
         "items": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/MassItem"
@@ -2695,24 +2685,14 @@
         "mean": {
           "anyOf": [
             {
-              "additionalProperties": false,
-              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-              "properties": {
-                "unit": {
-                  "title": "Unit",
-                  "type": "string"
-                },
-                "value": {
-                  "title": "Value",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "value",
-                "unit"
-              ],
-              "title": "Quantity",
-              "type": "object"
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Quantity"
             },
             {
               "type": "null"
@@ -2722,24 +2702,18 @@
           "description": "Mean; None means the nominal model value."
         },
         "std": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         }
       },
       "required": [
@@ -2796,6 +2770,7 @@
           "type": "string"
         },
         "deflections": {
+          "additionalProperties": false,
           "description": "Fixed control deflections keyed by control-surface id, rad.",
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
@@ -3299,6 +3274,7 @@
           "$ref": "#/$defs/EnergySystem"
         },
         "engines": {
+          "additionalProperties": false,
           "description": "Powertrain units; rotors reference them via ``Rotor.powertrain``.",
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
@@ -3332,6 +3308,26 @@
         }
       },
       "title": "Propulsion",
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
       "type": "object"
     },
     "ReferenceGeometry": {
@@ -4111,24 +4107,14 @@
         "target": {
           "anyOf": [
             {
-              "additionalProperties": false,
-              "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-              "properties": {
-                "unit": {
-                  "title": "Unit",
-                  "type": "string"
-                },
-                "value": {
-                  "title": "Value",
-                  "type": "number"
-                }
-              },
-              "required": [
-                "value",
-                "unit"
-              ],
-              "title": "Quantity",
-              "type": "object"
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/Quantity"
             },
             {
               "type": "null"
@@ -4940,6 +4926,7 @@
       "additionalProperties": false,
       "properties": {
         "materials": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/Material"
@@ -4949,6 +4936,7 @@
           "type": "object"
         },
         "wing_boxes": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/WingBox"
@@ -4965,24 +4953,18 @@
       "additionalProperties": false,
       "properties": {
         "high": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         },
         "kind": {
           "const": "triangular",
@@ -4991,44 +4973,32 @@
           "type": "string"
         },
         "low": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         },
         "mode": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         }
       },
       "required": [
@@ -5622,24 +5592,18 @@
       "additionalProperties": false,
       "properties": {
         "high": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         },
         "kind": {
           "const": "uniform",
@@ -5648,24 +5612,18 @@
           "type": "string"
         },
         "low": {
-          "additionalProperties": false,
-          "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-          "properties": {
-            "unit": {
-              "title": "Unit",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "description": "number followed by a unit, e.g. '36 ft'",
               "type": "string"
             },
-            "value": {
-              "title": "Value",
-              "type": "number"
+            {
+              "$ref": "#/$defs/Quantity"
             }
-          },
-          "required": [
-            "value",
-            "unit"
-          ],
-          "title": "Quantity",
-          "type": "object"
+          ]
         }
       },
       "required": [
@@ -5680,6 +5638,7 @@
       "description": "A lifting surface (main wing, tail, canard…) defined by ordered cross-sections.",
       "properties": {
         "control_surfaces": {
+          "additionalProperties": false,
           "patternProperties": {
             "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
               "$ref": "#/$defs/ControlSurface"
@@ -6063,6 +6022,7 @@
   "description": "The canonical aircraft model.",
   "properties": {
     "airfoils": {
+      "additionalProperties": false,
       "patternProperties": {
         "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
           "$ref": "#/$defs/Airfoil"
@@ -6072,6 +6032,7 @@
       "type": "object"
     },
     "constraints": {
+      "additionalProperties": false,
       "patternProperties": {
         "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
           "$ref": "#/$defs/Constraint"
@@ -6093,6 +6054,7 @@
       "$ref": "#/$defs/Meta"
     },
     "operating_conditions": {
+      "additionalProperties": false,
       "patternProperties": {
         "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
           "$ref": "#/$defs/OperatingCondition"
@@ -6105,6 +6067,7 @@
       "$ref": "#/$defs/Propulsion"
     },
     "requirements": {
+      "additionalProperties": false,
       "patternProperties": {
         "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
           "$ref": "#/$defs/Requirement"
@@ -6123,6 +6086,7 @@
       "$ref": "#/$defs/Structures"
     },
     "uncertainty": {
+      "additionalProperties": false,
       "patternProperties": {
         "^[A-Za-z][A-Za-z0-9_\\-]{0,63}$": {
           "$ref": "#/$defs/UncertainParameter"

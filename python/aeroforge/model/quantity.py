@@ -294,6 +294,19 @@ class Quantity(BaseModel):
 
         return core_schema.no_info_before_validator_function(validate, handler(source))
 
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, cs: core_schema.CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        # The validation-mode schema describes what the validator above accepts: a bare
+        # number, a "<number> <unit>" string, or a {value, unit} object (the stored form).
+        # pydantic calls this hook for the model and again for the validator wrapping it, so
+        # only the bare object form (a reference to the definition) is wrapped.
+        js = handler(cs)
+        if handler.mode == "validation" and "anyOf" not in js:
+            return {"anyOf": [*_INPUT_FORMS[:2], js]}
+        return js
+
     @property
     def dim(self) -> Dimension:
         """Dimension exponent vector of :attr:`unit`."""

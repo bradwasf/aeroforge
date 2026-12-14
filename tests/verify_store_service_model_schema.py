@@ -146,6 +146,7 @@ STRUCTURAL = _structural_mutations()
 
 @pytest.mark.parametrize("name", sorted(STRUCTURAL))
 def test_m4_structural_mutations_rejected_by_model_and_schema(name):
+    assert _errors(example_aircraft_dict()) == [], "the unmutated base must be valid"
     doc = STRUCTURAL[name]
     with pytest.raises(Exception):  # noqa: B017 - pydantic ValidationError or ValueError
         load_aircraft(copy.deepcopy(doc))
@@ -180,6 +181,7 @@ SCHEMA_VERDICT: dict[str, bool] = {}
 
 @pytest.mark.parametrize("name", sorted(SEMANTIC))
 def test_m5_semantic_mutations_rejected_by_model(name):
+    assert _errors(example_aircraft_dict()) == [], "the unmutated base must be valid"
     doc = SEMANTIC[name]
     with pytest.raises(Exception):  # noqa: B017
         load_aircraft(copy.deepcopy(doc))
