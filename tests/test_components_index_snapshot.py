@@ -160,27 +160,28 @@ def _committed_txn(root: Path) -> tuple[Store, Path]:
     return st, txn
 
 
-def _denied_while_deleted(monkeypatch: pytest.MonkeyPatch, stage: Path, *, deleted: bool,
-                          times: int = 1) -> list[int]:
-    """Listing ``stage`` fails with WinError 5, as Windows fails it while the directory is
-    being deleted (delete pending), ``times`` times; then the transaction is gone
-    (``deleted``) or the listing works. Windows is simulated for fsutil's retry."""
-    real = Path.iterdir
+def _denied_while_deleted(monkeypatch: pytest.MonkeyPatch, target: Path, *, deleted: bool,
+                          times: int = 1, method: str = "iterdir") -> list[int]:
+    """Listing (``method="iterdir"``) or stat-ing (``"stat"``, which ``Path.exists`` does)
+    ``target`` fails with WinError 5, as Windows fails both while the path is being deleted
+    (delete pending), ``times`` times; then the transaction holding it is gone (``deleted``)
+    or the call works. Windows is simulated for fsutil's retry."""
+    real = getattr(Path, method)
     calls = [0]
 
-    def iterdir(self: Path):  # type: ignore[no-untyped-def]
-        if self == stage and calls[0] < times:
+    def denied(self: Path, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if self == target and calls[0] < times:
             calls[0] += 1
             if deleted and calls[0] == times:
-                shutil.rmtree(stage.parent)
+                shutil.rmtree(target.parent)
             e = PermissionError(errno.EACCES, "Access is denied", str(self))
             e.winerror = 5  # type: ignore[attr-defined]
             raise e
-        return real(self)
+        return real(self, *args, **kwargs)
 
     monkeypatch.setattr(fsutil, "_WINDOWS", True)
     monkeypatch.setattr(fsutil, "SHARING_RETRY_S", 0.5)
-    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr(Path, method, denied)
     return calls
 
 
@@ -209,6 +210,29 @@ def test_a_lasting_denial_of_the_stage_listing_is_raised(
     _denied_while_deleted(monkeypatch, txn / "stage", deleted=False, times=10**9)
     with pytest.raises(PermissionError):
         st.pending_index_txns()
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_commit_file_being_deleted_is_waited_out_not_raised(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, staged: bool) -> None:
+    """#239, seen on Windows x64: Path.exists on the commit.json of a transaction being deleted
+    raised WinError 5 (stat of a delete-pending file) out of pending_index_txns. Whether the
+    transaction still had a staged file or not, the denial is waited out until it is gone."""
+    st, txn = _committed_txn(tmp_path / "store")
+    if not staged:
+        (txn / "stage" / "0").unlink()
+    calls = _denied_while_deleted(monkeypatch, txn / "commit.json", deleted=True, method="stat")
+    assert st.pending_index_txns() == []
+    assert calls[0] == 1 and not txn.exists()
+
+
+def test_a_briefly_denied_commit_file_still_finds_the_pending_update(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    st, txn = _committed_txn(tmp_path / "store")
+    calls = _denied_while_deleted(monkeypatch, txn / "commit.json", deleted=False, times=2,
+                                  method="stat")
+    assert st.pending_index_txns() == [txn.name]
+    assert calls[0] == 2
 
 
 @pytest.mark.parametrize(("point", "version"), [("before-commit", 1), ("mid-apply", 2)])

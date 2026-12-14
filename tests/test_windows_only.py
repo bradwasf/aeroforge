@@ -792,7 +792,8 @@ def test_listing_index_transactions_while_finished_ones_are_deleted(tmp_path):
     """#239: one thread finishes index transactions (an emptied stage/ and commit.json, removed
     by Store.finish outside .index.lock, as write_index_files does) while another lists them as
     a reader does (Store.pending_index_txns). Listing a stage/ that is being deleted failed with
-    WinError 5; it must neither raise nor report a finished transaction as pending."""
+    WinError 5, and so did Path.exists on its commit.json (stat of a delete-pending file); it
+    must neither raise nor report a finished transaction as pending."""
     import json
     import threading
 

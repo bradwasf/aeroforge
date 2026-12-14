@@ -393,25 +393,27 @@ class Store:
             commit = txn / "commit.json"
             # Cheap checks first, without opening anything: a writer may be deleting a finished
             # transaction meanwhile (outside .index.lock), and on Windows opening a file being
-            # deleted fails. Every staged file is moved out by a complete update. Listing a
-            # stage/ that is being deleted fails on Windows with ERROR_ACCESS_DENIED (a
-            # delete-pending directory) until the delete completes, so that is waited out
-            # (retry_sharing; #239) until the folder is gone; a denial that persists is raised.
+            # deleted fails. Every staged file is moved out by a complete update. On Windows a
+            # path that is being deleted (delete pending) is denied until the delete completes:
+            # listing stage/ and stat-ing commit.json (Path.exists) fail with
+            # ERROR_ACCESS_DENIED, so each is waited out (retry_sharing; #239) until the path
+            # is gone; a denial that persists is raised.
             try:
-                if not commit.exists() or not _fs.retry_sharing(
-                        lambda t=txn: any((t / "stage").iterdir())):
+                if not _fs.retry_sharing(
+                        lambda t=txn: (t / "commit.json").exists()
+                        and any((t / "stage").iterdir())):
                     continue
             except (FileNotFoundError, NotADirectoryError):
                 continue  # no stage/ (not an index update), or finished meanwhile
             try:
-                moves = self._staged_moves(txn)
+                moves = _fs.retry_sharing(lambda t=txn: self._staged_moves(t))
             except ManifestError:
                 continue
             except OSError:
-                if not commit.exists():
+                if not _fs.retry_sharing(commit.exists):
                     continue  # finished meanwhile (its files were all in place)
                 raise
-            if any(src.exists() for src, _ in moves):
+            if _fs.retry_sharing(lambda m=moves: any(src.exists() for src, _ in m)):
                 out.append(txn.name)
         return out
 
