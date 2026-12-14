@@ -20,8 +20,9 @@ CW1, componentwise accuracy. For every system of the corpus with ``cond * u <= 1
 
 Corpora: the C1 design corpus of ``test_frequency_extreme_range`` (8 chunks of 300, seeds
 121 000-121 007) and a fresh corpus from the same generator (seeds 124 000-124 007). With
-``_csolve`` of main at 9732251, the design corpus has 23 non-finite results (NaN from LAPACK's complex
-division of a pivot formed in the elimination, e.g. 4.3e-219, whose ``|z|^2`` underflows) and
+``_csolve`` of main at 9732251, the design corpus has 23 non-finite results (NaN from LAPACK's
+complex division of a pivot formed in the elimination, e.g. 4.3e-219, whose ``|z|^2``
+underflows) and
 71 results whose plain normwise error exceeds ``1e12 n u cond`` (one component off by 65
 orders of magnitude on a system with ``cond = 1``).
 
@@ -48,11 +49,16 @@ Outcome (recorded after the change, the criteria above unchanged):
   the pencils (macOS build). These are genuine failures of partial pivoting, not of the
   check: e.g. ``M = [[0.0625, 0], [-0.0911, 2.125]]``, ``b = (-1.197, -3.39e17)`` gave ``x_1 =
   -301.2`` for an exact ``-19.16`` (exact componentwise backward error about 1). The C5 tests
-  now assert main's bits on the columns whose result passes the check, the correctly rounded
-  exact solution on the others, and that main's exact backward error there is above a
-  quarter of the threshold (``assert_main_or_exact``); the pencils assert none recomputed.
-* Cost: ``evaluate`` 16.4 ms against 15.7 ms of main, ``evaluate_with_error`` 59.5 ms
-  against 57.3 ms (``n = 24``, 2000 points, one macOS run; about +4 %).
+  now assert main's bits on the columns whose result passes the check; on the others an
+  exact componentwise backward error of at most ``40 n u`` or the correctly rounded exact
+  solution, and that main's exact backward error there is above a quarter of the threshold
+  (``assert_main_or_exact``). The pencils assert that none is recomputed.
+* Cost: ``evaluate`` within a few per cent of main, ``evaluate_with_error`` about 6-9 %
+  slower (``n = 24``, 2000 points, macOS, loaded host). The first design (an exact solve for
+  every failing column) took 339 s against 0.7 s for the float crossing search of the
+  high-order loop family of ``tests/verify_control_r6_margins.py``. About 28 000 of its
+  72 000 columns fail the check with partial pivoting. The solution-scaled re-solve brought
+  that to 1.1 s, with 2 exact solves.
 """
 
 from __future__ import annotations

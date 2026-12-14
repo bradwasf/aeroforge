@@ -490,14 +490,18 @@ def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     is then checked for a componentwise (Oettli-Prager) backward error of at most ``_CW_FACTOR
     n u`` (:func:`_componentwise_accepted`; for an unscaled column the check is decided from
     the residual already formed by :func:`_unscaled_accepted` where it can be). A column that
-    fails it is replaced by the exact solution of the binary64 data, each part correctly
-    rounded (:func:`_exact_column`), for ``n <= _CW_EXACT_MAX_N`` and within
-    ``_CW_EXACT_SECONDS`` per call (or the active exact budget); otherwise, or for an exactly
-    singular ``M``, the floating-point column is kept. A column that passes is unchanged, so
-    columns of main that pass both tests keep its bits. A matrix whose scaled factorisation
-    loses a pivot (``LinAlgError`` there; e.g. LAPACK's complex division of a pivot formed in
-    the elimination whose ``|z|^2`` underflows, which also returned NaN without raising) is
-    solved exactly too, and raises only if it is exactly singular or beyond those limits.
+    passes is unchanged, so columns of main that pass both tests keep its bits. A column that
+    fails is re-solved in units scaled by its current solution (:func:`_solution_scaled_solve`,
+    up to ``_CW_REFINE_STEPS`` times, kept where the backward error drops), and if it still
+    fails, replaced by the exact solution of the binary64 data, each part correctly rounded
+    (:func:`_exact_column`), for ``n <= _CW_EXACT_MAX_N`` and within ``_CW_EXACT_SECONDS`` per
+    call (or the active exact budget). Otherwise, or for an exactly singular ``M``, the best
+    floating-point column is kept. The rounded exact solution can itself fail the check when
+    the solution leaves the binary64 range (overflow, or components below the normal range).
+    A matrix whose scaled factorisation loses a pivot (``LinAlgError`` there, e.g. from
+    LAPACK's complex division of a pivot formed in the elimination whose ``|z|^2``
+    underflows) is solved exactly too, and raises only if it is exactly singular, beyond those
+    limits, or its data are not finite.
     """
     M = np.asarray(M, complex)
     single = M.ndim == 2
@@ -554,9 +558,12 @@ _CW_FACTOR = 32
 #: exact solve costs ``O(n^3)`` operations on integers of up to ``n`` times about 2100 bits.
 _CW_EXACT_MAX_N = 64
 
+#: Solution-scaled re-solves of a column that fails the componentwise test (#124).
+_CW_REFINE_STEPS = 2
+
 #: Wall-time budget (s) of the exact solves of one :func:`_csolve` call when no exact budget
 #: is active (:func:`aeroforge.control.exact.budget`); within one, the outer budget applies.
-_CW_EXACT_SECONDS = 5.0
+_CW_EXACT_SECONDS = 1.0
 
 
 #: Exponent range of ``x`` and ``b`` on the direct path of :func:`_componentwise_accepted`
@@ -576,27 +583,37 @@ def _box_exp(v: np.ndarray) -> np.ndarray:
 
 def _componentwise_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
                             mag: np.ndarray, m_ok: np.ndarray) -> np.ndarray:
-    """Which columns of ``X`` (``M X ~ R``, batched ``(k, n, n)``, ``(k, n, m)``; ``mag =
-    |M|_box``; ``m_ok``: the nonzero entries of ``M`` lie within ``2^+-_SOLVE_SAFE_EXP``) have a componentwise backward error of at most ``_CW_FACTOR n u`` (``(k, m)``
-    bool; #124).
+    """Which columns of ``X`` pass the componentwise test of :func:`_cw_omega` (``(k, m)``
+    bool; #124)."""
+    return _cw_omega(M, R, X, mag, m_ok) <= _CW_FACTOR * M.shape[-1] * _U
+
+
+def _cw_omega(M: np.ndarray, R: np.ndarray, X: np.ndarray, mag: np.ndarray,
+              m_ok: np.ndarray) -> np.ndarray:
+    """Componentwise backward error of the columns of ``X`` (``M X ~ R``, batched ``(k, n,
+    n)``, ``(k, n, m)``; ``mag = |M|_box``; ``m_ok``: the nonzero entries of ``M`` lie within
+    ``2^+-_SOLVE_SAFE_EXP``; #124): ``(k, m)``, ``inf`` where ``b``, ``M`` or ``x`` is not
+    finite.
 
     The Oettli-Prager backward error, with box moduli, is ``omega = max_i |r_i| / (|M| |x| +
     |b|)_i`` with ``r = b - M x`` (``0/0 = 0``): the smallest ``w`` such that ``x`` solves
     ``(M + dM) x = b + db`` with ``|dM| <= w |M|``, ``|db| <= w |b|`` (to a factor of at most 2
     from the box moduli). Then ``|x_i - x*_i| <= omega (|M^-1| (|M| |x| + |b|))_i`` to first
-    order, i.e. the solution is as accurate componentwise as the data allow.
+    order, i.e. the solution is as accurate componentwise as the data allow. No absolute
+    allowance is made for components below the normal range (a per-row allowance can hide an
+    error in another component of the row), so the correctly rounded exact solution of a
+    system whose solution leaves the binary64 range can fail the test; :func:`_csolve` keeps
+    that rounded solution.
 
     When ``m_ok`` and every nonzero ``|x_j|``, ``|b_i|`` lies within ``2^+-_CW_DIRECT_EXP``,
     every term lies within ``2^+-781`` and the residual is formed directly. Otherwise each row is
     formed after an exact power-of-two shift by its largest term (``|M_ij x_j|`` or
     ``|b_i|``), so no term that matters over- or underflows: what underflows is below
     ``2^-1074`` of a denominator of at least ``1/8``. The rounding of the computed ratio is at
-    most about ``(n + 2) u`` of the denominator, well inside the threshold. Columns whose
-    ``b``, ``M`` or ``x`` is not finite are not accepted (the caller decides what to do with
-    them).
+    most about ``2 (n + 3) u``, well inside the threshold ``_CW_FACTOR n u``.
     """
-    k, n, m = X.shape
-    out = np.zeros((k, m), bool)
+    k, _, m = X.shape
+    omega = np.full((k, m), np.inf)
     hi, lo = 2.0**_CW_DIRECT_EXP, 2.0**-_CW_DIRECT_EXP
     with np.errstate(all="ignore"):
         xm, rm = _boxabs(X), _boxabs(R)
@@ -606,12 +623,14 @@ def _componentwise_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
         def in_range(v: np.ndarray, axes: tuple[int, ...]) -> np.ndarray:
             return np.all((v == 0) | ((v >= lo) & (v <= hi)), axis=axes)
 
+        def ratio(num: np.ndarray, den: np.ndarray) -> np.ndarray:
+            q = np.where(num == 0, 0.0, num / np.where(den > 0, den, 1.0))
+            return np.where((num > 0) & ~(den > 0), np.inf, q).max(axis=1)
+
         direct = m_ok & in_range(xm, (1, 2)) & in_range(rm, (1, 2))
         if direct.any():
             Md, Xd, Rd = M[direct], X[direct], R[direct]
-            num = _boxabs(Rd - Md @ Xd)
-            den = rm[direct] + mag[direct] @ xm[direct]
-            out[direct] = np.all((num <= _CW_FACTOR * n * _U * den) | (num == 0), axis=1)
+            omega[direct] = ratio(_boxabs(Rd - Md @ Xd), rm[direct] + mag[direct] @ xm[direct])
         sel = ~direct & fin.any(axis=1)
         if sel.any():
             Xs = np.where(np.isfinite(X[sel]), X[sel], 0.0)
@@ -629,11 +648,10 @@ def _componentwise_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
             xn = _shift(Xs, -exs)  # |xn|_box in [1/2, 1) or 0
             T = (_shift(Ms[:, :, :, None], exs[:, None, :, :] - P[:, :, None, :])
                  * xn[:, None, :, :])  # M_ij x_j 2^-P_i
+            T = np.where(pe > _NO_EXP, T, 0.0)  # M_ij or x_j zero (no inf * 0)
             bs = _shift(Rs, -P)
-            num = _boxabs(bs - T.sum(axis=2))
-            den = _boxabs(bs) + _boxabs(T).sum(axis=2)
-            out[sel] = np.all((num <= _CW_FACTOR * n * _U * den) | (num == 0), axis=1)
-    return fin & out
+            omega[sel] = ratio(_boxabs(bs - T.sum(axis=2)), _boxabs(bs) + _boxabs(T).sum(axis=2))
+    return np.where(fin, omega, np.inf)
 
 
 def _exact_column(M: np.ndarray, b: np.ndarray) -> np.ndarray | None:
@@ -703,33 +721,109 @@ def _exact_column(M: np.ndarray, b: np.ndarray) -> np.ndarray | None:
     return out
 
 
+def _solution_scaled_solve(M: np.ndarray, b: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Re-solve ``M x = b`` (``(p, n, n)``, ``(p, n)``) in units scaled by the current
+    solution estimate ``x`` (``(p, n)``; #124): ``A = Dr M Dx``, ``Dr_i = 2^-P_i`` with ``P_i``
+    the exponent of the largest of ``|M_ij| Dx_j`` and ``|b_i|``, ``x = Dx solve(A, Dr b)``.
+    ``Dx_j = 2^e(x_j)``; a zero or non-finite ``x_j`` gets the largest scale at which none of
+    its terms ``|M_ij| Dx_j`` exceeds the largest term of row ``i`` from the other components
+    and ``b`` (a larger ``|x_j|`` would dominate some row).
+
+    All scalings are exact powers of two; every entry of ``A`` and ``Dr b`` is at most 1 in box
+    modulus, and each row has one of at least 1/2 (an entry that underflows is below
+    ``2^-1074`` of that row's largest term). Partial pivoting is normwise backward stable in
+    these units, ``||Dr (b - M x)||_inf <= c u ||A||_inf ||Dx^-1 x||_inf`` (up to pivot
+    growth; Higham 2002 Thm 9.4 [HIGHAM2002]). When ``Dx`` matches ``|x|`` to within a few
+    powers of two, ``||A||_inf ||Dx^-1 x||_inf`` is within a modest factor of every row's
+    ``(|A| |Dx^-1 x| + |Dr b|)_i >= 1/2``, so the bound is componentwise. A component that came
+    back far too large sets a scale at which its true value is lost, so the result is not
+    always better; the caller checks it (:func:`_cw_omega`) and keeps it only where it
+    improves. A system whose ``A`` is exactly singular gets NaN."""
+    with np.errstate(all="ignore"):
+        xs = np.where(np.isfinite(x), x, 0.0)
+        ex = _box_exp(xs)
+        em = _box_exp(M)
+        eb = _box_exp(b)
+        known = ex > _NO_EXP
+        has = em > _NO_EXP
+        # largest term of each row from the nonzero components and b
+        pe = np.where(has & known[:, None, :], em + ex[:, None, :], 2 * _NO_EXP)
+        P0 = np.maximum(pe.max(axis=2), eb)  # (p, n)
+        lim = np.where(has & (P0[:, :, None] > _NO_EXP), P0[:, :, None] - em,
+                       -_NO_EXP).min(axis=1)  # (p, n)
+        top = np.where(known, ex, _NO_EXP).max(axis=1, keepdims=True)
+        top = np.where(top > _NO_EXP, top, 0)
+        ex = np.where(known, ex, np.where(lim < -_NO_EXP, lim, top))
+        pe = np.where(has, em + ex[:, None, :], 2 * _NO_EXP)
+        P = np.maximum(pe.max(axis=2), eb)
+        P = np.where(P <= _NO_EXP, 0, P)
+        A = _shift(M, ex[:, None, :] - P[:, :, None])
+        rhs = _shift(b, -P)[:, :, None]
+        try:
+            z = np.linalg.solve(A, rhs)[:, :, 0]
+        except np.linalg.LinAlgError:  # one singular A: the others are still solved
+            z = np.full(b.shape, np.nan, complex)
+            for q in range(A.shape[0]):
+                try:
+                    z[q] = np.linalg.solve(A[q], rhs[q])[:, 0]
+                except np.linalg.LinAlgError:
+                    pass
+        return _shift(z, ex)
+
+
 def _componentwise_fix(M: np.ndarray, R: np.ndarray, out: np.ndarray, mag: np.ndarray,
                        m_ok: np.ndarray, known: np.ndarray) -> None:
-    """Replace, in place, every column of ``out`` (finite data) that fails the componentwise
-    test (:func:`_componentwise_accepted`; columns in ``known`` passed it already) by the
-    exact solution (:func:`_exact_column`;
-    #124). Within ``_CW_EXACT_MAX_N`` and the exact budget; a column beyond either, or of an
-    exactly singular ``M``, keeps its floating-point value."""
+    """Bring, in place, every column of ``out`` (finite data) that fails the componentwise
+    test (:func:`_componentwise_accepted`; columns in ``known`` passed it already) within it
+    (#124).
+
+    First by re-solving in units scaled by the current solution
+    (:func:`_solution_scaled_solve`), at most ``_CW_REFINE_STEPS`` times; a new value is kept
+    only where it lowers the componentwise backward error. A column still failing then is
+    replaced by the exact solution (:func:`_exact_column`), for ``n <= _CW_EXACT_MAX_N`` and
+    within the exact budget (``_CW_EXACT_SECONDS`` per call, or the active one; a safety net,
+    rarely reached: the high-order loop family of the margin tests needs 2 exact columns in
+    a whole crossing search). A column beyond these limits, or of an exactly singular ``M``,
+    keeps its best floating-point value."""
     n = M.shape[-1]
     if n == 0:
         return
     cand = (np.isfinite(R).all(axis=1) & np.isfinite(mag).all(axis=(1, 2))[:, None]) & ~known
-    items = cand.any(axis=1)
-    if not items.any():
+    if not cand.any():
         return
-    bad = np.zeros(cand.shape, bool)
-    bad[items] = cand[items] & ~_componentwise_accepted(M[items], R[items], out[items],
-                                                        mag[items], m_ok[items])
-    if not bad.any() or n > _CW_EXACT_MAX_N:
+    thr = _CW_FACTOR * n * _U
+    items = np.nonzero(cand.any(axis=1))[0]
+    bad = cand[items] & ~_componentwise_accepted(M[items], R[items], out[items], mag[items],
+                                                  m_ok[items])
+    bi, ci = np.nonzero(bad)
+    if bi.size == 0:
         return
-    try:
-        with ex.budget(_CW_EXACT_SECONDS):
-            for bi, ci in zip(*np.nonzero(bad), strict=True):
-                x = _exact_column(M[bi], R[bi, :, ci])
-                if x is not None:
-                    out[bi, :, ci] = x
-    except ex.ExactBudgetExceeded:
-        return
+    k = items[bi]
+    Mp, bp, xp, magp, okp = M[k], R[k, :, ci], out[k, :, ci], mag[k], m_ok[k]
+    omega = _cw_omega(Mp, bp[:, :, None], xp[:, :, None], magp, okp)[:, 0]
+    for _ in range(_CW_REFINE_STEPS):
+        act = np.nonzero(omega > thr)[0]
+        if act.size == 0:
+            break
+        xn = _solution_scaled_solve(Mp[act], bp[act], xp[act])
+        on = _cw_omega(Mp[act], bp[act][:, :, None], xn[:, :, None], magp[act],
+                       okp[act])[:, 0]
+        take = on < omega[act]
+        xp[act[take]] = xn[take]
+        omega[act[take]] = on[take]
+    still = np.nonzero(~(omega <= thr))[0]
+    if still.size and n <= _CW_EXACT_MAX_N:
+        # finite estimates first: a non-finite one is often a solution beyond binary64
+        still = still[np.argsort(~np.isfinite(xp[still]).all(axis=1), kind="stable")]
+        try:
+            with ex.budget(_CW_EXACT_SECONDS):
+                for q in still:
+                    x = _exact_column(Mp[q], bp[q])
+                    if x is not None:
+                        xp[q] = x
+        except ex.ExactBudgetExceeded:
+            pass
+    out[k, :, ci] = xp
 
 
 def _scaled_or_exact(M: np.ndarray, R: np.ndarray, mag: np.ndarray, e: np.ndarray,

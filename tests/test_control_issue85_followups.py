@@ -193,7 +193,7 @@ def test_csolve_in_range_systems_bit_identical_to_pre_f1() -> None:
     assert scaled.sum() > 1500
     ref = _csolve_pre_f1(M, R)
     # a few ill-conditioned draws have solutions beyond binary64 (9 of 3000 with this seed);
-    # they are compared too: since #124 with the correctly rounded exact solution
+    # they are compared too: since #124 against the componentwise test
     assert np.isfinite(ref).all(axis=(1, 2)).sum() >= 2950
     out = fr._csolve(M, R)
     # Issue #121 (restriction pre-registered in tests/test_frequency_extreme_range.py, C5):
@@ -210,7 +210,7 @@ def test_csolve_in_range_systems_bit_identical_to_pre_f1() -> None:
     kept = np.ones((N, m), bool)
     kept[~scaled] = fr._unscaled_accepted(M[~scaled], R[~scaled], ref[~scaled], mag[~scaled])[0]
     assert kept[:300].all() and kept[scaled].all()  # unscaled-unscaled and scaled draws
-    # #124: a kept column whose result fails the componentwise test is the exact solution
+    # #124: a kept column whose result fails the componentwise test is recomputed within it
     assert_main_or_exact(M, R, out, ref, kept)
     rejected, asserted, _ = assert_main_bits_where_accepted(M[~scaled], R[~scaled],
                                                             out[~scaled], ref[~scaled])

@@ -209,14 +209,28 @@ The estimate is **not a bound**.
 
 **Componentwise check (issue #124).** Every solve of `M x = b` with finite data is checked
 for a componentwise (Oettli–Prager) backward error of at most `32 n u`, that is
-`|b − M x̂|ᵢ ≤ 32 n u (|b| + |M||x̂|)ᵢ` in box moduli. A column that fails it is replaced by the
-exact solution of the binary64 data, correctly rounded (fraction-free Gauss–Jordan elimination
-over the Gaussian integers, Bareiss 1968 [BAREISS1968]), for `n ≤ 64` and within a 5 s budget
-per call. This matters for ordinary data too: partial pivoting on `[[0.0625, 0], [−0.0911,
-2.125]]` with `b = (−1.197, −3.39e17)` gave `x₁ = −301.2` for an exact `−19.16`. In the seeded
-ordinary-system corpora of tests/test_frequency_extreme_range.py, 832 of 26 001 columns at
-`n = 2` were replaced, 1 of 14 001 at `n = 8`, none at `n ≥ 12` and none on the pencils
-`jωI − A` (macOS build; which columns fail depends on the LAPACK build's rounding).
+`|b − M x̂|ᵢ ≤ 32 n u (|b| + |M||x̂|)ᵢ` in box moduli. A column that fails is re-solved in units
+scaled by its current solution (`Dr M Dx z = Dr b` with `Dx = 2^e(x)` and each row scaled by
+its largest term; partial pivoting is normwise backward stable in those units, which is
+componentwise in the original ones when `Dx` matches `|x|`). At most two such steps are
+taken, each kept only where the backward error drops. A column that still fails is replaced
+by the exact solution of the binary64 data, correctly rounded (fraction-free Gauss–Jordan
+elimination over the Gaussian integers, Bareiss 1968 [BAREISS1968]), for `n ≤ 64` and within
+a 1 s budget per call. This matters for ordinary data too: partial pivoting on
+`[[0.0625, 0], [−0.0911, 2.125]]` with `b = (−1.197, −3.39e17)` gave `x₁ = −301.2` for an
+exact `−19.16`.
+
+Measured (macOS build; which columns fail depends on the LAPACK build's rounding):
+- **Ordinary-system corpora** of tests/test_frequency_extreme_range.py: 832 of 26 001 columns
+  at `n = 2` fail the check with plain partial pivoting, 1 of 14 001 at `n = 8`, none at
+  `n ≥ 12` and none on the pencils `jωI − A`.
+- **Extreme-range corpora** (4800 systems): the re-solve halves the number of exact solves
+  (1189 to 564).
+- **High-order loop family of the margin tests**, float crossing search: about 28 000 of
+  72 000 columns are re-solved and 2 are solved exactly. The search takes about 1.1 s,
+  against 0.7 s before.
+- **Ordinary `n = 24` loop** (2000 points): `evaluate` is within a few per cent of the
+  previous solver, and `evaluate_with_error` is about 6–9 % slower.
 
 **Remaining limit.** Where the check applies, `x`, the adjoint and the correction are as
 accurate as the componentwise condition of `M` allows. A point where `M` is ill conditioned

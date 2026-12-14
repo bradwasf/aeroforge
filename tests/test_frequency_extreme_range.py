@@ -501,8 +501,8 @@ def _exact_cw_omega(M: np.ndarray, r: np.ndarray, x: np.ndarray) -> Fraction:
             re, im = re - (a * c - b * d), im - (a * d + b * c)
             den += _box((a, b)) * _box((c, d))
         num = _box((re, im))
-        if num:
-            worst = max(worst, num / den) if den else Fraction(math.inf)
+        if num:  # then some term is nonzero, so den > 0
+            worst = max(worst, num / den)
     return worst
 
 
@@ -510,14 +510,15 @@ def assert_main_or_exact(M: np.ndarray, R: np.ndarray, out: np.ndarray, ref: np.
                          keep: np.ndarray) -> int:
     """#124: among the columns ``keep`` (``(k, m)`` bool) of main's result ``ref``, those that
     pass the componentwise test (:func:`fr._componentwise_accepted`) are bit-identical to main
-    (signed zeros included); the others are the exact solution, each part correctly rounded
-    (independent rational Gauss-Jordan, :func:`_exact_solve`). Main's result is not sent there
-    wrongly: where it is finite, its exact componentwise backward error is above
-    ``_CW_FACTOR n u / 4``. The test compares a computed residual (at most ``n + 2`` rounded
-    complex box terms, each within ``2 u`` of its box modulus) with the computed denominator,
-    so a computed ratio exceeds the exact one by at most about ``2 (n + 3) u``; with the exact
-    one at most ``8 n u`` the computed one is below ``32 n u`` for every ``n >= 1``. Returns the
-    number of columns recomputed."""
+    (signed zeros included). Each of the others has an exact componentwise backward error
+    (:func:`_exact_cw_omega`, rational arithmetic) of at most ``40 n u``, or is the exact
+    solution with each part correctly rounded (:func:`_exact_solve`). ``40 n u`` is the test's
+    ``_CW_FACTOR n u = 32 n u`` plus the rounding of the computed ratio: a computed residual of
+    at most ``n + 2`` rounded complex box terms, each within ``2 u`` of its box modulus, exceeds
+    the exact one by at most about ``2 (n + 3) u <= 8 n u`` of the denominator. Main's result is
+    not sent there wrongly: where it is finite, its exact backward error is above ``_CW_FACTOR
+    n u / 4 = 8 n u``, and a computed ratio from an exact one of at most ``8 n u`` is below
+    ``16 n u + 6 u <= 32 n u``. Returns the number of columns recomputed."""
     M = np.asarray(M, complex)
     R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
     n = M.shape[-1]
@@ -532,11 +533,15 @@ def assert_main_or_exact(M: np.ndarray, R: np.ndarray, out: np.ndarray, ref: np.
     assert np.array_equal(_bits(out)[sel], _bits(ref)[sel])
     redo = keep & ~cw
     floor = Fraction(fr._CW_FACTOR * n, 4) * Fraction(U)
+    lim = Fraction(40 * n) * Fraction(U)
     for i, c in zip(*np.nonzero(redo), strict=True):
-        Mq = [[_fr(M[i, a, b]) for b in range(n)] for a in range(n)]
-        x = _exact_solve(Mq, [[_fr(R[i, a, c])] for a in range(n)])
-        want = np.array([complex(_round_exact(v[0][0]), _round_exact(v[0][1])) for v in x])
-        assert np.array_equal(_bits(out[i][:, c]), _bits(want)), (i, c)
+        good = (np.isfinite(out[i][:, c]).all()
+                and _exact_cw_omega(M[i], R[i][:, c], out[i][:, c]) <= lim)
+        if not good:
+            Mq = [[_fr(M[i, a, b]) for b in range(n)] for a in range(n)]
+            x = _exact_solve(Mq, [[_fr(R[i, a, c])] for a in range(n)])
+            want = np.array([complex(_round_exact(v[0][0]), _round_exact(v[0][1])) for v in x])
+            assert np.array_equal(_bits(out[i][:, c]), _bits(want)), (i, c)
         if np.isfinite(ref[i][:, c]).all():
             assert _exact_cw_omega(M[i], R[i][:, c], ref[i][:, c]) > floor, (i, c)
     return int(redo.sum())
@@ -545,12 +550,12 @@ def assert_main_or_exact(M: np.ndarray, R: np.ndarray, out: np.ndarray, ref: np.
 def assert_main_bits_where_accepted(M: np.ndarray, R: np.ndarray, out: np.ndarray,
                                     ref: np.ndarray) -> tuple[int, int, int]:
     """Every column of an unscaled-path system that main's result passes the residual test
-    with is main's (:func:`assert_main_or_exact`: bit-identical where main's result also
-    passes the componentwise test of #124, the correctly rounded exact solution otherwise). A
+    with is main's where main's result also passes the componentwise test of #124, and within
+    it otherwise (:func:`assert_main_or_exact`). A
     column that fails the residual test was not rejected wrongly (its exact backward error is
     above :func:`_rejection_floor`) and meets C1 where C1 applies (``tau <= 1/4``). Returns
     ``(rejected, asserted, recomputed)``: the number of rejected columns, of those C1 was
-    asserted on, and of kept columns replaced by the exact solution."""
+    asserted on, and of kept columns recomputed."""
     M = np.asarray(M, complex)
     R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
     mag = np.maximum(np.abs(M.real), np.abs(M.imag))
@@ -589,7 +594,7 @@ def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
     with np.errstate(all="ignore"):
         ref = _csolve_main(M, R)
         out = fr._csolve(M, R)
-    # #124: main's bits where its result passes the componentwise test, else the exact solution
+    # #124: main's bits where its result passes the componentwise test, else within it
     assert_main_or_exact(M, R, out, ref, np.ones(ref.shape[::2], bool))
 
 
