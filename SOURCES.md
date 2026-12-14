@@ -1276,6 +1276,12 @@ because the OCR text is poor.
   pp. 4, 8) read; 10 basic thickness forms (printed pp. 77–88) and the a = 0, 0.4, 0.5, 1.0 mean-line
   tables (printed pp. 93–97) transcribed as test fixtures. The a = 1.0 table prints 5.515 % c at
   x = 50 % (formula 5.5159 %; the table is printed in steps of 0.005 % c).
+  Also transcribed (2026-12-14, same PDF): Supplementary data I, NACA 0006–0024 and
+  16-006–16-021 basic thickness forms (printed pp. 70–74), and Supplementary data II, mean lines
+  62–67 and 210–250 (printed pp. 90–93), in `tests/fixtures/airfoil/r824_four_digit_sixteen_thickness.json`
+  and `r824_four_five_digit_mean_lines.json`. The NACA 0008 and 0010 tables and the 210 line at
+  x = 1.25 % differ from their defining equations by more than their printed precision; the
+  equations are the reference.
 - [NACA-R537] (NTRS 19930091610, PDF SHA-256
   7c2cf31a0923bcca36527eecdcb5a29928a1a3eb93399c0418b04b287396c1df): reflexed mean-line equations
   and Table I (printed p. 522) read and transcribed.
