@@ -8,7 +8,7 @@ Three checks run over every tracked text file:
 * (c) no mention of the local CPU-slot tool, which is not part of the repository.
 
 Each check has its own allow-list of individual files that must keep such text, with the reason
-for each: the release workflow (on hold), and this test where it names what it searches for.
+for each: this test where it names what it searches for.
 Directories are never allow-listed, so a new file anywhere fails the test. Binary files (a NUL byte in the first 8 KiB, git's own heuristic) are skipped.
 """
 

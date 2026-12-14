@@ -1,0 +1,46 @@
+# Dependabot version updates: monthly, one grouped pull request per ecosystem, at most two open
+# at a time. Nothing here merges anything. Every Dependabot pull request still needs the local
+# gate (scripts/check.sh) before merging; a dependency change usually also needs
+# `uv run python scripts/generate_notices.py` and, where licences/policy.toml pins a version,
+# a re-reviewed policy entry (CONTRIBUTING.md, SECURITY.md).
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "cargo"
+    directories:
+      - "/"                    # Rust workspace (crates/)
+      - "/desktop/src-tauri"   # desktop shell, its own workspace and Cargo.lock
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: "uv"    # pyproject.toml + uv.lock
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directories:
+      - "/web"       # web IDE
+      - "/desktop"   # desktop shell's Tauri CLI and API
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      npm:
+        patterns: ["*"]

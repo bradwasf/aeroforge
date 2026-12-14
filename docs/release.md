@@ -4,9 +4,9 @@ Releases are built, checked, signed and uploaded locally: `scripts/release.sh`.
 Development builds and tests run locally via `scripts/check.sh` rather than cloud CI. Releases go to
 GitHub Releases on `bradwasf/aeroforge`.
 
-**`.github/workflows/release.yml` is superseded by `scripts/release.sh`.** It is kept, unchanged
-in behaviour, until the maintainer decides whether to delete it. Nothing in this pipeline runs or
-needs it. Background, keys and approval: [release/README.md](release/README.md),
+**`scripts/release.sh` is the only release path.** The former GitHub Actions release workflow
+(`.github/workflows/release.yml`) was removed; no release is built, signed or uploaded in the
+cloud. Background, keys and approval: [release/README.md](release/README.md),
 [release/key-management.md](release/key-management.md), [release/code-signing.md](release/code-signing.md).
 
 ## What the script does
@@ -22,7 +22,7 @@ scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import D
 | 1. Preflight | `uv sync` (all extras and groups, from the lock); clean working tree; the tag exists **locally** and points at `HEAD`; the tag equals `v` + `VERSION` and VERSION = `Cargo.toml` = `pyproject.toml` (PEP 440 spelling) = `tauri.conf.json` (read directly by `scripts/release/release_tools.py versions`), plus `scripts/version.py check` (every other location, lock files included); `docs/release/notes/<version>.md`; `desktop/updater/pubkey.txt`; issue #60's bundling check; a components bundle when the component manager is in the tree; `THIRD_PARTY_NOTICES.md` up to date (`generate_notices.py --check`); key paths exist if given; each `--import` directory's build metadata (`release_tools.py import-dir`: version, the tag's commit, clean tree, components bundle), also with `--plan`; with `--publish`, the tag on `origin` at `HEAD` (`release_tools.py remote-tag`, checked again before the upload) | anything fails (all failures are listed first) |
 | 2. Licence report | `scripts/license_audit.py --output dist/<tag>/meta/python-licenses.json` | the audit fails |
 | 3. Gate | the full `scripts/check.sh`, run through `scripts/release/gate.sh` (log in `dist/<tag>/logs/gate.log`), or `--gate-log FILE`. `gate.sh` clears `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTEST_DISABLE_PLUGIN_AUTOLOAD`, which change what pytest runs, and its log says so (`# pytest-env: cleared`) | the gate fails, or the log is not a passing full gate of this exact commit |
-| 4. Builds | each target from a fresh `git archive` of the tag, with `scripts/release/build_target.sh` (the build steps of the old workflow) | a build fails (its log is named) |
+| 4. Builds | each target from a fresh `git archive` of the tag, with `scripts/release/build_target.sh` | a build fails (its log is named) |
 | 5. Artifacts | per-target outputs collected into `dist/<tag>/assets`; `make_release.py --unsigned` writes `latest.unsigned.json`, the notes copy and `SHA256SUMS`; `release_tools.py verify-sums` re-checks that `SHA256SUMS` covers the directory exactly | two targets produce the same file name, or the sums do not verify |
 | 6. Source SBOMs | `scripts/generate_sbom.sh` into `dist/<tag>/meta/sbom-source` if `cargo-cyclonedx` is installed; otherwise a warning (the per-installer SBOMs are in the assets either way) | — |
 | 7. Signing | only with keys the maintainer supplies now (below); otherwise a loud **UNSIGNED ARTIFACTS** banner | a given key does not work or the result does not verify |
@@ -176,7 +176,7 @@ re-run `make_release.py --unsigned` on the assets (new hashes), then sign.
 
 ## Windows build (on the Windows VM)
 
-Not automated, and **not yet run**: neither this script nor the old workflow has built Windows.
+Not automated, and **not yet run**: no Windows release build has been made yet.
 The script never starts a VM. The maintainer starts the Windows 11 VM (UTM) when a Windows build is
 due.
 
@@ -263,4 +263,4 @@ scripts/release.sh --test-key --no-gate          # optional: AEROFORGE_RELEASE_*
 | `scripts/release/gate.sh` | the full gate with a commit-stamped log (`--gate-log`) |
 | `scripts/release/release_tools.py` | version consistency, gate-log, bundling-check, checksum and minisign checks (tests: `tests/test_release_local.py`) |
 | `scripts/release/sign_release.py` | updater signing (unchanged; `--from-dir` is what the pipeline uses) |
-| `desktop/scripts/make_release.py`, `verify_release.py`, `package_updates.py`, `installer_notices.py`, `os_floor.py` | unchanged building blocks of the former workflow |
+| `desktop/scripts/make_release.py`, `verify_release.py`, `package_updates.py`, `installer_notices.py`, `os_floor.py` | building blocks the pipeline and `build_target.sh` call |

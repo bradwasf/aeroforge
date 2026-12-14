@@ -237,9 +237,10 @@ def test_b2_installer_notices_main_uses_the_bundle_rule():
 def test_b2_test_builds_must_opt_in_to_unbundleable_runtimes():
     lifecycle = (REPO / "desktop" / "scripts" / "lifecycle_test.py").read_text()
     docker = (REPO / "desktop" / "docker" / "run-tests.sh").read_text()
-    release = (REPO / ".github" / "workflows" / "release.yml").read_text()
     assert "--allow-licence-blockers" in lifecycle and "--allow-licence-blockers" in docker
-    assert "--allow-licence-blockers" not in release
+    # the release path (scripts/release.sh and the build steps it runs) never passes it
+    for rel in ("scripts/release.sh", "scripts/release/build_target.sh", "scripts/release/linux_docker.sh"):
+        assert "--allow-licence-blockers" not in (REPO / rel).read_text(), rel
 
 
 # ---------------------------------------------------------------------------------------------

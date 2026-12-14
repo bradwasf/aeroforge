@@ -68,7 +68,7 @@ cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
 trap 'cleanup; exit 130' INT TERM
 # Runs as the image's own user (its toolchains live in that user's home). Docker Desktop maps the
 # bind-mounted outputs to the host user.
-docker run --rm --pull never --name "$name" -e APPIMAGE_EXTRACT_AND_RUN=1 \
+docker run --rm --pull never --name "$name" \
   "${mounts[@]}" "$image" bash -c '
     set -euo pipefail
     src=$(mktemp -d /tmp/aeroforge-src.XXXXXX)

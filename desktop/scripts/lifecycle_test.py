@@ -34,7 +34,7 @@ service never outlives the app (SIGTERM, SIGKILL, crash); L14 the built bundles'
 floor is within the stated minimums.
 
 Platforms: macOS (the .app bundle; run here) and Windows (NSIS per-user installer; the same
-scenarios plus install/uninstall, run by the release workflow or inside a Windows VM; see
+scenarios plus install/uninstall, run on a Windows build machine or inside a Windows VM; see
 docs/release/testing.md). Needs 127.0.0.1:47610 free; it never stops a process it did not start.
 
 Stages (``--stages``, default all three):
@@ -270,7 +270,7 @@ def build_all(work: Path, pubkey: str, key_file: Path, wrong_key: Path) -> dict[
          "--extra-package", str(whl), "--allow-licence-blockers"])
     run([sys.executable, str(HERE / "build_solvers.py"), "--runtime", str(RUNTIME_DIR)])
     run(["npm", "run", "build"], cwd=REPO / "web")  # always: the bundle must match this checkout
-    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as the release workflow does
+    harden_modes(RUNTIME_DIR, REPO / "web" / "dist")  # as scripts/release/build_target.sh does
     builds = work / "builds"
     app_n = tauri_build(N, "throwaway-test-key", pubkey, builds)
     app_n1 = tauri_build(N1, "throwaway-test-key,test-settings-v2", pubkey, builds)
@@ -990,8 +990,9 @@ def scenario_os_floor(b: dict[str, Path]) -> None:
         return
     stated = json.loads((DESKTOP / "platform-minimums.json").read_text())
     if IS_WIN:
-        record("L14", "built bundles need no newer OS than stated [Windows: the release workflow's "
-               "floor step measures the installer's build output]", True, {"skipped": "windows"})
+        record("L14", "built bundles need no newer OS than stated [Windows: the floor step of "
+               "scripts/release/build_target.sh measures the installer's build output]", True,
+               {"skipped": "windows"})
         return
     sys.path.insert(0, str(HERE))
     import os_floor

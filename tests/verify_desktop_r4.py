@@ -1068,26 +1068,28 @@ def test_dv29_a_swept_form_with_another_version_component_is_caught(line):
     assert _caught_in_doc(line)
 
 
-# DV-29 fixed in fix round 5; marker removed after the test passed (--runxfail)
-@pytest.mark.parametrize("drift", ["quoted-build-runner", "runs-on-job"])
-def test_dv29_a_workflow_runner_below_the_minimum_is_caught(tmp_path, monkeypatch, drift):
+# DV-29 fixed in fix round 5. The release workflow it covered was removed (the local pipeline
+# builds Linux in desktop/docker/Dockerfile), so the same evasion is checked on the build image:
+# a FROM written with a flag or a stage name must still be parsed and judged
+@pytest.mark.parametrize("drift", ["platform-flag", "second-stage"])
+def test_dv29_a_build_image_above_the_floor_is_caught(tmp_path, monkeypatch, drift):
     import shutil
 
     T = _pm()
-    wf = (REPO / ".github" / "workflows" / "release.yml").read_text()
-    if drift == "quoted-build-runner":
-        new = wf.replace("os: macos-26, bundles", 'os: "macos-15", bundles', 1)
+    df = (REPO / "desktop" / "docker" / "Dockerfile").read_text()
+    if drift == "platform-flag":
+        new = df.replace("FROM ubuntu:22.04", "FROM --platform=linux/arm64 ubuntu:24.04", 1)
     else:
-        new = wf + "\n  extra:\n    runs-on: macos-15\n    steps: []\n"
-    assert new != wf
-    (tmp_path / ".github" / "workflows").mkdir(parents=True)
-    (tmp_path / ".github" / "workflows" / "release.yml").write_text(new)
+        new = df + "\nFROM ubuntu:24.04 AS later\n"
+    assert new != df
     (tmp_path / "desktop" / "docker").mkdir(parents=True)
-    shutil.copy2(REPO / "desktop" / "docker" / "Dockerfile", tmp_path / "desktop/docker/Dockerfile")
+    (tmp_path / "desktop" / "docker" / "Dockerfile").write_text(new)
+    (tmp_path / "scripts").mkdir()
+    shutil.copy2(REPO / "scripts" / "release.sh", tmp_path / "scripts" / "release.sh")
     monkeypatch.setattr(T, "REPO", tmp_path)
     monkeypatch.setattr(T, "DESKTOP", tmp_path / "desktop")
     with pytest.raises(AssertionError):
-        T.test_release_runners_match_the_minimums()
+        T.test_linux_build_image_matches_the_minimums()
 
 
 DV30 = (

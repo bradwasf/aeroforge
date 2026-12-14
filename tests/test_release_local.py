@@ -299,11 +299,11 @@ def test_build_target_sets_ci_only_inline_on_the_macos_tauri_build() -> None:
     code = _code_lines(REPO / "scripts/release/build_target.sh")
     assert not any(re.search(r"\bexport\b[^#]*\bCI\b", ln) for ln in code)
     ci = [ln.strip() for ln in code if re.search(r"(^|\s)CI=", ln)]
-    assert ci == ['CI=true APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"'], ci
+    assert ci == ['CI=true APPLE_SIGNING_IDENTITY="-" tauri_build --bundles "$bundles"'], ci
     i = next(i for i, ln in enumerate(code) if ln.strip() == ci[0])
     assert code[i - 1].strip() == "if [[ $os == macos ]]; then"
     assert code[i + 1].strip() == "else"
-    assert code[i + 2].strip() == 'APPLE_SIGNING_IDENTITY="-" APPIMAGE_EXTRACT_AND_RUN=1 tauri_build --bundles "$bundles"'
+    assert code[i + 2].strip() == 'APPLE_SIGNING_IDENTITY="-" tauri_build --bundles "$bundles"'
 
 
 def test_inline_assignment_reaches_the_function_and_no_later_step() -> None:
@@ -369,11 +369,34 @@ def test_package_updates_linux_deb_and_rpm_without_an_appimage(tmp_path: Path) -
     assert {(f["file"], f["platform"]) for f in art["files"]} == {
         ("AeroForge_0.1.0_aarch64.deb", "linux-aarch64-deb"),
         ("AeroForge_0.1.0_aarch64.rpm", "linux-aarch64-rpm")}
+    # an AppImage in the bundle directory is refused, not published (#117 item 3, #178 item 7)
     r = _package_updates(tmp_path / "with-appimage", ["appimage", "deb"])
-    art = json.loads((tmp_path / "with-appimage" / "out" / "artifacts-aarch64-unknown-linux-gnu.json").read_text())
-    assert {f["platform"] for f in art["files"]} == {"linux-aarch64", "linux-aarch64-deb"}
+    assert r.returncode != 0 and "an AppImage is not a release artifact" in r.stderr, r.stderr
+    assert not (tmp_path / "with-appimage" / "out" / "artifacts-aarch64-unknown-linux-gnu.json").exists()
     r = _package_updates(tmp_path / "empty", [])
     assert r.returncode != 0 and "no installer or update artifact" in r.stderr
+
+
+def test_no_appimage_left_in_the_bundle_configuration() -> None:
+    """tauri.conf.json lists no AppImage target, and verify_release.py knows no two-part Linux
+    update key (``linux-<arch>`` was the AppImage's): Linux updates are ``-deb`` / ``-rpm`` only."""
+    conf = json.loads((REPO / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+    assert "appimage" not in conf["bundle"]["targets"], conf["bundle"]["targets"]
+    sys.path.insert(0, str(REPO / "desktop" / "scripts"))
+    try:
+        import verify_release as vr
+    finally:
+        sys.path.pop(0)
+    assert vr.platform_mismatch("linux-aarch64", "AeroForge_0.1.0_aarch64.AppImage", "0.1.0") \
+        == "unknown platform key 'linux-aarch64'"
+    for kind in ("deb", "rpm"):
+        assert vr.platform_mismatch(f"linux-aarch64-{kind}", f"AeroForge_0.1.0_aarch64.{kind}", "0.1.0") is None
+    assert vr.platform_mismatch("darwin-aarch64", "AeroForge_0.1.0_aarch64.app.tar.gz", "0.1.0") is None
+    assert vr.platform_mismatch("windows-x86_64", "AeroForge_0.1.0_x86_64-setup.exe", "0.1.0") is None
+    assert vr.platform_mismatch("darwin-aarch64-deb", "AeroForge_0.1.0_aarch64.deb", "0.1.0") \
+        == "unknown platform key 'darwin-aarch64-deb'"
+    for rel in ("scripts/release/build_target.sh", "scripts/release/linux_docker.sh"):
+        assert "APPIMAGE_EXTRACT_AND_RUN" not in (REPO / rel).read_text(encoding="utf-8"), rel
 
 
 def test_build_target_reads_provenance_from_git(tmp_path: Path) -> None:

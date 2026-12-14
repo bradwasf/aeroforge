@@ -90,18 +90,20 @@ def signed_version(trusted: str) -> str | None:
 
 
 #: Update-artifact suffix per OS (package_updates.py names them ``AeroForge_<v>_<arch><suffix>``).
-_SUFFIX = {"darwin": ".app.tar.gz", "windows": "-setup.exe", "linux": ".AppImage"}
+#: Linux has no two-part key: its update artifacts are the ``.deb`` and ``.rpm`` packages
+#: (``linux-<arch>-deb`` / ``-rpm``); there is no AppImage (docs/release/third-party.md).
+_SUFFIX = {"darwin": ".app.tar.gz", "windows": "-setup.exe"}
 
 
 def platform_mismatch(key: str, name: str, version: str) -> str | None:
     """Why ``name`` is not the update artifact for platform ``key`` (``None`` if it is)."""
     parts = key.split("-")
-    if len(parts) not in (2, 3) or parts[0] not in _SUFFIX or parts[1] not in {"x86_64", "aarch64"}:
+    if (len(parts) not in (2, 3) or parts[1] not in {"x86_64", "aarch64"}
+            or (len(parts) == 2 and parts[0] not in _SUFFIX)
+            or (len(parts) == 3 and (parts[0] != "linux" or parts[2] not in {"deb", "rpm"}))):
         return f"unknown platform key {key!r}"
     osname, arch = parts[0], parts[1]
     suffix = f".{parts[2]}" if len(parts) == 3 else _SUFFIX[osname]
-    if len(parts) == 3 and (osname != "linux" or parts[2] not in {"deb", "rpm"}):
-        return f"unknown platform key {key!r}"
     if name != f"AeroForge_{version}_{arch}{suffix}":
         return f"{key} names {name}, not AeroForge_{version}_{arch}{suffix}"
     return None

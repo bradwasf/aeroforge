@@ -5,8 +5,10 @@ missing feature. These rules keep its results honest.
 
 ## Licence and sign-off (DCO)
 
-AeroForge is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). Contributions are accepted
-under the licence of the part of the repository they change:
+AeroForge is licensed under **GPL-3.0-or-later** ([LICENSE](LICENSE)). Contributions are
+**inbound = outbound**: you license your contribution under the same licence the project
+distributes the files it changes under, and nothing more. There is **no contributor licence
+agreement (CLA)**: you keep your copyright, and no one receives rights beyond the licence.
 
 - code and documentation (`docs/`, the project's `*.md` files): GPL-3.0-or-later;
 - benchmark case data (`validation/benchmarks/`): GPL-3.0-or-later for the compilation. The
@@ -15,15 +17,18 @@ under the licence of the part of the repository they change:
 - examples (`examples/`): CC0-1.0 ([examples/LICENSE](examples/LICENSE)), so users can copy them
   freely.
 
-By submitting a contribution you license it under the licence that applies to the files it
-changes. [`licenses/data-and-models.md`](licenses/data-and-models.md) records the licence of each
-kind of non-code material.
+[`licenses/data-and-models.md`](licenses/data-and-models.md) records the licence of each kind of
+non-code material.
 
 Every commit must carry a `Signed-off-by:` line certifying the
-[Developer Certificate of Origin 1.1](https://developercertificate.org/): that you wrote the
-change, or otherwise have the right to submit it under the project's licence. `git commit -s`
-adds the line from your git `user.name` and `user.email`. Pull requests with unsigned commits
-cannot be merged.
+[Developer Certificate of Origin 1.1](https://developercertificate.org) (DCO): that you wrote the
+change, or otherwise have the right to submit it under the licence above. Sign off with
+`git commit -s`, which adds `Signed-off-by: Your Name <your.address>` from your git `user.name`
+and `user.email` (any address you are willing to publish in the history, such as GitHub's
+`noreply` address). To sign off commits you already made: `git rebase --signoff origin/main`,
+then force-push your branch. The sign-off is checked by the maintainers when they review a pull
+request, not by an automated check; a pull request with unsigned commits is not merged until
+they are signed off.
 
 Code ported from another project (translated, not linked) must keep that project's attribution:
 add an attribution header to the file, list it in `licenses/ported-sources.toml` and run

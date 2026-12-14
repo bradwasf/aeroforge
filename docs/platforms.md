@@ -166,7 +166,7 @@ Prerequisites, installed per user:
 * For the step-4 report: Node.js 22 or later with npm (`web/package.json` "engines"). The
   script installs the web dependencies with `npm ci` from `web/package-lock.json` into
   `web/node_modules`; some live checks start a real Vite dev server. The workflow installs
-  Node.js 24, the version the release workflow builds with.
+  Node.js 24, the version release builds use (`docs/release.md`).
 * No AI-agent CLI on `PATH` (the suite's agent-CLI sentinels are POSIX shell scripts and do not
   shadow `.exe`/`.cmd` files on Windows).
 * No AVL or XFOIL. The script points `AEROFORGE_TOOLS_DIR` at an empty folder.

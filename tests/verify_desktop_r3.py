@@ -639,7 +639,7 @@ def _platform_minimums_test_passes_on(tmp_path: Path, rel: str, old: str, new: s
     copy = tmp_path / "repo"
     for d in ("desktop/scripts", "desktop/docker", "docs", ".github", "tests"):
         shutil.copytree(REPO / d, copy / d, ignore=shutil.ignore_patterns("__pycache__"))
-    for f in ("desktop/platform-minimums.json", "desktop/src-tauri/tauri.conf.json"):
+    for f in ("desktop/platform-minimums.json", "desktop/src-tauri/tauri.conf.json", "scripts/release.sh"):
         (copy / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / f, copy / f)
     p = copy / rel
@@ -674,15 +674,15 @@ DRIFTS = {
         "**macOS 26.0** | **glibc 2.38**",
         "**macOS 15.0** | **glibc 2.35**",
     ),
-    "design-runner-table": (
+    "design-target-table": (
         "docs/design/desktop-updater.md",
-        "| `macos-26-intel`",
-        "| `macos-15-intel`",
+        "so with the 26.0 minimum",
+        "so with the 15.0 minimum",
     ),
     "process-md": (
         "docs/release/process.md",
-        "macos-26, macos-26-intel",
-        "macos-15, macos-15-intel",
+        "| macOS 26.0 |",
+        "| macOS 15.0 |",
     ),
     "testing-md": (
         "docs/release/testing.md",
@@ -710,10 +710,10 @@ def test_dv22_a_drift_of_any_stated_minimum_fails_the_equality_test(tmp_path, dr
             '"minimumSystemVersion": "26.0"',
             '"minimumSystemVersion": "15.0"',
         ),
-        (".github/workflows/release.yml", "os: macos-26-intel", "os: macos-15-intel"),
+        ("scripts/release.sh", "aeroforge-desktop-linux-test:22.04}", "aeroforge-desktop-linux-test:24.04}"),
         ("desktop/docker/Dockerfile", "FROM ubuntu:22.04", "FROM ubuntu:24.04"),
     ],
-    ids=["tauri-conf", "workflow-runner", "dockerfile"],
+    ids=["tauri-conf", "release-linux-image", "dockerfile"],
 )
 def test_r3_m4_control_these_drifts_are_caught(tmp_path, drift):
     assert not _platform_minimums_test_passes_on(tmp_path, *drift)

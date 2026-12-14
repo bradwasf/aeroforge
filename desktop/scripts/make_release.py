@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Assemble a release directory: the unsigned draft (CI) and, for tests, a signed one (§5.2).
+"""Assemble a release directory: the unsigned draft and, for tests, a signed one (§5.2).
 
 Input: a directory holding every target's files and ``artifacts-<target>.json`` (from
-``package_updates.py``). Standard library only, so the release workflow runs it with a bare
-``python3`` (no project build).
+``package_updates.py``). Standard library only, so ``scripts/release.sh`` runs it with
+``uv run --no-project python -I`` (no project build).
 
 ``--unsigned`` (unsigned draft build before offline maintainer signing) writes
 

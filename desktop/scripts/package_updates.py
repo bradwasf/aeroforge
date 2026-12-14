@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect one target's installers and *unsigned* update artifacts (design §3.1, §5.2).
 
-`tauri build` runs with ``createUpdaterArtifacts: false`` because the build jobs must never
+`tauri build` runs with ``createUpdaterArtifacts: false`` because the build steps must never
 hold the signing key (threat T5). This script produces the update artifacts in the formats
 tauri-plugin-updater 2.14.1 installs (read in its source, ``src/updater.rs``):
 
@@ -9,12 +9,13 @@ tauri-plugin-updater 2.14.1 installs (read in its source, ``src/updater.rs``):
   plugin skips it while extracting);
 * Windows: the NSIS ``*-setup.exe`` (also the installer);
 * Linux: ``.deb``/``.rpm`` (manifest keys ``linux-<arch>-deb`` / ``-rpm``; each is also the
-  installer), and the ``.AppImage`` (key ``linux-<arch>``) if the bundle has one: the release build
-  makes none (``scripts/release/build_target.sh``: linuxdeploy rewrites the bundled runtime).
+  installer). No AppImage: linuxdeploy rewrites the bundled runtime
+  (``scripts/release/build_target.sh``, docs/release/third-party.md), so a bundle directory that
+  holds one is refused rather than published.
 
 Output: ``<out>/<files>`` plus ``<out>/artifacts-<target>.json`` describing each file
 (platform key, role). Signing, ``latest.json`` and ``SHA256SUMS`` are made later by
-``make_release.py`` in the separate ``sign`` job.
+``make_release.py`` (``scripts/release.sh``).
 
     package_updates.py --bundle-dir desktop/src-tauri/target/release/bundle \\
         --target aarch64-apple-darwin --version 0.2.0 --out dist/
@@ -99,10 +100,9 @@ def main() -> int:
         exe = one(list((b / "nsis").glob("*-setup.exe")), "NSIS installer")
         add(exe, f"{PRODUCT}_{v}_{arch}-setup.exe", "update+installer", f"windows-{arch}")
     else:
-        appimages = list((b / "appimage").glob("*.AppImage"))
-        if appimages:
-            add(one(appimages, "AppImage"), f"{PRODUCT}_{v}_{arch}.AppImage", "update+installer",
-                f"linux-{arch}")
+        if list((b / "appimage").glob("*.AppImage")):
+            raise SystemExit(f"{b / 'appimage'}: an AppImage is not a release artifact (deb and rpm "
+                             "only; docs/release/third-party.md, \"Linux AppImage\")")
         for kind in ("deb", "rpm"):
             found = list((b / kind).glob(f"*.{kind}"))
             if found:

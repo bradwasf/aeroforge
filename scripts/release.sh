@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local release pipeline: everything runs on the maintainer's machine, nothing in the cloud
-# (docs/release.md). It supersedes .github/workflows/release.yml.
+# (docs/release.md). It is the only release path: there is no CI release workflow.
 #
 #   scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import DIR]...
 #                      [--components-bundle FILE] [--sign | --no-sign] [--publish]

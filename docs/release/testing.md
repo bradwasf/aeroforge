@@ -21,7 +21,7 @@ With `--keep`, delete it yourself: it holds throwaway private keys.
 The update artifact is released through the same offline signing path as a real release: `make_release.py --unsigned`
 writes the draft (template + `SHA256SUMS`), then `scripts/release/sign_release.py --from-dir …
 --no-upload` checks it, signs with the throwaway key, writes `latest.json` and verifies the result.
-The build stage applies `chmod -R go-w` to the runtime and the UI like the release workflow.
+The build stage applies `chmod -R go-w` to the runtime and the UI like the release build (`scripts/release/build_target.sh`).
 
 L12 (macOS) installs the app in an `Applications` folder of mode 0775, as `/Applications` is, and
 requires that the service starts with the bundled UI and the IDE signs in (L12a), and that no
@@ -55,8 +55,8 @@ same data folder, started later or at the same instant) and
 L14 (platform-floor check) measures every file of the freshly built N and N+1 bundles with
 `desktop/scripts/os_floor.py` (Mach-O `minos`, ELF `GLIBC_*` needs, PE version fields, wheel tags)
 and requires that nothing needs a newer OS than `desktop/platform-minimums.json` and that the bundle
-declares exactly that macOS minimum (`LSMinimumSystemVersion`). The release workflow runs the same
-measurement on every target's build (on Linux: the runtime, the shell and the deb/rpm payloads), and
+declares exactly that macOS minimum (`LSMinimumSystemVersion`). `scripts/release/build_target.sh`
+runs the same measurement on every target's build (on Linux: the runtime, the shell and the deb/rpm payloads), and
 `tests/test_platform_minimums.py` keeps every statement of the minimums equal to that file. Run
 the full lifecycle on fresh builds with the stated minimum (macOS 26.0).
 
@@ -69,7 +69,7 @@ What the VM run needs, exactly:
 
 | Item | Where it comes from | Notes |
 |---|---|---|
-| `prepared/` | `--stages build,prepare --keep` on a **Windows** build machine, or the workflow's `lifecycle` job (run all stages there) | contains the two NSIS test installers, the signed manifests and update artifact, the throwaway CA certificates and a 2-day localhost TLS certificate/key. **No signing keys.** Copy it to the guest (shared folder or `scp`). |
+| `prepared/` | `--stages build,prepare --keep` on a **Windows** build machine (or in the Windows VM itself, then run all stages there) | contains the two NSIS test installers, the signed manifests and update artifact, the throwaway CA certificates and a 2-day localhost TLS certificate/key. **No signing keys.** Copy it to the guest (shared folder or `scp`). |
 | `lifecycle_test.py` | this repository | the only file needed in the guest; standard library only |
 | Python 3.11+ | python.org installer, per-user ("Install for all users" off) | no packages |
 | A manifest server | **none needed on the host**: the run stage serves `prepared/serve` on the guest's own `127.0.0.1:47690`, the port baked into the signed manifests | so no host↔guest networking, no firewall rules |
