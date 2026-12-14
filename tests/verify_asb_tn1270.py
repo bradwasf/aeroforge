@@ -17,7 +17,7 @@ import pytest
 
 pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
 
-import _verify_asb_campaign as vc
+import _verify_asb_helpers as vc
 
 CASES = vc.tn1270_cases()
 IDS = [c["id"].removeprefix("neely1947.") for c in CASES]

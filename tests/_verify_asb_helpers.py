@@ -185,3 +185,25 @@ def paired_rms(nf: list[dict], xf: list[dict], quantity: str) -> dict[str, float
     return {"n": len(en), "rms_nf": rms(en), "rms_xfoil": rms(ex), "rms_nf_minus_xfoil": rms(d),
             "n_nf_pre_stall": sum(1 for p in nf if p["quantity"] == quantity
                                   and p["tags"]["stall"] == "pre_stall")}
+
+
+def all_points_rms(nf: list[dict], xf: list[dict], quantity: str) -> dict[str, float]:
+    """NeuralFoil's RMS error vs measured over every pre-stall point where NeuralFoil is finite
+    (it needs no XFOIL convergence), and XFOIL's over its own converged pre-stall points.
+    cd in ln(pred/meas)."""
+
+    def errs(pts: list[dict]) -> list[float]:
+        out = []
+        for p in pts:
+            if (p["quantity"] != quantity or p["tags"]["stall"] != "pre_stall"
+                    or not math.isfinite(p["predicted"])):
+                continue
+            out.append(math.log(p["predicted"] / p["measured"]) if quantity == "cd"
+                       else p["predicted"] - p["measured"])
+        return out
+
+    en, ex = errs(nf), errs(xf)
+    rms = lambda e: float(np.sqrt(np.mean(np.square(e)))) if e else float("nan")  # noqa: E731
+    return {"n_nf": len(en), "n_xfoil": len(ex), "rms_nf_all": rms(en), "rms_xfoil": rms(ex),
+            "n_nf_pre_stall": sum(1 for p in nf if p["quantity"] == quantity
+                                  and p["tags"]["stall"] == "pre_stall")}

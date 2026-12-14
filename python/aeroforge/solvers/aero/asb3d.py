@@ -1661,6 +1661,10 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             "10 cosine-spaced chordwise panels, 16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
             f"({FLAG_CAMBER_BC}) above {CAMBER_BC_TOL_CL_REL * 100:g} % of CL or "
             f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected",
+            "roll damping Cl_p converges slowly with spanwise lattice refinement on tapered "
+            "swept wings: against AVL 3.52 it differs by 3.4 % at 16 × 16 panels per section "
+            "and agrees within 3 % only at finer spanwise lattices; the default 10 × 10 lattice "
+            "is coarser",
             "AeroSandbox's VLM has no lattice-convergence option or check; the adapter flags an "
             f"ill-conditioned influence matrix ({FLAG_LATTICE}, κ₁ > {LATTICE_COND_MAX:.0e}) and "
             "raises SolverError for non-finite coefficients or |CL|, |CD|, |CY| > 4π × lifting "

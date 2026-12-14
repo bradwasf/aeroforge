@@ -8,7 +8,8 @@ Usage::
 tn1270: asb.vlm (default lattice, chordwise 20 and 40), asb.aerobuildup and asb.liftingline on the
 seven NACA TN 1270 wings, per-wing predicted / measured / error / tolerance. xfoil: NeuralFoil vs
 XFOIL 6.99 polar metrics on the extended grid. ladson: pre-stall RMS errors of NeuralFoil and
-XFOIL against NASA TM-4074 (NACA 0012, M 0.15). Needs XFOIL (scripts/build_xfoil.sh) for the
+XFOIL against NASA TM-4074 (NACA 0012, M 0.15), paired (both finite) and over all pre-stall
+points (NeuralFoil), split by the points the post-stall blend moves. Needs XFOIL (scripts/build_xfoil.sh) for the
 last two.
 """
 
@@ -26,7 +27,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 
-import _verify_asb_campaign as vc  # noqa: E402
+import _verify_asb_helpers as vc  # noqa: E402
 
 VISCOUS_ALPHAS = np.arange(-6.0, 22.0 + 1e-9, 1.0)
 
@@ -97,6 +98,33 @@ def xfoil_grid(skip: list[str] | None = None) -> dict:
     return {"tol": ca.NF_TOL, "cells": out}
 
 
+def _blend_moved(case: dict) -> set[tuple[str, float]]:
+    """(dataset, α) of the points where AeroSandbox's post-stall blend moves the NeuralFoil
+    result beyond 3 × the published MAE (report split only)."""
+    from aeroforge.solvers import default_registry, execute
+
+    ad = default_registry().get("neuralfoil")
+    out = set()
+    for ds in case["measurements"]:
+        if ds["kind"] != "polar":
+            continue
+        cols = {c["quantity"]: i for i, c in enumerate(ds["columns"])}
+        alpha = np.array([r[cols["alpha"]] for r in ds["rows"]], float)
+        cond = ds["conditions"]
+        st = {"alpha": np.radians(alpha), "reynolds": cond["reynolds"],
+              "mach": cond.get("mach", 0.0), "n_crit": 9.0}
+        if cond["transition"]["type"] == "fixed":
+            st["xtr_upper"] = cond["transition"]["x_over_c_upper"]
+            st["xtr_lower"] = cond["transition"]["x_over_c_lower"]
+        on = execute(ad, {"naca": "0012"}, st)
+        off = execute(ad, {"naca": "0012"}, {**st, "include_360_deg_effects": False})
+        moved = ((np.abs(on["cl"] - off["cl"]) > 3 * 0.013)
+                 | (np.abs(np.log(on["cd"] / off["cd"])) > 3 * 0.024)
+                 | (np.abs(on["cm"] - off["cm"]) > 3 * 0.002))
+        out |= {(ds["id"], float(a)) for a in alpha[moved]}
+    return out
+
+
 def ladson() -> dict:
     out = {}
     for c in vc.ladson_cases():
@@ -109,6 +137,17 @@ def ladson() -> dict:
             r["pass"] = bool(r["rms_nf"] <= r["rms_xfoil"] + r["margin"])
             res[q] = r
         res["xfoil_non_finite"] = sum(not math.isfinite(p["predicted"]) for p in xf)
+        blended = _blend_moved(c)
+        for q in ("cl", "cm_c4", "cd"):  # all pre-stall points (NeuralFoil needs no XFOIL)
+            r = vc.all_points_rms(nf, xf, q)
+            r["margin"] = 3 * vc.NF_MAE[q]
+            r["pass"] = bool(r["n_nf"] == r["n_nf_pre_stall"]
+                             and r["rms_nf_all"] <= r["rms_xfoil"] + r["margin"])
+            for name, keep in (("blend_moved", True), ("not_blend_moved", False)):
+                sub = [p for p in nf if ((p["dataset"], p["alpha_deg"]) in blended) == keep]
+                r[f"rms_nf_{name}"] = vc.all_points_rms(sub, [], q)["rms_nf_all"]
+                r[f"n_{name}"] = vc.all_points_rms(sub, [], q)["n_nf"]
+            res[f"all_points_{q}"] = r
         out[c["id"]] = res
         print(c["id"], json.dumps(res), flush=True)
     return out
