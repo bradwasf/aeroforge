@@ -1,6 +1,5 @@
-"""Round-4 re-check of the 16-series TE blend (option B, L = max(L_min, y_t(1)); VD-18) and the re-pinned values
-(report Part E). Expectations and tolerances were committed before these tests were run (Part E.A,
-commit a2afe53).
+"""Round-4 re-check of the 16-series TE blend (option B, L = max(L_min, y_t(1)); VD-18) and the re-pinned values.
+Expectations and tolerances were committed before these tests were run (commit a2afe53).
 
 Independent of the implementation: y_t, the a = 1 line, the blend, the bisection for the minimal
 length and the exact normal combination are the round-3 verifier's own (``own_*`` in
@@ -72,7 +71,7 @@ def test_B2_min_monotone_length_is_bit_identical_to_round_2() -> None:
 
 
 def test_B_floor_binding_thresholds_documented() -> None:
-    """Module doc §3.1 / report §14.1: the floor binds for |c_li| up to 0.66 (t/c 0.001), 0.85
+    """Module doc §3.1: the floor binds for |c_li| up to 0.66 (t/c 0.001), 0.85
     (0.02), 0.88 (0.12) and 0.71 (0.39). Bisection on |c_li| of L_min(c) = y_t(1), to 0.005."""
     for t, doc in ((0.001, 0.66), (0.02, 0.85), (0.12, 0.88), (0.39, 0.71)):
         yte = nm.four_digit_modified(t, 4.0, 0.5).te_half_thickness
@@ -192,8 +191,8 @@ def _own_shift(t: float, cl: float, n: int, length: float) -> float:
     return float(np.maximum(np.hypot(*(up - eu).T), np.hypot(*(lo - el).T))[:-1].max())
 
 
-# (value, rel): the PR's SHIFT_COSINE (round-2 test tolerance rel 1e-4), and report §14.1's
-# 16-512 "at 1000 cosine intervals, x < 1" (printed to 4 figures: rel 1e-3)
+# (value, rel): the PR's SHIFT_COSINE (round-2 test tolerance rel 1e-4), and the
+# 16-512 "at 1000 cosine intervals, x < 1" figure (printed to 4 figures: rel 1e-3)
 P3 = {(0.12, 0.2, 200): (1.8590e-4, 1e-4), (0.12, 0.2, 1000): (2.4294e-4, 1e-4),
       (0.39, 1.5, 200): (3.4996e-3, 1e-4), (0.39, 1.5, 1000): (3.7254e-3, 1e-4),
       (0.12, 0.5, 1000): (5.645e-4, 1e-3)}  # fmt: skip
@@ -249,7 +248,7 @@ def test_B9_te_angle_claim_on_every_station_count_60_to_299() -> None:
 
 
 def test_R2_r18_residual_figures_reproduced_by_own_implementation() -> None:
-    """Module doc §3.1, report §14.1: 16-512 -12.9 % (200), -15.6 % (299), -21.7 % (1000); 16-212
+    """Module doc §3.1: 16-512 -12.9 % (200), -15.6 % (299), -21.7 % (1000); 16-212
     within -4.2 % at 100-1000."""
     ref = {n: te_angle(*(lambda s: (s.upper, s.lower))(nm.naca16_section(0.12, 0.0, stations=n)))
            for n in (100, 200, 299, 1000)}  # fmt: skip

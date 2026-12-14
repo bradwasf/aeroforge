@@ -6,7 +6,7 @@ two processes sharing a persistent ``ResultStore``) is ``executed``, never ``cac
 ``docs/modules/graph.md`` lists the route under "Still not covered — bump ``version``"
 (those routes are pinned by tests named ``..._documented``). Uncacheable is safe.
 All checks are exact (outcome strings, key equality, output values).
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report).
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID).
 """
 
 from __future__ import annotations
@@ -482,16 +482,15 @@ def test_b5_bound_and_partial_c_functions_rebuilt_rerun(case, tmp_path):
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="pins the R6-5 defect, fixed in fix round 6: the first run is now uncacheable "
-    "(one CacheWarning) and the next process executes the new code; body left unchanged, see "
-    "test_graph_fix6.py::test_r6_5_extension_rebuilt_between_import_and_first_use and the "
-    "report, 'Implementer resolution of round 6'",
+    reason="pins a defect since fixed: the first run is now uncacheable (one CacheWarning) and "
+    "the next process executes the new code; body left unchanged, see "
+    "test_graph_fix6.py::test_r6_5_extension_rebuilt_between_import_and_first_use",
 )
 def test_b7_extension_rebuilt_between_import_and_first_use_documented(tmp_path):
     """graph.md "Still not covered": a binary rebuilt between its import and its first use.
     Pinned: the old code's result is stored under the *new* binary's key, so a later
     process running the new code is served it (graph.md says "the next process sees the new
-    binary"; see the report, R6-5)."""
+    binary"; R6-5)."""
     ext, nodes = tmp_path / "ext", tmp_path / "nodes"
     ext.mkdir()
     nodes.mkdir()

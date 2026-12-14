@@ -1,7 +1,7 @@
 # ruff: noqa: F811  (pytest fixtures imported from verify_desktop_orphans_live)
 """Round-5 live checks of DV-31 (one app instance per data folder) on the real app (opt-in, like
 the round-1..4 live modules): set ``AEROFORGE_VERIFY_DESKTOP_WORK=W`` (a kept lifecycle work dir)
-on macOS. Report §6 (expectations §6.1 R5-31a..e).
+on macOS. Expectations R5-31a..e.
 
 Every test samples the service processes of its own data folder every ~100 ms in a thread
 (``Sampler``), so "never two services at once" is checked over the whole run, not only at the

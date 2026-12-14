@@ -1,4 +1,4 @@
-"""Round-5 verifier: seeded whole-wing self-intersection search (§15.2, row S3/S4).
+"""Round-5 verifier: seeded whole-wing self-intersection search (row S3/S4).
 
 Usage: uv run python validation/scripts/verify_geometry_r5_search.py FAMILY START STOP OUT.json
 FAMILY: camber | symcross | tilt. Each wing is lofted at 40/4 (and 80/8), judged by the exact

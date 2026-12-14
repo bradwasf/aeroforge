@@ -1,15 +1,13 @@
 """Round-3 re-check of fix round ee98a56 (geometry re-check RC1: section orientation σ = −1).
 
-Independent reviewer. Expectations were written in validation/reports/aero-adapters-verification.md
-("Round-3 re-check", E-RC1.*) before running. The 36 configurations are copied from the
+Independent reviewer. Expectations (E-RC1.*) were written before running. The 36 configurations are copied from the
 geometry verifier's list (``origin/verify/geometry-fixes:tests/verify_geometry_recheck_orientation.py``,
 ``CASES``); nothing is imported from the implementer's tests.
 
 E-RC1.1 compares AeroSandbox section points with the geometry module's lines on a throwaway
 local merge with ``origin/feat/geometry`` at 3ea0146 (mitre-trimmed joints). The geometry
-module is absent on this branch, so that test is skipped here with a visible reason; its
-result on the merge is recorded in the report. Differences predicted analytically for 3ea0146
-(derived in the report; θ twist, c chord, û₀ the geometry up vector, b̂ the bisector of the two
+module is absent on this branch, so that test is skipped here with a visible reason. Differences predicted analytically for
+3ea0146 (θ twist, c chord, û₀ the geometry up vector, b̂ the bisector of the two
 panels' y–z directions, s = 1/cos(κ/2) with κ the kink angle):
 
 * interior section with a kink: AeroSandbox stretches only the camber/thickness offsets
@@ -166,7 +164,7 @@ def test_rc1_section_points_vs_geometry_3ea0146(name):
     x/c = 0.5 mean-line point equal the geometry module's lines plus the predicted difference,
     1e-12 m, at every model section."""
     pytest.importorskip("aeroforge.geometry", reason="needs feat/geometry (run on the local "
-                        "merge; result recorded in the report)")
+                        "merge)")
     from aeroforge.geometry import build_mesh
 
     root, panels, sym = CASES[name]
@@ -440,7 +438,7 @@ def test_twist_at_kink_emulation_reproduces_the_mitre_te():
 # It is kept for VLM: the reference below is solved by AeroSandbox's own spanwise subdivision,
 # which interpolates the mitre twist θ' into the panels (over-twisting them by up to θ' − θ
 # against the geometry module's panel-frame loft); the adapter re-meshes the panels from the
-# panel-frame sections instead. See the report, "Implementer resolution of the round-3 re-check".
+# panel-frame sections instead.
 # Round 5 (implementer, T1): that reference defect (formerly ``_N5_REF_LEAK``, no defect id) is
 # removed instead of being carried as an xfail: the vortex methods are now compared with
 # :func:`_panel_frame_reference`, AeroSandbox's own cosine subdivision of each panel between

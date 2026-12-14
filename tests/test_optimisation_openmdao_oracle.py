@@ -1,4 +1,4 @@
-"""O3 oracle (validation/reports/mc-optimisation-preregistration.md): the Sellar problem solved
+"""O3 oracle: the Sellar problem solved
 by OpenMDAO 3.45.2 (the ``oas-oracle`` dependency group; never imported by the library) with
 its own ScipyOptimizeDriver (SLSQP), compared with AeroForge's workspace through the graph.
 

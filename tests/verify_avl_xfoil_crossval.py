@@ -2,7 +2,7 @@
 
 The verifier re-ran ``validation/scripts/cross_validation_aero.py`` and the regenerated
 ``validation/results/cross-validation-aero.json`` matched the committed file in every
-non-timing value (report §4). The checks below re-judge the committed results:
+non-timing value. The checks below re-judge the committed results:
 
 * the **pre-registered** comparison rule (fine-level |ASB − AVL| ≤ tol, tolerances from
   ``tests/cross_aero.py`` STAB_TOL/CTRL_TOL, written before the first run), without the
@@ -13,7 +13,7 @@ non-timing value (report §4). The checks below re-judge the committed results:
 * a well-posed form of the dropped "refinement changes must shrink" check, for AVL (the code
   under review): the finest level is converged if its last change ≤ tol/4 or, in the asymptotic
   range, its Richardson error ≤ tol/2 (so discretisation cannot consume the comparison
-  tolerance). Thresholds fixed before evaluation (report §1, E-XV).
+  tolerance). Thresholds fixed before evaluation (E-XV).
 """
 
 from __future__ import annotations
@@ -92,8 +92,8 @@ def test_avl_finest_level_is_converged(case, quantity, row):
 @pytest.mark.oracle
 @pytest.mark.slow
 def test_rectangular_study_reproduces_committed_results():
-    # Reproducibility of the committed numbers (verifier re-ran all three cases manually, see
-    # report §4.1): AVL and AeroSandbox values at every level equal to 1e-9 relative.
+    # Reproducibility of the committed numbers (verifier re-ran all three cases manually):
+    # AVL and AeroSandbox values at every level equal to 1e-9 relative.
     pytest.importorskip("aerosandbox")
     import cross_aero as ca
 

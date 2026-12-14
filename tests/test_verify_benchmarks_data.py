@@ -1,8 +1,8 @@
 """Independent verification of the benchmark *data* (PR #32): provenance, third transcription,
-test conditions, honesty. Report: validation/reports/benchmarks-verification.md.
+test conditions, honesty.
 
-Tolerances and acceptance criteria (IDs T1-T15) were fixed and committed in §0 of that report
-before any check was run. Nothing here imports the implementer's sampling or checksum code;
+Tolerances and acceptance criteria (IDs T1-T15) were fixed and committed before any check was
+run. Nothing here imports the implementer's sampling or checksum code;
 ``benchlib`` is used only to *load* case files and enumerate entries.
 
 Facts verified outside the test run (network + PDFs, not repeatable offline) are recorded as
@@ -299,7 +299,7 @@ def test_t15_entry_counts_match_the_report():
     assert dict(by) == {"LADSON-TM4074": 714, "JACOBS-SHERMAN-R586": 212, "NEELY-TN1270": 112}
 
 
-# ---- Report 586 vs TM-4074 overlap (analysis in report §3) ------------------------------------
+# ---- Report 586 vs TM-4074 overlap ------------------------------------------------------------
 
 
 def _ladson_slope(ds_id: str) -> float:

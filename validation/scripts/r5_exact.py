@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002, RUF003
-"""Round-5 re-check (report §19): exact oracles shared by the round-5 tests and scripts.
+"""Round-5 re-check: exact oracles shared by the round-5 tests and scripts.
 
 Written independently of the library and of the round-4 scripts. All decisions are exact
 (``fractions.Fraction``); floating point is used only to *search* for witnesses.

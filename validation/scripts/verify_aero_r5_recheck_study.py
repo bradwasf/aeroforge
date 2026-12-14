@@ -1,6 +1,6 @@
 """Round-5 re-check (verifier): independent geometries for F-R5-1 … F-R5-3, the reference
-convergence (E4), the JSON reruns (E6) and Q6 (E7). Expectations: validation/reports/
-aero-adapters-verification.md, "Round-5 re-check", fixed before this script was run.
+convergence (E4), the JSON reruns (E6) and Q6 (E7). Expectations were fixed before
+this script was run.
 
 Geometries are the verifier's own (not the implementer's 200 rows): see ``cases()``. Every run is
 α 4°, β 4°. Per case: asb.vlm 80 × 20 (reference) and 40 × 20 (reference check), and

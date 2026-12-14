@@ -6,7 +6,6 @@ geometry by k = R_test / R_solver reproduces the test Re at the same Mach number
 re-scores LiftingLine and AeroBuildup both ways, using score.py's own characteristic extraction.
 
 Usage: uv run --extra aero python validation/scripts/verify_benchmarks_wing_re.py OUT.json
-Output is quoted in validation/reports/benchmarks-verification.md §5.
 """
 
 from __future__ import annotations

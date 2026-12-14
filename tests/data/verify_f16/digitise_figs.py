@@ -1,4 +1,4 @@
-"""Verifier's independent digitisation of TP 1538 Figs. 9, 10 and 15 (report Part 1, V5 and V7).
+"""Verifier's independent digitisation of TP 1538 Figs. 9, 10 and 15 (checks V5 and V7).
 
 Usage: python -I digitise_figs.py <tp1538.pdf> <out.json> [<annotated-png-dir>]
 
@@ -300,7 +300,7 @@ def main() -> None:
     ax, kx = calib([xa, *xt[:8]], [0.0] + [5.0 * (i + 1) for i in range(len(xt[:8]))])
     ay, ky = y_calib(ya, yt, 0.0, 0.4)
     # alpha = 0 is not read: that circle is drawn on the axis intersection and the axis lines
-    # dominate the ring template (recorded in the output and in the report)
+    # dominate the ring template (recorded in the output)
     a9 = [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0]
     xs = [(a - ax) / kx for a in a9]
     pts = []

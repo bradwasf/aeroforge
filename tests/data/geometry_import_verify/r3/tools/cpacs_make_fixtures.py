@@ -1,7 +1,7 @@
 """Writes the round-3 verifier's CPACS 3 fixtures r3_gull.xml, r3_invgull.xml, r3_multi.xml and
 r3_rev.xml and r3_rev_flap.xml into ../cpacs (stdlib only; run ``python -I cpacs_make_fixtures.py`` in this
 directory). Helpers are copied from the round-2 maker (r2/cpacs/make_fixtures.py). Values are
-arbitrary test values (R3-C1, R3-C3 in geometry-import-verification.md §R3.1):
+arbitrary test values (expectations R3-C1, R3-C3):
 
 * r3_gull: gull wing, dihedral +12° then −6°, a twist jump (+3° → −2°) and a section roll (6°)
   at the kink; component segment root → tip.

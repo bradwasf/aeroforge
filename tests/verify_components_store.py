@@ -4,8 +4,7 @@ Crash injection: a child process runs ``install`` or ``remove`` and calls ``os._
 N-th filesystem mutation (``open`` for writing, ``os.replace``/``rename``/``mkdir``/``unlink``/
 ``rmdir``/``fsync``), for every N the operation performs. After each crash a fresh manager takes
 the lock (which runs recovery) and the store must be in the old or the new state, never between.
-Throwaway keys and CA only. Strict xfails name the defect IDs of
-``validation/reports/components-verification.md``.
+Throwaway keys and CA only. Strict xfails name their defect IDs.
 """
 
 from __future__ import annotations
@@ -460,7 +459,7 @@ def test_case_collision_and_file_under_file(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits: Windows has no mode bits "
                     "(os.stat reports 0o666/0o777 and access is an ACL)")
 def test_store_directories_follow_the_umask(tmp_path: Path) -> None:
-    """Pins observed behaviour (report §B.3): the store is created with the process umask, so
+    """Pins observed behaviour: the store is created with the process umask, so
     with the common 022 it is readable (not writable) by other local users."""
     from aeroforge.components.store import Store
 

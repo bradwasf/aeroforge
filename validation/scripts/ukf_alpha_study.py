@@ -1,15 +1,14 @@
 # ruff: noqa: RUF002
 """UKF sigma-point spread study: which default α should ``MerweScaledSigmaPoints`` use?
 
-Written by the independent re-check (validation/reports/estimation-verification.md §11) BEFORE
-the first run; the expectations and the decision rule below were not changed afterwards.
+Written by the independent re-check BEFORE the first run; the expectations and the decision rule below were not changed afterwards.
 
 Benchmarks (2-D nearly-constant-velocity target, state ``[p_N, p_E, v_N, v_E]``, Δt = 1 s,
 q = 0.05 m²/s³, 30 epochs, first measurement at the initial time; identical to
 tests/verify_estimation_nonlinear.py except for the prior / measurement listed):
 
 * ``strong``  – range–bearing, ``R = diag(1 m², (0.01 rad)²)``, prior σ_pos = 50 m, σ_vel = 5 m/s
-  at r = 200 m. Second-order range term ``σ⊥²/(2r) = 6.25 m = 6.25 σ_r`` (the verifier's §4 case).
+  at r = 200 m. Second-order range term ``σ⊥²/(2r) = 6.25 m = 6.25 σ_r`` (the verifier's case).
 * ``mild``    – the same with prior σ_pos = 15 m, σ_vel = 1.5 m/s: ``σ⊥²/(2r) = 0.56 m = 0.56 σ_r``,
   mixed bearing term ``σ_rσ⊥/r² = 3.8e-4 rad = 0.04 σ_b`` (mildly nonlinear).
 * ``linear``  – position measurement ``z = [p_N, p_E] + v``, ``R = I m²``, prior as ``strong``.
@@ -272,7 +271,7 @@ def cancellation_probe() -> dict:
 
 
 def oracle_first_update(bench: str, n_runs: int, seed: int, m: int = 20_000) -> dict:
-    """Exact-moment LMMSE first update (the verifier's §4 oracle) on the same draws as
+    """Exact-moment LMMSE first update (the verifier's oracle) on the same draws as
     :func:`one_run` (``x̂₀`` and ``z₁`` are the first two draws of ``run_rng(seed, j)``), with
     the moments of ``h(x)``, ``x ~ N(x̂₀, P₀)`` estimated from ``m`` samples of an independent
     generator. Added after the main run to give a reference RMSE/ANEES at k = 1."""

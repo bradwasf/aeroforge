@@ -1,11 +1,11 @@
-"""Verifier (round 2, report §3.1 B): the service never outlives its parent (42949f6).
+"""Verifier (round 2): the service never outlives its parent (42949f6).
 
 Independent of ``tests/test_parent_watch.py``. Every process here is started by this module and
-signalled only by its own PID. Tolerances (committed before any run, report §3.1 B):
+signalled only by its own PID. Tolerances (committed before any run):
 ``T_ORPHAN`` = ``PARENT_GONE_GRACE_S`` (10 s) + 5 s; "fast" = 3 s when no request is open.
 
 POSIX only (the parent watchdog's POSIX form and SIGKILL); Windows paths were reviewed by
-reading (report §3.2). Defects are strict xfails.
+reading. Defects are strict xfails.
 """
 
 from __future__ import annotations
@@ -253,7 +253,7 @@ def test_o5b_parent_killed_during_startup_with_the_pipe_held_elsewhere(tmp_path)
         middle.kill()  # immediately: the server is still importing
         middle.wait(10)
         # Since DV-13's fix the server may stop before it is ever "up" (the watch is armed
-        # first and a dead parent stops it at attach): wait for up OR gone (report §4.2 T-r3-3)
+        # first and a dead parent stops it at attach): wait for up OR gone (T-r3-3)
         end = time.monotonic() + 90
         while time.monotonic() < end and _alive(server_pid):
             tok = _token(state, port)
@@ -272,8 +272,8 @@ def test_o5b_parent_killed_during_startup_with_the_pipe_held_elsewhere(tmp_path)
 # ---------------------------------------------------------------------------------------------
 # O-6: a request held open when the parent goes; O-2 with SIGKILL to the parent
 # ---------------------------------------------------------------------------------------------
-DV15 = ("defect DV-15 (Medium on this branch; feat/web's timeout_graceful_shutdown bounds it, see "
-        "report §3.2 E): 'forced after 10 s' does not hold. stop_server_with_parent() sets "
+DV15 = ("defect DV-15 (Medium on this branch; feat/web's timeout_graceful_shutdown bounds it): "
+        "'forced after 10 s' does not hold. stop_server_with_parent() sets "
         "server.force_exit after the grace, but uvicorn 0.56's shutdown then still awaits "
         "asyncio Server.wait_closed(), which on Python >= 3.12 waits for every open connection. "
         "This branch configures no timeout_graceful_shutdown, so one token-holding client with an "

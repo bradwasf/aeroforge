@@ -1,7 +1,6 @@
 """AVL regressions for round-5 defect N1g and nits Q9-c and MSG.
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md §21). The verifier's checks
-are in tests/verify_avl_xfoil_r5_*.py. Every expectation is exact: an error naming the surface,
+The verifier's checks are in tests/verify_avl_xfoil_r5_*.py. Every expectation is exact: an error naming the surface,
 a structured flag, or the absence of one. No tolerance is involved.
 """
 
@@ -84,7 +83,7 @@ def test_hairpin_fold_just_beyond_the_near_band_is_flagged_by_its_near_area():
     # Round 6 (N1h): the panel y = 2 → 1 (rising to z = 0.11) lies over the panel y = 0 → 2;
     # the two meet at their shared section y = 2 (a hairpin). The largest-separation d is
     # 0.109 c, but the sheets are closer than 0.1 c over 0.91 c² (the near area).
-    # AVL (report §23.3, §22.1 truth): CL 0.102 / 0.169 / 0.169 at 6x12 / 12x24 / 24x48 (a
+    # AVL: CL 0.102 / 0.169 / 0.169 at 6x12 / 12x24 / 24x48 (a
     # 40 % step), so it was a miss. Round 5 pinned it as 'not flagged'; that pin was wrong.
     g = aircraft_to_avl(_ac(_line((0.0, 2.0, 1.0), z=(0.0, 0.0, 0.11))))
     assert _overlap_flags(g) == [FLAG_NEAR_COINCIDENT]
@@ -108,7 +107,7 @@ def test_near_fold_is_rejected_at_run_time_unless_accepted(allow):
     ac = _ac(_line((0.0, 2.0, 1.0), z=(0.0, 0.0, 0.01)))
     s = {"conditions": [FlightCondition(velocity=30.0, alpha=math.radians(5.0), beta=0.0)],
          "convergence": False, "options": {"allow_uncored_overlap": allow}}
-    # The coefficient bounds run first (report §19): a fold whose AVL output is already
+    # The coefficient bounds run first: a fold whose AVL output is already
     # non-physical is reported as such, with the numbers; otherwise the un-cored check rejects
     # it, or flags it 'unverified' when accepted.
     if not allow:
@@ -145,7 +144,7 @@ def test_single_surface_c_wing_is_not_flagged(h, ext):
 
 def test_tapered_c_wing_with_a_short_tip_fin_is_flagged_as_documented():
     # extension 0.15 m above the wing: 0.075 × the 2 m root chord (the scale of the rule, as
-    # for separate surfaces). Flagged and un-cored; report §21 measures AVL there (regular).
+    # for separate surfaces). Flagged and un-cored; AVL is regular there (measured).
     secs = [((0, 0, 0), 2.0), ((0.5, 4, 0), 0.5), ((0.6, 4, 0.15), 0.4), ((0.7, 3, 0.15), 0.3)]
     g = aircraft_to_avl(_ac(secs, S=10.0, c=1.25))
     assert _overlap_flags(g) == [FLAG_NEAR_COINCIDENT]

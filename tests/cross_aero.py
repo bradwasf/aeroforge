@@ -286,7 +286,7 @@ def numerical_uncertainty(vals: list[float]) -> dict[str, float]:
 
 def fine_level_converged(vals: list[float], tol_abs: float) -> bool:
     """Convergence of the finest level relative to the comparison tolerance (the verifier's
-    pre-registered criterion E-XV, validation/reports/avl-xfoil-verification.md §1.2): the last
+    pre-registered criterion E-XV): the last
     change is at most tol/4, or the sequence is in the asymptotic range (0.5 ≤ p ≤ 4) and its
     Richardson error is at most tol/2, so discretisation cannot consume the tolerance."""
     if not math.isfinite(tol_abs):

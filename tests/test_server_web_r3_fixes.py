@@ -1,5 +1,4 @@
-"""Implementer regression tests for the focused re-check's RW7 and RW8
-(``validation/reports/web-verification.md`` §8.3 and §9).
+"""Implementer regression tests for RW7 and RW8.
 
 The verifier's tests for these items are in ``tests/verify_web_r3_*.py``. The tests here pin the
 fixes beyond them:
@@ -401,8 +400,8 @@ def test_rw7_an_explicit_ui_origin_is_still_accepted_with_a_served_ui(tmp_path):
 
 @posix_only
 def test_rw7_an_unfinished_request_cannot_hold_shutdown_open(tmp_path):
-    """The §8 RW7 hold: a token-free UI-Origin exchange whose body never completes. Before the
-    fix the server was still alive 45 s after SIGTERM (§8.2 F8). Now it exits once
+    """The RW7 hold: a token-free UI-Origin exchange whose body never completes. Before the
+    fix the server was still alive 45 s after SIGTERM (F8). Now it exits once
     SHUTDOWN_GRACE_S has passed. Tolerance: + 10 s for uvicorn's 0.1 s poll, lifespan
     shutdown, interpreter exit and a loaded host running the gate in parallel."""
     s = _Live(tmp_path, "--ui-dir", str(_dist(tmp_path)))

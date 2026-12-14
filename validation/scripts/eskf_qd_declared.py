@@ -1,10 +1,10 @@
-"""The ESKF's discretised process noise through the declared-error path (report §14.8; strict by default, round-off declared via ``atol``).
+"""The ESKF's discretised process noise through the declared-error path (strict by default, round-off declared via ``atol``).
 
 1. Acceptance: for five ``InsNoise`` configurations and both discretisations, 300 random
    nominal states (Δt cycling through 0.0025, 0.01, 0.1, 1 s): how many ``Q_d`` the strict rule
    rejects, how many the declared rule (``atol`` from ``*_bounded``) rejects, and the largest
    change of an accepted matrix relative to ``atol``.
-   Round 3 (report §16): each strict rejection is classified by its cause (negative variance,
+   Round 3: each strict rejection is classified by its cause (negative variance,
    zero variance with a non-zero covariance, correlation > 1, negative eigenvalue of the
    correlation form), with the most negative diagonal entry, for nit N3.
 2. Cost: the extra time per IMU step of ``*_bounded`` + ``check_noise_covariance`` over the bare

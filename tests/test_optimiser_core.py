@@ -1,5 +1,5 @@
 """Optimisation drivers (aeroforge.service.optimiser) on analytic problems: pre-registered
-cases O0–O2 (validation/reports/mc-optimisation-preregistration.md) and mutation checks."""
+cases O0–O2 and mutation checks."""
 
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ O2_TRUST_CONSTR_XFAIL = pytest.mark.xfail(strict=True, reason=(
     "pre-registered O2 fails for trust-constr: SciPy 1.18 stops on gtol with barrier "
     "parameter 3.2e-5 (also with barrier_tol 1e-10), leaving x within 3.3e-5 of x* "
     "but both margins (3.5e-5, 6.5e-5) above the KKT check's active tolerance (1e-5), so no "
-    "multiplier is estimated; see validation/reports/mc-optimisation.md O2"))
+    "multiplier is estimated"))
 
 
 @pytest.mark.parametrize("method", [

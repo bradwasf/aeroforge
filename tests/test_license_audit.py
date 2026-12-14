@@ -473,7 +473,7 @@ def test_conditional_override_requires_bundle_conditions_and_pin(
 
 
 def test_cad_extra_review_is_pinned_with_conditions(policy: la.Policy) -> None:
-    # verifier recommendation (validation/reports/geometry-verification.md §4)
+    # pinned CAD extras with their licence conditions
     ovs = {o.name: o for o in policy.overrides}
     for name, version in (("cadquery-ocp", "8.0.1.1.0"), ("vtk", "9.6.2")):
         o = ovs[name]
@@ -492,7 +492,7 @@ def test_cad_extra_review_is_pinned_with_conditions(policy: la.Policy) -> None:
     assert "advertising clause is GPL-incompatible" not in ovs["matplotlib"].notes
 
 
-# --- platform pin (`wheels`) and policy errors (geometry-verification.md §9 RC5/RC6) ---------
+# --- platform pin (`wheels`) and policy errors (RC5/RC6) -------------------------------------
 
 _SHA = "0" * 64
 _WHEELED = {**_CONDITIONAL, "wheels": [{"tag": "cp313-cp313-macosx_11_0_arm64", "sha256": _SHA}]}
@@ -621,7 +621,7 @@ def test_real_policy_has_no_errors(policy: la.Policy) -> None:
     assert policy.errors == []
 
 
-# --- round-3 re-check (geometry-verification.md §11, R3-L1–L3): implementer regressions -------
+# --- R3-L1–L3 regressions ----------------------------------------------------------------------
 
 
 def _conflict_outcome(policy: la.Policy, entries: list[dict], version: str) -> tuple[str, list]:

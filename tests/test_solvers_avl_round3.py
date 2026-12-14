@@ -1,7 +1,6 @@
 """AVL/XFOIL regressions for round-3 defects N1c, D8c, K1 and nit O2.
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md, "Implementer resolution of
-round 3"). The verifier's own checks are in tests/verify_avl_xfoil_r3_*.py. Expectations are
+The verifier's own checks are in tests/verify_avl_xfoil_r3_*.py. Expectations are
 exact (an error naming both surfaces, a structured flag, an exact float, a digest equal to
 hashlib's) or bounds stated before running.
 """
@@ -155,7 +154,7 @@ def test_coefficient_bound_formula():
 
 @needs_avl
 def test_near_coincident_partial_overlap_is_rejected_by_the_bound():
-    # verifier §16.2 R3-7: half-span copy 1e-6 m away → CY 1.3e11; must not come back as a result
+    # verifier R3-7: half-span copy 1e-6 m away → CY 1.3e11; must not come back as a result
     ac = _aircraft({"fin_a": _fin(0.0), "fin_b": _fin(1e-6, 0.75)})
     with pytest.raises(SolverInputError, match="non-physical coefficients") as e:
         execute(ADAPTER, ac, {"conditions": [FlightCondition(velocity=30.0, alpha=R(2.0),

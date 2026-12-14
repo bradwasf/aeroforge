@@ -1,4 +1,4 @@
-"""Implementer tests for the round-5 fixes R5-D1 ... R5-D6 and nits N3, N5, N6 (report §19).
+"""Implementer tests for the round-5 fixes R5-D1 ... R5-D6 and nits N3, N5, N6.
 
 Written by the implementer (not independent evidence). References are analytic, exact
 ``fractions.Fraction`` comparisons on the binary64 arguments, or properties of the code path

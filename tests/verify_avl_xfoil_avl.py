@@ -1,7 +1,7 @@
 """Independent verification of the AVL 3.52 adapter (PR #34, T13).
 
 Written by the verifier, not the implementer. Expectations and tolerances were fixed in
-writing before each check was run (validation/reports/avl-xfoil-verification.md §1). Every
+writing before each check was run. Every
 reference value is an analytic identity stated next to the check, AVL's own output read by
 this file's own parser (not the adapter's), or a central difference of AVL totals computed
 here. Confirmed defects are ``xfail(strict=True)`` with their defect ID.
@@ -156,7 +156,7 @@ def test_twist_sign_equals_alpha_on_planar_wing():
     # verifier's analysis was wrong, not the adapter: on the flat lattice the tangency condition
     # with a tilted normal n = (sin θ, 0, cos θ) gives w_ind = −tan θ, with α it gives
     # w_ind = −sin α, so the two agree only to first order: ratio 1/cos θ + O(θ²) from the
-    # streamwise induced terms. Corrected check (report §4.1, E-G'): same sign, ratio within
+    # streamwise induced terms. Corrected check (E-G'): same sign, ratio within
     # θ² (1.2e-3 at 2°) of 1, and the 0.1° case within θ² (3e-6) of 1, which pins the
     # degree conversion and sign independently of the second-order term.
     flat = _aircraft({"w": MAIN})
@@ -435,7 +435,7 @@ def test_neutral_point_matches_avl_and_zeroes_cm_alpha():
     # (src/aoutput.f:1016, stability-axis CL_α), the adapter uses the body normal-force slope
     # CN_α, which is the exact moment-transfer result. The defining property (Cm_α = 0 about
     # x_np) decides which is right; AVL's Xnp must then differ by exactly c̄·Cm_α·(1/CN_α −
-    # 1/CL_α) (1e-9 m). Corrected check: report §4.1, E-D3'.
+    # 1/CL_α) (1e-9 m). Corrected check: E-D3'.
     o = run(conventional(), [fc(2.0)], derivatives=True)
     xnp = o["x_np_struct"][0]
     o2 = run(conventional(xref=xnp), [fc(2.0)], derivatives=True)
@@ -518,7 +518,7 @@ def test_units_mach_dynamic_pressure_and_hinge_moment(tmp_path):
 # ---------------------------------------------------------------------------------------------
 @needs_avl
 def test_wing_tail_outputs_flag_lattice_dependence():
-    # Measured by the verifier (report §4.3): wing spanwise refinement 12/24/48/96/192 strips
+    # Measured by the verifier: wing spanwise refinement 12/24/48/96/192 strips
     # gives x_np 0.798/0.818/0.836/0.846/0.849 m on the implementer's wing_tail fixture. An
     # output that is used for stability margins must carry a numerical-error estimate or a
     # warning naming the lattice dependence.

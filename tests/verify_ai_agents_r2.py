@@ -1,7 +1,6 @@
 """Round-2 independent re-check of AI agent provider restriction and consent policy.
 
-Written by the verifier. Criteria were committed first
-(validation/reports/ai-agents-verification.md, "R2.0 Round 2 expectations"). Adversarial
+Written by the verifier. Criteria were committed first. Adversarial
 cases for the two high defects (AI-D1/D2: ACP permission and structural checks) and for AI-D5
 (Codex allow-list and version gate), plus fail-closed provider restriction and consent checks.
 

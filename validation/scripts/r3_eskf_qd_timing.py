@@ -1,4 +1,4 @@
-"""Round-3 own timing of the declared Q_d path (report §15.1, 2e). Interleaved, min of 7."""
+"""Round-3 own timing of the declared Q_d path (2e). Interleaved, min of 7."""
 import json, time, platform, os
 import numpy as np
 from aeroforge.estimation import (GnssInsEskf, InsNoise, NavState, check_noise_covariance,

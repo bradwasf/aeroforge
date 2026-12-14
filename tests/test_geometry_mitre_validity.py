@@ -1,5 +1,5 @@
 """Validity of mitre-trimmed wing shells and the asymptotic-range check of the Richardson
-estimate (verification R3-G1, R3-G2; validation/reports/geometry-verification.md §12).
+estimate (R3-G1, R3-G2).
 
 R3-G1: an area or volume error estimate is reported only for a valid shell. Every joint
 crossing must converge to round-off, every generator must cross its joint plane once and
@@ -8,7 +8,7 @@ that fails any of these is left untrimmed, tagged ``mitre_invalid`` and makes th
 open (``closed = False``) shell with no volume and no estimate. Independent check, not loft.py's
 own: the verifier's ring checks (G2/G3/G4 on ``Mesh.sections``), watertightness and a dense
 check of every trimmed generator against the verifier's oracle panel. This is the seeded search
-below; the 2000-model and 1600-model searches are in §12.
+below; the 2000-model and 1600-model searches are not repeated here.
 
 R3-G2: with the coarse (2h) level, a lifting surface's estimate is reported only when the
 observed ratio ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))`` lies in [3, 5] (4 in theory). Tolerance:
@@ -79,7 +79,7 @@ _U_TURN = [((0, 0, 0), 1, 0, "0012"), ((0, 2, 0), 1, 0, "0012"), ((0, 2, 0.10), 
 _U_TURN += [((0, 0.5, 0.10), 1, 0, "0012")]
 _INVERSE_TAPER = [((0, 0, 0), 0.1, 0, "0024"), ((0, 0.05, 0), 1.0, 0, "0024")]
 _INVERSE_TAPER += [((0, 0.05, 1.0), 1.0, 0, "0024")]
-# seeded extreme search (§12), seed 6: 7 cm panel, 2.3× inverse taper, 59° twist change
+# seeded extreme search, seed 6: 7 cm panel, 2.3× inverse taper, 59° twist change
 _TWICE = [
     ((0.0, 0.0, 0.0), 0.8835604786826753, -0.17003654461454165, "2612"),
     (
@@ -203,7 +203,7 @@ def test_untrimmed_wings_never_take_the_remap_path(monkeypatch):
     """Straight wings (and a symmetric root with no dihedral) keep the r3 stations exactly.
 
     Measured once against the r3 code (91f0a4a): identical ``Mesh.sha256`` for these cases at
-    two settings (§12). This test pins the mechanism: no generator range differs from [0, 1],
+    two settings. This test pins the mechanism: no generator range differs from [0, 1],
     so the station remap is never called.
     """
     calls = []
@@ -250,7 +250,7 @@ def test_coarsened_settings_halve_only_what_can_be_halved():
     s, kept = coarsened_settings(MeshSettings(airfoil_intervals=40, spanwise_subdivisions=3))
     assert (s.airfoil_intervals, s.spanwise_subdivisions, s.blade_subdivisions) == (20, 3, 1)
     assert kept == {"spanwise_subdivisions"}
-    # body counts are not part of the check (bodies: §12) and stay as they are
+    # body counts are not part of the check (bodies are checked separately) and stay as they are
     assert (s.body_segments, s.body_subdivisions) == (32, 1)
     assert OBSERVED_RATIO_BAND == (3.0, 5.0)
 
@@ -284,12 +284,12 @@ def test_accepted_estimates_are_in_band_against_the_independent_oracle(name):
     """Every estimate the gate accepts is within 0.95–1.05 of the oracle's true error.
 
     Settings include ones where the two-level estimate alone was out of band (n = 8; s = 2 at
-    n ≥ 320: ratios down to 0.67 in the §12 sweep). Each case must also accept the default.
+    n ≥ 320: ratios down to 0.67 in the sweep). Each case must also accept the default.
     """
     secs, sym = V.CASES[name]
     ac = V._model(secs, sym)
     o = V._oracle(secs, sym)
-    o.update(exposed_area_reference(secs, sym, o))  # step face = exposed area (R4-G2, §14)
+    o.update(exposed_area_reference(secs, sym, o))  # step face = exposed area (R4-G2)
     accepted = []
     for n, sp in _GATE_SETTINGS:
         s = MeshSettings.model_construct(
@@ -308,7 +308,7 @@ def test_accepted_estimates_are_in_band_against_the_independent_oracle(name):
 
 # ------------------------------------------------------------------- seeded search
 def _random_wing(seed: int):
-    """The extreme family of §12: twist changes up to ±90°, 3–10× inverse taper, short panels."""
+    """The extreme family: twist changes up to ±90°, 3–10× inverse taper, short panels."""
     rng = np.random.default_rng(seed)
     nsec = 3
     c = [rng.uniform(0.3, 2.0)]

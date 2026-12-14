@@ -1,8 +1,7 @@
 """Round-2 re-check, added scope: do the AeroSandbox round-3 geometry defects N1, N3, N5
 (origin/verify/aero-r3 717f4bf) exist in the AVL writer?
 
-Criteria: validation/reports/avl-xfoil-verification.md §14.1 R2-9. They are round 3's
-requirement criteria, adopted unchanged. R2-9 marks the ones added after the exploratory
+Criteria: R2-9, the round-3 requirement criteria, adopted unchanged. R2-9 marks the ones added after the exploratory
 probes. Mechanism (read in AVL 3.52 ``src/amake.f``):
 * AVL lays every section's chord along +x from its LE. Twist (``Ainc``) and camber only tilt
   the camber vector EC = cos(ang) x̂ − sin(ang) ês of each strip (lines 1063-1077), where ês
@@ -254,7 +253,7 @@ def test_n1b_near_plane_mirrored_surface_regular_or_named(y_tip):
 
 # D8b (round 2): when AVL prints NaN totals, the force-file parser dropped the NaN lines and
 # ``_normalize_one`` raised a raw KeyError('CXtot') out of ``execute``, instead of a
-# SolverError. Retargeted in round 3 (§16.2 R3-2): the original trigger, a mirrored fin 1e-9 c
+# SolverError. Retargeted in round 3 (R3-2): the original trigger, a mirrored fin 1e-9 c
 # off y = 0, now falls inside N1a's in-plane band (≤ 1e-6 c), is written once and never
 # reaches AVL's singular system (covered by verify_avl_xfoil_r3_mirroring.py). Two separate
 # unmirrored fins 1e-12 m apart still make AVL print NaN totals (measured round 3; also

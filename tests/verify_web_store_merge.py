@@ -3,8 +3,7 @@
 Focus: web's RW19 lock-free read of a consistent log (``Project._consistent_snapshot``,
 ``Project._recovery_pending``) on top of main's write-ahead protocol. Every writer and reader
 is a fresh process; crashes are real ``SIGKILL``s at each file step of a commit (announce,
-append, effect, head move), including a torn append. Report:
-``validation/reports/web-store-merge-verification.md``.
+append, effect, head move), including a torn append.
 
 A snapshot is *committed* when its last line is at or before the line ``log.head``'s first
 token names on disk at that moment (the store moves ``log.head`` to a line only after its

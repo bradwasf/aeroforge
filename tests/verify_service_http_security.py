@@ -3,8 +3,7 @@
 Threat model (verification brief): local single-user tool; adversaries are AI agents, malicious
 web pages in the user's browser (CSRF, DNS rebinding, cross-origin WebSocket), malicious
 project files and other local users. Each test asserts the *secure* behaviour; confirmed
-defects are ``xfail(strict=True)`` with their defect id from
-``validation/reports/service-verification.md``.
+defects are ``xfail(strict=True)`` with their defect id.
 
 Browser facts the CSRF tests rely on (Fetch standard, "CORS-safelisted request-header" and
 "extract a body"): a cross-origin ``fetch(url, {method: "POST", mode: "no-cors", body: new
@@ -95,8 +94,8 @@ def raw_get(client, path: str) -> tuple[int, bytes]:
 def test_csrf_untyped_body_cannot_approve_head(client, demo):
     """Cross-site simple POST (no Content-Type). Refused here only because FastAPI >= its
     ``strict_content_type`` default does not parse it; FastAPI 0.115.x (allowed by
-    pyproject ``fastapi>=0.115``) parses it and executes the approval (defect D1, shown in
-    the verification report with a probe against 0.115.0 and 0.115.14)."""
+    pyproject ``fastapi>=0.115``) parses it and executes the approval (defect D1, shown
+    with a probe against 0.115.0 and 0.115.14)."""
     before = _head(client, demo)
     r = client.post(f"/api/projects/{demo}/revisions/head/approve",
                     content=b'{"note": "csrf"}', headers={"Origin": EVIL})

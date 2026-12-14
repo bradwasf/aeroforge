@@ -1,4 +1,5 @@
-"""Re-check of D5: the Navion neutral-point comparison (validation/reports/analyses.md §8).
+"""Re-check of D5: the Navion neutral-point comparison
+(validation/scripts/analyses_navion_reference.py).
 
 Everything is recomputed from data/reference/navion/source-data.json with the verifier's own
 algebra; nothing from validation/scripts is imported. Tolerances, fixed BEFORE the first run:

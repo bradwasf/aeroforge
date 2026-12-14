@@ -1,9 +1,9 @@
-"""Round-6 verifier (§17): the R5-G1 mirror-plane criterion (M1–M5).
+"""Round-6 verifier: the R5-G1 mirror-plane criterion (M1–M5).
 
 Oracle: ``verify_geometry_r6_oracle.halfspace_volumes`` (exact V⁻, V⁺ of the starboard
 half). For a half whose interior is connected, the halves overlap with positive volume iff
-V⁻ > 0 and V⁺ > 0 (§17.2). The loft's verdict is the ``mirror_plane_overlap`` tag.
-Criteria fixed in §17.1 before running.
+V⁻ > 0 and V⁺ > 0. The loft's verdict is the ``mirror_plane_overlap`` tag.
+Criteria fixed before running.
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def _family_judged(first: int, n: int, levels=(0,)):
 # ============================================================================ M1 / M2 / M5
 @pytest.mark.parametrize("first", [720000, 720100])
 def test_m1_m2_family_flag_iff_exact_overlap(first):
-    """My seeded family (§17.2), 40/4: no miss, no false flag; the flag also equals
+    """My seeded family, 40/4: no miss, no false flag; the flag also equals
     'lowest starboard mesh vertex below −ε' (the tested vertex set is complete)."""
     judged = _family_judged(first, 100)
     assert len(judged) >= 30
@@ -88,7 +88,7 @@ def test_m5_family_level_1():
 
 
 def test_m2_reproducer_overlap_is_real():
-    """§15's reproducer (root LE y = 0.02 m, dihedral 30°, 0012): V⁻ > 0 and V⁺ > 0."""
+    """The reproducer (root LE y = 0.02 m, dihedral 30°, 0012): V⁻ > 0 and V⁺ > 0."""
     secs = O.panels([0.0, 0.02, 0.0], [(30.0, 3.0)], foil="n0012")
     m, c = _verdict(secs)
     vm, vp, ymin, _ymax, _eps = _oracle(m, secs)

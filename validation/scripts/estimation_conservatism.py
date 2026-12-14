@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002, RUF003
-"""Investigation of the GNSS/INS ANEES shortfall reported in validation/reports/estimation.md.
+"""Investigation of the GNSS/INS ANEES shortfall of the INS Monte Carlo scenario.
 
 Reproduces the PR's Monte Carlo scenario (tests/test_estimation_ins.py::_scenario, copied here
 verbatim in behaviour) and records, per run and per epoch,

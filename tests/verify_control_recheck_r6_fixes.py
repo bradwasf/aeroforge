@@ -1,4 +1,4 @@
-"""Verifier re-check of the control round-6 fix round (report §21: R6-D1..D3, N7, N8) on
+"""Verifier re-check of the control round-6 fixes (R6-D1..D3, N7, N8) on
 main after PRs #115 and #123 changed ``frequency._csolve``. Written by a verifier, not the
 implementer.
 
@@ -9,7 +9,7 @@ module's own exact path is never the reference.
 
 Tolerances (pre-registered, before any of these checks was run):
 * R6-D1 exact results: oracle brackets inside the module's (exact rational comparison,
-  ``control_r5_families.compare``), or a fallback that carries a flag; the §20 reproducer
+  ``control_r5_families.compare``), or a fallback that carries a flag; the reproducer
   must now be *exact* (not merely flagged): ``|w_gc - 1| <= 1e-12``, ``|DM - pi/2| <= 1e-9``;
   refined roots: the known rational root inside ``[lo, hi]`` and ``hi - lo <= rel * lo``;
 * R6-D2: only ``ValueError`` may escape; an exact result satisfies ``value <= peak <= upper``
@@ -240,7 +240,7 @@ def test_r6_d3_random_products_with_contents_and_signs():
 
 
 def _true_hidden(seed: int, k: int, n: int = 20) -> ct.StateSpace:
-    # as verify_control_r6_margins._true_hidden (the §20 construction)
+    # as verify_control_r6_margins._true_hidden (the construction)
     rng = np.random.default_rng(seed)
     A = rng.normal(size=(n, n)) * 2.0 ** rng.integers(-1074, 1024, (n, n))
     B = rng.normal(size=(n, 1)) * 2.0 ** rng.integers(-1074, 1024, (n, 1))

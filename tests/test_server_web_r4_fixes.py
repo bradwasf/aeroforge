@@ -1,5 +1,4 @@
-"""Implementer regression tests for the round-4 re-check's RW9-RW11 and O4-O7
-(``validation/reports/web-verification.md`` §10 and §11).
+"""Implementer regression tests for RW9-RW11 and O4-O7.
 
 The verifier's tests for these items are in ``tests/verify_web_r4_*.py``. The tests here pin the
 fixes beyond them:

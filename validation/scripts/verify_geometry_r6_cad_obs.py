@@ -1,4 +1,4 @@
-"""§17 B1–B5: the B-rep step face against the exact exposed area (one case per process).
+"""B1–B5: the B-rep step face against the exact exposed area (one case per process).
 
 Prints one JSON object. Run in a fresh ``python -I`` process per case (OCP can SIGSEGV;
 a crash is the caller's exit code, never this script's problem):

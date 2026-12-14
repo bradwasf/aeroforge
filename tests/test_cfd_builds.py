@@ -8,15 +8,13 @@ Reference values:
 - SU2 cl/cd on the TMR 113x33 grid: AeroForge's own T22 design probe (docs/design/
   airfoil-workspace.md §4.4.4 / App. A.4: an earlier SU2 8.6.0 run on the same grid). TMR
   publishes no SA result for this grid, so these tests are build-to-build regression and
-  self-consistency checks, not agreement with TMR. The external check of the SU2 build is the
-  verifier's 897x257 comparison with TMR's CFL3D/FUN3D results
-  (validation/reports/airfoil-cfd-verification.md B4a; summarised in
-  validation/reports/airfoil-cfd-builds.md).
+  self-consistency checks, not agreement with TMR. TMR's CFL3D/FUN3D results on the 897x257
+  grid are the external comparison for the SU2 build.
 - Construct2D: its own source code and user manual (defaults, wall-spacing formula).
 
 Tolerances are fixed in each test with their justification, before the first run (CONTRIBUTING.md,
 "Every formula and dataset is cited" and "Tolerances are pre-registered"); changes made after a
-run are listed in the validation report.
+run are noted next to the test.
 """
 
 from __future__ import annotations
@@ -608,8 +606,8 @@ SLOPE_LIMITER_TURB= NONE
 TIME_DISCRE_TURB= EULER_IMPLICIT
 CFL_REDUCTION_TURB= 1.0
 % Iteration-capped run (ITER). SU2's own residual stop is set out of reach (rms[rho] reaches
-% about -10.0 at 5 000 and -10.55 at 15 000 iterations; the SA residual stalls near -8.49, see
-% the validation report). Convergence is judged by the test instead: force stationarity over
+% about -10.0 at 5 000 and -10.55 at 15 000 iterations; the SA residual stalls near -8.49).
+% Convergence is judged by the test instead: force stationarity over
 % the last 500 iterations plus the residual levels actually achieved.
 CONV_FIELD= RMS_DENSITY
 CONV_RESIDUAL_MINVAL= -14
@@ -669,7 +667,7 @@ def test_su2_serial_starts_and_iterates(tmp_path):
 # Reference: AeroForge's own T22 design probe (§4.4.4 / App. A.4), 113x33 grid: cl 1.0051,
 # cd 0.03609 (final values, 15 000 iterations); cl was within 1e-5 of its final value from
 # iteration 4 361. This is a self-consistency / build-regression reference, NOT TMR data: TMR
-# publishes no SA result on this grid (verification report B4). This run stops at 5 000
+# publishes no SA result on this grid. This run stops at 5 000
 # iterations. Tolerances (fixed before the first run):
 #   cl: 1e-4 = 5e-5 rounding of the recorded 4-decimal value + 1e-5 iterative band at >= 4 361
 #       iterations + 4e-5 for the different build flags (the probe used SU2's default
@@ -683,8 +681,8 @@ CL_REF, CD_REF, CL_TOL, CD_TOL, RES_MAX, N_IT = 1.0051, 0.03609, 1e-4, 1e-5, -9.
 #   policy (docs/design/airfoil-workspace.md §7.1): (max - min) cl <= 1e-5 |cl| and
 #   (max - min) cd <= 1e-4 cd;
 #   achieved residual levels: rms[rho] <= -9.5 (above) and the SA residual log10 rms[nu_tilde]
-#   <= -8.0. The SA residual stalls at -8.49 from about iteration 500 (verification B4; ~99.8 %
-#   of it comes from points held at SU2's lower clip nu_tilde = 1e-16, validation report §3.4).
+#   <= -8.0. The SA residual stalls at -8.49 from about iteration 500 (~99.8 % of it comes
+#   from points held at SU2's lower clip nu_tilde = 1e-16).
 #   The bound is that achieved floor with the same 0.5-decade allowance as rms[rho]; it was set
 #   in the verification fix round with the floor known.
 STAT_WINDOW, CL_STAT_REL, CD_STAT_REL, RES_NU_MAX = 500, 1e-5, 1e-4, -8.0
@@ -776,7 +774,7 @@ def test_su2_mpi_linear_partition_matches_probe_on_tmr_113x33(tmp_path):
     # 2 MPI ranks. METIS/ParMETIS are not compiled in (licence, patches/su2/mpi/0001), and
     # patch 0002 makes SU2 keep its linear (block) distribution of the 3 704 points instead.
     # Before 0002 every point stayed on rank 0 and rank 1 crashed in ILU on an empty matrix
-    # (measured, validation report). The partition must be real and the result must meet the
+    # (measured). The partition must be real and the result must meet the
     # serial tolerances: the partition changes the block-ILU preconditioner and the summation
     # order, not the converged solution. SU2 prints the sum over ranks of local points (owned +
     # ghost; CPhysicalGeometry.cpp, MPI_SUM of nPoint): exactly 3 704 when one rank owns the

@@ -1,4 +1,4 @@
-"""Round-4 fix (report §18): cost of the round-4 declared verdict against round 3.
+"""Round-4 fix: cost of the round-4 declared verdict against round 3.
 
 Round 3 is ``_declared_decide`` of the library at ``4087c60`` (its ``_linalg.py`` loaded from
 git); round 4 is the working tree. Same ESKF ``Q_d`` inputs as the verifier's

@@ -1,7 +1,6 @@
 """Round-5 independent verification of PR #36 (feat/desktop b7a6bd6, fix round 5): the home lock
 on unusual homes (DV-26), the directory lock (DV-34), the reaper (DV-28) and the stubborn-node
-exit with the reaper in place. Report: validation/reports/desktop-verification.md §6
-(expectations §6.1, committed before any of these ran).
+exit with the reaper in place. Expectations were committed before any of these ran.
 
 Live, POSIX. Servers run as in round 4: a "middle" process stands in for the desktop shell
 (``verify_desktop_r4.Shell``), or the server is my direct child. Disk images are made with

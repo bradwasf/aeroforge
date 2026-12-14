@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-4 re-check (report §17, item 1c, observation): is the *total* declared ``atol`` of
+"""Round-4 re-check (item 1c, observation): is the *total* declared ``atol`` of
 ``van_loan_bounded`` (rigorous rounding + labelled expm estimate) larger than the true error
 ``|Q̂_d − Q_d|``, with ``Q_d`` from a 60-digit ``mpmath.expm`` of the exact float inputs?
 

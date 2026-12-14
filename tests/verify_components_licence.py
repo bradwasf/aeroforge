@@ -1,7 +1,6 @@
 """Independent verification (T23, PR #38): licence gating, variants/dependencies, bundles, platform gate.
 
-Throwaway keys and CA only. Strict xfails name the defect IDs of
-``validation/reports/components-verification.md``.
+Throwaway keys and CA only. Strict xfails name their defect IDs.
 """
 
 from __future__ import annotations
@@ -351,7 +350,7 @@ def test_offline_import_makes_no_network_attempt_under_an_audit_hook_guard(
 
 
 def test_expired_bundle_override_persists_for_later_installs(tmp_path: Path, ca: ThrowawayCA) -> None:
-    """Pins observed behaviour (report §B.6): after 'import-bundle --allow-expired --no-install',
+    """Pins observed behaviour: after 'import-bundle --allow-expired --no-install',
     a later plain 'install' (no flag) installs from that expired index; the install record
     carries allow_expired=true."""
     import datetime as dt

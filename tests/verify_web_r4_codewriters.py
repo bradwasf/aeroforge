@@ -1,7 +1,7 @@
 """Independent re-check of c6160f8 (round 4, scope extension): the explicit ``--ui-dir`` rule
-"no more writable than the server's code" (MH-1, MH-2; web-verification.md §9.7).
+"no more writable than the server's code" (MH-1, MH-2).
 
-Expectations X1-X8 are in ``validation/reports/web-verification.md`` §10.1, written and
+Expectations X1-X8 were written and
 committed before these tests ran. Nothing is created as root or another user, and nothing
 outside ``tmp_path`` is written. Real ``chmod`` with the user's own groups is used where it
 can be. The ``uitree._meta`` seam stands in only for owners and gids that need sudo.
@@ -112,7 +112,7 @@ def test_x2_fact_unresolved_symlink_code_dir_in_dry_run(tmp_path, monkeypatch):
         return (uid, gid, stat.S_IFLNK | 0o777) if stat.S_ISLNK(st.st_mode) else (uid, gid, mode)
 
     monkeypatch.setattr(uitree, "_meta", linux_link_mode)
-    # O5 retarget (implementer, web-verification.md §11): code_writers now resolves code_dir,
+    # O5 retarget (implementer): code_writers now resolves code_dir,
     # so the link's own mode no longer counts (was: EVERYONE in code_writers(link), and a
     # world-writable UI passed the dry run).
     assert EVERYONE not in code_writers(link)
@@ -227,7 +227,7 @@ def test_x5_fact_dry_run_reports_a_symlinked_ancestor_of_a_missing_path(tmp_path
     link.symlink_to(real)
     code = _code(tmp_path / "code")
     probs = dry_run_ui_dir(link / "not-yet" / "web", code_dir=code)
-    # O6 retarget (implementer, web-verification.md §11): the existing prefix is now resolved
+    # O6 retarget (implementer): the existing prefix is now resolved
     # before it is judged, as pin_ui_dir would (was: reported "is a symlink").
     assert probs == [], probs
     ui = _tree(real)
@@ -328,7 +328,7 @@ def test_x5_fact_dry_run_does_not_walk_an_existing_tree(tmp_path):
     code = _code(tmp_path / "code")
     ui = _tree(tmp_path / "b")
     os.chmod(ui / "assets" / "app.js", 0o666)
-    # O7 retarget (implementer, web-verification.md §11): the dry run now walks an existing
+    # O7 retarget (implementer): the dry run now walks an existing
     # tree and reports every problem (was: [] here).
     probs = dry_run_ui_dir(ui, code_dir=code)
     assert len(probs) == 1 and "app.js" in probs[0], probs

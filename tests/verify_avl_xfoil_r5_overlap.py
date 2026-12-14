@@ -1,19 +1,19 @@
 """Round-5 re-check: exact overlap detection, the slotted-flap study and O4 (κ = 2).
 
-Expectations R5-3, R5-4 and R5-5 in validation/reports/avl-xfoil-verification.md §20.1, written
-before these checks ran. Criteria and severity rules as in §18.1.
+Expectations R5-3, R5-4 and R5-5 were written before these checks ran. Criteria and severity
+rules as in tests/verify_avl_xfoil_r4_overlap.py.
 
 * R5-3: ``_pair_separation`` and ``surface_overlaps`` (with its bounding-box prefilter) against
   an exact rational oracle written for this round (``r5_overlap_oracle``), on seeded random
   panels and configurations, plus deterministic boundary probes.
-* N1g (medium, pre-existing, §20.4): one surface whose sections fold back over themselves (e.g.
+* N1g (medium, pre-existing): one surface whose sections fold back over themselves (e.g.
   sections entered out of order) is not checked for overlap at all: ``surface_overlaps`` only
   compares *different* surfaces. AVL then returns CL 0.225 and CD −0.0017 against 0.400 and
   0.0066 for the same planform entered in order, with only the generic lattice flag. Strict
   xfails ``test_n1g_*``.
-* R5-4: the §19.12 slotted-flap table, re-pinned; the non-convergence is spanwise and comes from
+* R5-4: the slotted-flap table, re-pinned; the non-convergence is spanwise and comes from
   AVL's vortex core between separate components (core off: converged).
-* R5-5: the κ rows of §19.4 and the first-order error bound of x_np_struct.
+* R5-5: the κ rows and the first-order error bound of x_np_struct.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def _random_pair(rng):
 
 
 def test_pair_separation_matches_the_exact_oracle():
-    # R5-3: 3,000 seeded pairs here (60,000 in §20.2, 0 mismatches); ties (oracle verdict
+    # R5-3: 3,000 seeded pairs here (60,000 in a separate run, 0 mismatches); ties (oracle verdict
     # changes within ±1e-9 of the inset) are excluded and counted
     rng = random.Random(20261210)
     n = ties = strict = 0
@@ -173,7 +173,7 @@ def _avl_surfaces(surfs, comps):
 
 def test_surface_overlaps_matches_the_all_pairs_oracle():
     # R5-3: whole function (prefilter, parallel cut, classification) against the oracle on all
-    # panel pairs; 200 seeded configurations here (3,000 in §20.2, 0 mismatches)
+    # panel pairs; 200 seeded configurations here (3,000 in a separate run, 0 mismatches)
     rng = random.Random(7)
     raises = near = 0
     for _ in range(200):
@@ -203,9 +203,9 @@ def test_surface_overlaps_matches_the_all_pairs_oracle():
 
 
 def test_prefilter_skips_only_pairs_at_least_0p1c_apart():
-    # §19.12's argument: a skipped pair (box distance ≥ 0.1 c / cos 30°) that strictly
+    # The argument: a skipped pair (box distance ≥ 0.1 c / cos 30°) that strictly
     # overlaps has separation ≥ 0.1 c. Adversarial search around 0.1 c (measured smallest
-    # 0.117 c over 1,079 such pairs in §20.2)
+    # 0.117 c over 1,079 such pairs in a separate run)
     rng = random.Random(5)
     cos30 = math.cos(R(PARALLEL_MAX_DEG))
     seen = 0
@@ -403,8 +403,8 @@ def test_slotted_flap_without_lap_is_not_an_overlap():
     assert [f.code for f in aircraft_to_avl(_flap_model("aft")).flags] == []
 
 
-# §19.12's table (default cosine spacing; "uniform doubling" = both counts doubled), reproduced
-# to the printed digits in §20.2
+# The table (default cosine spacing; "uniform doubling" = both counts doubled), reproduced
+# to the printed digits
 _TABLE = {(3, 6): (0.35605, -0.07740, 4.0549, -0.8765, 0.9953, -0.8633),
           (6, 12): (0.33680, -0.05706, 3.8360, -0.6461, 1.1847, -0.9067),
           (12, 24): (0.32797, -0.04364, 3.7362, -0.4944, 1.3843, -0.8938),
@@ -434,7 +434,7 @@ def test_48x96_exceeds_the_avl_array_limit():
 @needs_avl
 @pytest.mark.parametrize("kind", ["lap", "aft"])
 def test_slotted_flap_non_convergence_is_flagged_with_default_settings(kind):
-    # the unlapped flag question (§20.2 R5-4): both carry avl.lattice_unconverged naming Cm,
+    # the unlapped flag question (R5-4): both carry avl.lattice_unconverged naming Cm,
     # Cm_alpha, x_np and CL_delta_flap, so the lattice study detects it; only the lapped case
     # carries the overlap warning
     o = _flap_run(kind, convergence=True)
@@ -446,7 +446,7 @@ def test_slotted_flap_non_convergence_is_flagged_with_default_settings(kind):
 
 @needs_avl
 def test_slotted_flap_converges_with_the_vortex_core_off():
-    # cause (§20.2): AVL's vortex core between separate components scales with the strip
+    # cause: AVL's vortex core between separate components scales with the strip
     # width, so the default answer drifts toward the core-free one as nspan grows (Cm −0.0436,
     # −0.0374, −0.0349, −0.0341 at 24, 48, 96, 192 strips). Core off: Cm within 1 % at 24 and
     # 48 strips, and equal to that limit within 2 %.
@@ -490,7 +490,7 @@ def test_o4_rows_reproduce(dih, beta, kappa, xs, xa):
 @pytest.mark.parametrize("dih,beta", [(89.0, 2.0), (89.9, 2.0)])
 def test_o4_first_order_bound_holds_over_a_lattice_step(dih, beta):
     # |Δ(x_np − x_ref)| ≤ (ε_m + Σ ε_i |t_i| / |CN_α|) |x_np − x_ref| with ε measured over the
-    # same 6×12 → 12×24 step (§20.2: 0.0210 ≤ 0.0220 m at 89°; 0.669 ≤ 1.06 m at 89.9°)
+    # same 6×12 → 12×24 step (0.0210 ≤ 0.0220 m at 89°; 0.669 ≤ 1.06 m at 89.9°)
     a = R(2.0)
     _, v0 = _np(dih, beta, {"nchord": 6, "nspan": 12})
     _, v1 = _np(dih, beta, {"nchord": 12, "nspan": 24})

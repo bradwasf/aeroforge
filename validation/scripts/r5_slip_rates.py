@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-5 re-check (report §19, item 2c): slip rates of the declared verdict, classified by
+"""Round-5 re-check (item 2c): slip rates of the declared verdict, classified by
 **my own** exact classifier (:mod:`r5_exact`, Dykstra / alternating projections, witnesses
 checked in rationals), on the implementer's three families and on three new families.
 

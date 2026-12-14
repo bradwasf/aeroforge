@@ -1,8 +1,7 @@
 """JSBSim cross-validation of the AeroForge 6-DOF (T18).
 
-Pre-registration, matched assumptions and tolerance rules: ``validation/reports/jsbsim-crossval.md``
-Part A. This module implements exactly those cases; the report's Part B is produced from its
-output. JSBSim is an oracle: this module is never imported by ``python/aeroforge``.
+The cases, matched assumptions and tolerance rules were pre-registered before the first run;
+this module implements exactly those cases. JSBSim is an oracle: this module is never imported by ``python/aeroforge``.
 
 Run all cases and write ``validation/results/jsbsim-crossval.json``::
 
@@ -1037,7 +1036,7 @@ def _p(name: str) -> str:
 
 def jsb_ga_aero(der: dict, ref: dict, rho: float, body_axes: bool,
                 nondim: str = "ci2vel") -> str:
-    """JSBSim ``<aerodynamics>`` implementing AeroForge's derivative algebra (§4).
+    """JSBSim ``<aerodynamics>`` implementing AeroForge's derivative algebra.
 
     ``body_axes``: X/Y/Z body forces with AeroForge's stability-axis CL/CD (d3a); otherwise
     JSBSim's native wind-axis DRAG/SIDE/LIFT (d1, d2, d3b).
@@ -1047,7 +1046,7 @@ def jsb_ga_aero(der: dict, ref: dict, rho: float, body_axes: bool,
       coefficient functions below are model *pre-functions*. ``FGAerodynamics::Run`` evaluates
       them (``RunPreFunctions()``) *before* it updates ``ci2vel``/``bi2vel`` for the frame
       (src/models/FGAerodynamics.cpp), so they see the previous frame's values: a one-step lag
-      of the harness's JSBSim model (deviation D-A of the report).
+      of the harness's JSBSim model (deviation D-A).
     - ``"vt"``: c̄/(2·vt) and b/(2·vt) from ``velocities/vt-fps`` (computed by FGAuxiliary for
       the current state), which removes that lag.
     """
@@ -1275,7 +1274,7 @@ def run_ga_case(gc: GaCase) -> dict[str, Any]:
     res["trim_check"] = {"jsb_acc": acc_si.tolist(), "af_acc": af_acc.tolist(),
                          "max_abs_diff": float(np.max(np.abs(acc_si - af_acc))),
                          "pass": bool(np.max(np.abs(acc_si - af_acc)) <= 1e-8)}
-    # β excursion and α̇ terms, for the report
+    # β excursion and α̇ terms
     res["max_abs_beta_jsb"] = float(np.max(np.abs(js_l[-1].extra["aero/beta-rad"])))
     if not gc.body_axes:
         res["axis_convention"] = axis_convention_difference(js_l[-1], body.mass)
@@ -1325,7 +1324,7 @@ def ga_cases() -> list[GaCase]:
         GaCase("d3b", alphadot=False, body_axes=False, duration=10.0, signal=doublet,
                caps=None),
     ]
-    # Supplementary (deviation D-A, labelled "-vt" in the report): the same cases with the
+    # Supplementary (deviation D-A, labelled "-vt"): the same cases with the
     # JSBSim nondimensional rates built from velocities/vt-fps instead of the lagged
     # aero/ci2vel and aero/bi2vel. Same caps as the pre-registered case.
     vt = [GaCase(f"{g.name}-vt", g.alphadot, g.body_axes, g.duration, g.signal, g.caps, "vt")

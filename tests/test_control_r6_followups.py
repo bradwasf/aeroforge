@@ -59,7 +59,7 @@ def _gain_poly(L):
 
 def test_isolating_intervals_are_at_most_one_octave():
     # The gain-crossing root of 1e300/(5e-324 s^2 + 1e300 s + 1) lies at x = w^2 ~ 1 and its
-    # Cauchy range is (2^-k1, 2^k2) with k2 ~ 4140 (report §20); it used to be isolated on that
+    # Cauchy range is (2^-k1, 2^k2) with k2 ~ 4140; it used to be isolated on that
     # whole range, so 4000 bisections could not refine it.
     F_ = _gain_poly(ct.tf([1e300], [5e-324, 1e300, 1.0]))
     for _m, fac in ex._sqf(F_):
@@ -231,7 +231,7 @@ def test_n8_bisect_bits_with_negative_zero_and_nan():
 
 
 def test_n9_near_boundary_pole_message_does_not_claim_an_infinite_peak(monkeypatch):
-    # tustin_pid 7 100 006 (report §20 N9): a pole 2.9e-8 from z = 1, exact peak 1.57e18; after
+    # tustin_pid 7 100 006 (N9): a pole 2.9e-8 from z = 1, exact peak 1.57e18; after
     # a fallback the float axis test (relative tolerance 1e-10, cluster means) refuses it.
     L = F.FAMILIES["tustin_pid"](7_100_006)[0]
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.0)

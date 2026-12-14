@@ -58,7 +58,7 @@ def test_pinned_sha256_matches_downloaded_tarball_and_policy(name):
 def test_xfoil_patch_is_one_statement():
     # Minimal: one hunk in src/xpol.f, the only non-comment change is BACKSPACE(LU) before the
     # RETURN at label 90 (verifier: the unpatched gfortran build aborts with "Sequential READ
-    # or WRITE not allowed after EOF marker" on the first PACC append; report §2.1).
+    # or WRITE not allowed after EOF marker" on the first PACC append).
     p = ROOT / "patches/xfoil/0001-polar-append-backspace-after-eof.patch"
     lines = p.read_text().splitlines()
     assert sum(ln.startswith("@@") for ln in lines) == 1

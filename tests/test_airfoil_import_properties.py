@@ -241,7 +241,7 @@ def test_scale_thickness_and_camber(n0012, n2412):
     bound), so ratios to 1e-6 relative. Measured in the frame the edit acted in
     (TFAC semantics: thickness and camber at equal chord-line x). Re-normalising after a
     camber change measures against a different chord line, because the spline LE moves;
-    the first test run did that and found 2 × 0.99992 (finding recorded in the report)."""
+    the first test run did that and found 2 × 0.99992."""
     p0 = geometry_properties(n0012)
     p1 = geometry_properties(apply_edit(n0012, {"op": "scale_thickness", "factor": 1.25}))
     assert p1.max_thickness / p0.max_thickness == pytest.approx(1.25, rel=1e-6)

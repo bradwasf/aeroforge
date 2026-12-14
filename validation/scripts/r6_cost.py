@@ -1,14 +1,14 @@
 # ruff: noqa: RUF002
-"""Round-6 re-check (report §21, items 1f and 7): cost of round 5 (``253ea5a``) against round 4
+"""Round-6 re-check (items 1f and 7): cost of round 5 (``253ea5a``) against round 4
 (``_linalg.py`` at ``00c3f86``, loaded from git into its own module).
 
 This is my own harness, not ``r5_fix_measure.py``. Per round the jobs run in a fresh random
 order; each timing is the min of 9 repetitions; 10 rounds; only per-round ratios r5/r4 are
 reported, because the host is shared and loaded. Jobs:
 * the decision (``_declared_decide``) on 100 Van Loan ``Q_d`` each: tactical at Δt = 0.01 and
-  VRW-only at Δt = 1 (the §20.3 claims: 1.07×, 1.12×);
+  VRW-only at Δt = 1 (the claims: 1.07×, 1.12×);
 * a full ESKF ``propagate`` (Van Loan, tactical, Δt = 0.01; claim 1.04×);
-* **not in §20:** the same with ``discretization="first_order"``, whose ``Q_d`` opens the
+* **not measured before:** the same with ``discretization="first_order"``, whose ``Q_d`` opens the
   spectral gate on every step (``r6_eskf_gate.py``). Both the decision on 100 first-order
   ``Q_d`` and the full step.
 

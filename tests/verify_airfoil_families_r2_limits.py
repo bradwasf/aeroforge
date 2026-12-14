@@ -7,7 +7,7 @@ References are independent of the implementation:
   xi = 0, so C = L0/4π; a = 1 also carries c_li at xi = 1). The finite parts F below were
   computed in 60-digit arithmetic (mpmath, outside the locked environment) from the slope closed
   form that round 1 confirmed against the loading quadrature (A2.1), as s(x) + C ln x at
-  x = 1e-45. Script and output are quoted in the report (C.B.2).
+  x = 1e-45.
 * VD-09: an exact oracle. The code's float coefficients are converted to `Fraction` and the
   real roots in the open interval are counted with a square-free Sturm sequence.
 """

@@ -1,4 +1,4 @@
-"""Verifier, round 2 (validation/reports/desktop-verification.md §3.1 A, C, D): re-checks of the
+"""Verifier, round 2: re-checks of the
 round-1 fixes beyond the implementer's tests and the round-1 verifier tests.
 
 Expectations were committed before any of these ran. Defects are strict xfails (DV-n);
@@ -221,7 +221,7 @@ def test_sign_release_refuses_a_malformed_tag(tag):
 
 
 def test_observation_sign_release_has_no_prerelease_or_downgrade_or_size_check():
-    """Observation (report §3.2 C): the signer checks neither that a pre-release draft is marked
+    """Observation: the signer checks neither that a pre-release draft is marked
     pre-release (so it can never become GitHub's "latest", the stable endpoint), nor that the
     version is newer than the published one, nor asset sizes. The client refuses all three
     (DV-5, newer-only comparator, DV-11), so these are defence-in-depth gaps only."""

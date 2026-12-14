@@ -1,16 +1,16 @@
 # ruff: noqa: RUF002
 """Independent reproduction of the UKF α study (re-check 2 of b2b8e59).
 
-The criteria C1–C4 and the verdict rule are in validation/reports/estimation-verification.md
-§13.1, committed (84ed871) before this script was first run. The script shares no code with
+The criteria C1–C4 and the verdict rule were committed (84ed871) before this script was first
+run. The script shares no code with
 ``ukf_alpha_study.py``: own truth/measurement generation, own RNG streams
 (``np.random.default_rng([SEED, run, stream])``), own NEES (``numpy.linalg.solve``), and its own
 textbook UKF (:func:`ref_ukf_run`, written from Wan & van der Merwe 2000 eq. 15) used to
-cross-check the package filter (C1). The scenario parameters are those documented in §4/§11.4.
+cross-check the package filter (C1). The scenario parameters are those of ukf_alpha_study.py.
 
 Designs
 -------
-* ``replica``  – fixed truth X0, x̂₀ ~ N(X0, P0) (as §11.4);
+* ``replica``  – fixed truth X0, x̂₀ ~ N(X0, P0);
 * ``bayes``    – fixed x̂₀ = X0, truth ~ N(x̂₀, P0) (E[NEES] = n is a theorem for the exact
   Bayesian / exact-moment LMMSE first update).
 

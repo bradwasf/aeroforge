@@ -1,7 +1,7 @@
 """Round-4 re-check of 4087c60: transactional ESKF steps (R3-D3) and InsNoise overflow (N2)
-(report §17, items 3 and 6).
+(items 3 and 6).
 
-Expectations were committed before these tests were run (report §17.1).
+Expectations were committed before these tests were run.
 
 Failures are injected by wrapping the functions that ``GnssInsEskf`` calls (module globals of
 ``aeroforge.estimation.ins`` and the instance's ``_disc`` hook) so that the k-th call raises a

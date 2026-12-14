@@ -1,7 +1,6 @@
 """Regression tests for the implementer's fixes of the round-4 aero re-check (Q1–Q7, T1).
 
-See validation/reports/aero-adapters-verification.md, "Implementer resolution of the round-4
-re-check", and docs/modules/aero-adapters.md. Geometries are synthetic round-number test
+See docs/modules/aero-adapters.md. Geometries are synthetic round-number test
 configurations, not models of real aircraft.
 """
 

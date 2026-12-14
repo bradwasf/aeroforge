@@ -189,8 +189,8 @@ def test_wing_box_error_estimate_on_off_grid_strips(monkeypatch):
     pair at n_elements = 320. Pre-registered (before the run): true ÷ estimate in [0.5, 1.1]
     at n_elements = 20 for the box mass and the limit+ tip deflection. The estimate is the
     first-order Richardson estimate of a true halving: asymptotically exact for order 1, and
-    1/(2^p − 1) ≥ 0.5 of the true error for an order p ≤ 1.58 (observed 1.06–1.31, validation
-    report §4); 1.1 admits a locally observed order down to 0.93.
+    1/(2^p − 1) ≥ 0.5 of the true error for an order p ≤ 1.58 (observed 1.06–1.31);
+    1.1 admits a locally observed order down to 0.93.
     """
     calls = _recording_sizer(monkeypatch)
 

@@ -1,7 +1,6 @@
 """Re-check 2: is the UKF default α = 1 (b2b8e59) supported by its consistency evidence?
 
-Criteria C1–C4 and the verdict rule are in validation/reports/estimation-verification.md §13.1
-(commit 84ed871), fixed before the study ``validation/scripts/ukf_alpha_study2.py`` was run.
+Criteria C1–C4 and the verdict rule were committed in 84ed871, before the study ``validation/scripts/ukf_alpha_study2.py`` was run.
 
 The tests here are fast, seeded versions of the two findings:
 

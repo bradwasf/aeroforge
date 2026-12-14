@@ -1,5 +1,5 @@
-"""Round-3 re-check of ba3866f: BoundedDiscretization and the cheap Fréchet bound (report §15,
-item 2a/2b). Expectations were committed before these tests were run (report §15.1).
+"""Round-3 re-check of ba3866f: BoundedDiscretization and the cheap Fréchet bound (items
+2a/2b). Expectations were committed before these tests were run.
 
 Oracle: exact rational arithmetic (``fractions.Fraction``) of the computed float blocks, and
 the Fréchet derivative norm computed as the 2-norm of its Kronecker matrix
@@ -94,7 +94,7 @@ def _frechet_cases():
 
 @pytest.mark.parametrize(("name", "f", "w", "dt"), list(_frechet_cases()))
 def test_cheap_frechet_bound_is_an_upper_bound(name, f, w, dt):
-    """2b: ‖L‖ ≤ e^φ(1 + ω + ω²/6) (derivation: report §15.2). A counterexample beyond the
+    """2b: ‖L‖ ≤ e^φ(1 + ω + ω²/6) (derived independently). A counterexample beyond the
     rounding of the two computations (relative 1e-10, fixed before the run) is a defect."""
     a = _md(f, w, dt)
     bound = _frechet_norm_bound(f * dt, w * dt)
@@ -178,7 +178,7 @@ def test_van_loan_total_atol_still_covers_those_cases():
     """R3-D1 was a labelling defect: the violated entries stayed inside the total declared atol
     (the expm estimate dominates), so the ESKF's acceptance decisions were not affected.
 
-    Adapted by the implementer in round 3 (report §16): with ``max(B, Bᵀ)`` in ``e_round`` the
+    Adapted by the implementer in round 3: with ``max(B, Bᵀ)`` in ``e_round`` the
     rigorous part itself covers every entry, so the earlier "defect is exercised" assertions
     (``len(viol) >= 1``, a ratio > 1) can no longer hold; what remains is that nothing exceeds
     either part."""

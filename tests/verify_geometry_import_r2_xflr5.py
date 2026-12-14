@@ -1,7 +1,6 @@
 """Round-2 verification of the XFLR5 importer after fix round 1 (verify/geometry-import-r2).
 
-Expectations E9–E13 were committed before running (validation/reports/
-geometry-import-verification.md §R2.1, d59c5e5). The oracle is the round-1 port of XFLR5's
+Expectations E9–E13 were committed before running (d59c5e5). The oracle is the round-1 port of XFLR5's
 surface construction (`tests/verify_geometry_import_xflr5.py`, read from the published XFLR5
 v6 source; nothing copied), imported here read-only. Fixtures:
 `tests/data/geometry_import_verify/r2/xflr5/` (written by `make_fixtures.py` there).
@@ -187,7 +186,7 @@ def test_e11_symmetric_fin_tilt_le_exact_te_bounded(fname):
     the canonical frame cannot hold, so the TE error is at least that component. (The
     pre-registered equality c·sin(Tilt) is checked on the untwisted fins; with twist the LE
     line itself tilts in y, so ŝ is not exactly ẑ and the equality is not the right
-    expectation — verifier derivation, stated in the report.)"""
+    expectation — verifier derivation.)"""
     path = D2 / fname
     tilt = math.radians(float(re.search(r"T(-?\d+)", fname).group(1)))
     r = import_geometry(path)

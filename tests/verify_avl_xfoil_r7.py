@@ -1,11 +1,10 @@
 """Round-7 re-check of fix round 6 (``66ace77``): N1h near area, FP-J, L1, prefilter, nits.
 
-Expectations and tolerances: validation/reports/avl-xfoil-verification.md §24.1, written and
-pushed before these checks ran. Results: §24.2. The fresh fold and legitimate-shape fuzz
+Expectations and tolerances were written and pushed before these checks ran. The fresh fold and legitimate-shape fuzz
 (``tests/r7_fuzz.py``, seed 20261213) and the prefilter comparison with ``2d09d08``
 (``tests/r7_prefilter.py``) run as scripts; the cases pinned here come from them.
 
-Ground truth ("AVL-broken"): §22.1's B1–B5 at 6 × 12, 12 × 24, 24 × 48 (``r6_harness``).
+Ground truth ("AVL-broken"): B1–B5 at 6 × 12, 12 × 24, 24 × 48 (``r6_harness``).
 """
 
 from __future__ import annotations
@@ -50,14 +49,14 @@ def _near_area(secs):
 
 # ============================================================================ R7-1 fresh folds
 # Fresh hairpins (r7_fuzz F1, seed 20261213) beyond 0.1 C that the old largest-separation rule
-# does not flag and the near area does; AVL-broken (§24.2: F1-012 CL −6.11 / −1.10 / 0.290,
+# does not flag and the near area does; AVL-broken (F1-012 CL −6.11 / −1.10 / 0.290,
 # F1-013 CD −0.332 / −0.039 / 0.0025 at 6 × 12 / 12 × 24 / 24 × 48).
 _F1_012 = [((0.0, 0.0, 0.0), 1.699007), ((0.615166, 1.119094, 0.019454), 1.550916),
            ((1.643894, 2.990528, 0.051986), 1.303267), ((1.445257, 0.377156, 0.251835), 1.043818)]
 _F1_013 = [((0.0, 0.0, 0.0), 0.40303), ((-0.139064, 5.235223, 0.153322), 0.30521),
            ((-0.051614, 2.748098, 0.139457), 0.165397)]
 # Fresh hairpin missed by both rules (d 0.123 C, W 0.163 C²), AVL-broken only by B4/B5 (CL steps
-# 1.7 % / 8.4 %); the lattice study warns, so the miss is not silent (§24.1 definition).
+# 1.7 % / 8.4 %); the lattice study warns, so the miss is not silent (by definition).
 _F1_049 = [((0.0, 0.0, 0.0), 2.087833), ((0.470469, 2.784401, 0.451884), 1.132025),
            ((0.719921, 4.260742, 0.691481), 0.625237), ((0.815389, 1.400792, 0.72326), 0.422997)]
 
@@ -89,7 +88,7 @@ def test_fresh_hairpin_missed_by_both_rules_is_not_silent():
 
 # Fresh two-surface joined wing (r7_fuzz L-017; H 0.59 c, stagger 2.15 c): no overlap flag (the
 # two-surface rule is unchanged since round 5), AVL-broken at the default lattice (CD 0.193 at
-# 12 × 24 against 0.012 / 0.019 at 6 × 12 / 24 × 48). Pre-existing and warned: §24.4 follow-up.
+# 12 × 24 against 0.012 / 0.019 at 6 × 12 / 24 × 48). Pre-existing and warned; a follow-up.
 _L017 = {"w": ([((0.0, 0.0, 0.0), 0.976378), ((1.075256, 3.061753, 0.0), 0.585827)], True),
          "r": ([((3.230033, 0.0, 0.592233), 0.781102), ((1.075256, 3.061753, 0.0), 0.585827)],
                True, "horizontal_tail")}
@@ -263,7 +262,7 @@ def test_msg_x_text_names_separate_components_and_the_core():
 # ============================================================================ R7-4 merged gate
 # origin/main (53f0205) has the airfoil-families M5 check: every ``json.dumps`` writer in
 # python/aeroforge must be listed in its JSON_WRITERS. #34 carries three writers from #20 that are
-# not listed, so the merged gate fails (§24.2 R7-4: 1 failed, 4579 passed). Main's list as of
+# not listed, so the merged gate fails (R7-4: 1 failed, 4579 passed). Main's list as of
 # 53f0205 is copied here; when that test module is present (after merging main), its own list
 # is used, so this XPASSes (strict) once the merge extends the inventory: remove the marker then.
 _MAIN_JSON_WRITERS_53F0205 = {

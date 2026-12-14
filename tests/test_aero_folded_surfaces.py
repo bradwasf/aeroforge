@@ -119,7 +119,7 @@ def test_sections_in_order_are_not_a_fold(sid):
     assert not {translate.FLAG_FOLDED_SURFACE, FLAG_FOLDED_UNVERIFIED} & {f.code for f in o.flags}
 
 
-# The same decision as the AVL translation, case by case: the hairpin of verifier §22.2 (just
+# The same decision as the AVL translation, case by case: the verifier's hairpin (just
 # beyond the 0.1 c largest-separation rule, caught by the near-area rule), a C-fold (vertical connector) that AVL converges on, and folds at
 # 0.05 c / 0.2 c (the near-area rule) / 0.3 c above the panel below.
 _HAIRPIN = [((0.0, 0.0, 0.0), 1.048238), ((0.231119, 1.321275, -0.070188), 0.812523),
@@ -149,7 +149,7 @@ def test_fold_decisions_of_the_shapes_are_the_documented_ones():
     # 0.05 c: largest-separation rule; 0.2 c: near-area rule (the sheets are within 0.1 c over
     # half the 2 m × 1 m lap = 1 m² ≥ 0.23 c²); 0.3 c: within 0.1 c over 2/3 m² ≥ 0.23 c²;
     # the hairpin's largest separation is 0.1012 c, but it is the N1h reproducer that the
-    # near-area rule was added for (report §23.1); the C-fold's sheets are 0.12 c apart
+    # near-area rule was added for; the C-fold's sheets are 0.12 c apart
     # everywhere.
     got = {}
     for name, secs in SHAPES.items():

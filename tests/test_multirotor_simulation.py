@@ -1,5 +1,4 @@
-"""6-DOF reference quadcopter: verification checks A6–A8 of validation/reports/multirotor.md
-(tolerances pre-registered there)."""
+"""6-DOF reference quadcopter: checks A6–A8 (tolerances fixed before the first run)."""
 
 from __future__ import annotations
 

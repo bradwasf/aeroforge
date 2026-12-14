@@ -1,6 +1,6 @@
 """Verifier's independent implementation of the NASA TP 1538 Appendix B coefficient build-up.
 
-Written for the independent verification (validation/reports/f16-verification.md, V2) from the
+Written from the
 equations as printed in TP 1538 Appendix B (PDF pp.43-46), without reference to the repository's
 build-up code. Only the Table III *data* are taken from the repository's benchmark case
 (validation/benchmarks/cases/nguyen1979.f16.tp1538-table3.json); V1 checks those separately.
@@ -11,7 +11,7 @@ delta_r > 0 left yaw; nondimensional rates p_hat = p b / 2V, q_hat = q cbar / 2V
 r_hat = r b / 2V. Moments are about 0.35 cbar (x_cg,ref); x_cg is a fraction of cbar.
 
 Interpolation: TP 1538 does not state it. Multilinear interpolation in the tabulated variables,
-holding the end value outside a table's range (an assumption, see the report, Part 1 V2).
+holding the end value outside a table's range (an assumption).
 """
 
 from __future__ import annotations

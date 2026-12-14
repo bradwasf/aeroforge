@@ -1,8 +1,6 @@
 """Independent verification of T22-06 airfoil import (PR #41, feat/airfoil-import 8e1d24a).
 
-Expectations and tolerances were committed before any run, in
-``validation/reports/airfoil-import-verification.md`` Part 1 (IDs V1–V6 below). Results are
-in Part 2 of that report. Oracles: ``tests/_verify_airfoil_import_oracle.py`` (the verifier's
+Expectations and tolerances were committed before any run (IDs V1–V6 below). Oracles: ``tests/_verify_airfoil_import_oracle.py`` (the verifier's
 own NACA generator, spline LE and exact-curve properties), XFOIL 6.99 (opt-in binary), public
 UIUC files (opt-in network).
 
@@ -101,7 +99,7 @@ def _corpus() -> dict[str, tuple[bytes, np.ndarray, str, dict]]:
     c["tabs"] = (sel_txt.replace(" ", "\t").replace("NACA\t2412\tverifier", "NACA 2412 verifier")
                  .encode(), TRUTH, "table", {})
     # first run expected "selig"; the documented sniff rule labels tab-containing data "table"
-    # (coordinates were bitwise in that run) — label corrected, see report Part 2 note N-1
+    # (coordinates were bitwise in that run) — label corrected (note N-1)
     c["mixed_ws"] = (_text([r.replace(" ", " \t  ") for r in ROWS]).encode(), TRUTH, "table", {})
     c["bom_utf8"] = (b"\xef\xbb\xbf" + sel_txt.encode(), TRUTH, "selig", {})
     c["utf16le_bom"] = (b"\xff\xfe" + sel_txt.encode("utf-16-le"), TRUTH, "selig", {})
@@ -165,8 +163,7 @@ def test_v1_corpus_bitwise_and_normalisation(name):
 @pytest.mark.parametrize("fmt", ["selig", "xfoil_plain", "lednicer", "table"])
 @pytest.mark.parametrize("transform", [
     (1, 0, (0, 0)), (3.7, -12, (40, -7)),
-    # E-5 marker removed in fix round 1 of PR #41 (implementer; recorded in
-    # validation/reports/airfoil-import.md): normalisation now runs in a frame centred on the
+    # E-5 marker removed in fix round 1 of PR #41 (implementer): normalisation now runs in a frame centred on the
     # first point, so re-normalisation at |offset|/scale = 1e5 moves points by ~1e-14 c and
     # the verifier's 1e-12 bound holds; the strict xfail would otherwise fail as XPASS.
     (0.01, 9, (1e3, 2)),
@@ -839,10 +836,9 @@ def test_v5_tgap_error_follows_verifier_derivation(code):
 
 
 def test_va14_tgap_stated_estimate():
-    """VA-14 fixed in the documentation (fix round 1 of PR #41). Re-pointed by the implementer
-    (recorded in validation/reports/airfoil-import.md): the original assertion encoded the old,
-    wrong estimate |Δgap|·(½gφ)²/blend, which the fix removes. It now checks that the module doc
-    and the report state the verifier's formula, and that this formula bounds the measured miss
+    """VA-14 fixed in the documentation (fix round 1 of PR #41). Re-pointed by the implementer:
+    the original assertion encoded the old, wrong estimate |Δgap|·(½gφ)²/blend, which the fix
+    removes. It now checks that the module doc states the verifier's formula, and that this formula bounds the measured miss
     at blend 0.01 on NACA 9412 (equality to 1 % is test_v5_tgap_error_follows_verifier_derivation)."""
     p = normalise_coordinates(O.selig(O.Naca.parse("9412"), 100))[0]
     g0 = float(np.hypot(*(p[0] - p[-1])))
@@ -941,8 +937,7 @@ def test_e4_refined_input_restores_order(sp):
     {"op": "smooth", "x_from": 0.1, "x_to": 0.5, "surface": "upper"},
 ])
 def test_v6_unimplemented_edits_refused(edit):
-    """Changed in fix round 1 of PR #41 (implementer, recorded in
-    validation/reports/airfoil-import.md): these three ops were unimplemented at the verified
+    """Changed in fix round 1 of PR #41 (implementer): these three ops were unimplemented at the verified
     commit and were implemented in 753ff98 (follow-up). The test now asserts the honest
     counterpart: no ``edit_not_implemented`` refusal, finite coordinates, and the op's own
     diagnostic."""
@@ -988,8 +983,8 @@ def test_v6_extreme_naca_refusals_match_documented_list():
 
 
 def test_va15_extreme_rule_beyond_24():
-    """VA-15 fixed in the documentation (fix round 1 of PR #41). Re-pointed by the implementer
-    (recorded in validation/reports/airfoil-import.md): the original body asserted that these
+    """VA-15 fixed in the documentation (fix round 1 of PR #41). Re-pointed by the implementer:
+    the original body asserted that these
     sections *import*, but they are correctly refused (lower surface curls back past x = 0.05);
     the defect was the incomplete documented list. It now checks that they are refused with
     non_monotonic_surface and that the module doc lists them."""

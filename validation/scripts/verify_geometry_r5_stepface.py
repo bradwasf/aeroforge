@@ -1,4 +1,4 @@
-"""Round-5 verifier: exposed step face checks F1–F4 (§15.1) on whole wings.
+"""Round-5 verifier: exposed step face checks F1–F4 on whole wings.
 
 Usage: uv run python validation/scripts/verify_geometry_r5_stepface.py FAMILY START STOP OUT.json
 FAMILY: cases (V.CASES, START/STOP index the list) | camber | symcross (seeded, see
@@ -94,7 +94,7 @@ def check(ac, s, old) -> dict:
         n /= ar[:, None]
         inr = ar / sum(np.linalg.norm(p[:, (q + 1) % 3] - p[:, q], axis=1) for q in range(3))
         # offset 1e-6 m, but at most 1 % of the inradius: on a sliver (inradius down to
-        # 1.4e-8 m) a 1e-6 m offset probes beyond the triangle (§15.2, disclosed)
+        # 1.4e-8 m) a 1e-6 m offset probes beyond the triangle (disclosed)
         dl = np.minimum(1e-6, 0.01 * inr)[:, None]
         c = p.mean(axis=1)
         k = np.arange(len(st))

@@ -1,8 +1,6 @@
-"""Regression tests for the defects found by the independent verification of PR #35.
+"""Regression tests for defects VD-01 ... VD-15 in the NACA 6/6A and related generators.
 
-validation/reports/airfoil-families-verification.md, B.10 (VD-01 ... VD-10); resolutions in
-validation/reports/airfoil-families.md, "Implementer resolution of verification". Tolerances
-were fixed before these tests were run:
+Tolerances were fixed before these tests were run:
 
 * VD-01: x strictly increasing on each surface beyond the nose region (design §2.5), exactly;
   TE points (1, y_c(1) ± y_t(1)) to 1e-15; outside the TE blend the section equals the exact
@@ -326,7 +324,7 @@ def test_vd05_six_a_step_warning_states_the_measured_jump() -> None:
     y = n6.mean_line_6a_modified(xs, 1.0)[0]
     assert n6.SIX_A_ORDINATE_STEP == pytest.approx(y[1] - y[0], abs=1e-11)
     # the straight line lies above the scaled a = 0.8 curve: y jumps up by 5.908e-4 c_li
-    # (the verification report quotes it as curve minus line, -5.908e-4)
+    # (as curve minus line it is -5.908e-4)
     assert n6.SIX_A_ORDINATE_STEP == pytest.approx(5.908e-4, abs=5e-8)
     sec = n6.naca6("64A210")
     step = [w for w in sec.warnings if "ordinate step" in w]
@@ -353,7 +351,7 @@ def test_vd06_non_monotone_surfaces_are_reported() -> None:
 
 
 # ==========================================================================================
-# Round 2 (verification report Part C.B): VD-11 ... VD-15. Tolerances fixed before running:
+# VD-11 ... VD-15. Tolerances fixed before running:
 # C2 weight identities exact; a corner is a one-sided angle difference that does not shrink with
 # h (a smooth join shrinks in proportion to h); displacement figures to 1e-12 relative at x = 1
 # and the documented sup to 1 %; ValueError for every invalid input.

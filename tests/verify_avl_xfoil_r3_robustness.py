@@ -1,14 +1,12 @@
 """Round-3 re-check: AVL output mapping (D8b, new D8c) and coincident separate surfaces (N1c).
 
-Expectations R3-2 and R3-7 in validation/reports/avl-xfoil-verification.md §16.1, written before
-these checks ran.
+Expectations R3-2 and R3-7 were written before these checks ran.
 
 * D8b: the retargeted trigger, two separate unmirrored fins 1e-12 m apart, makes AVL print NaN
   totals; the adapter must raise ``SolverError``.
 * D8c: AVL MRF numbers are written ``ES23.15`` (aoutmrf.f). gfortran prints NaN as ``NaN``,
   infinities as ``Infinity`` and any value with a three-digit exponent without the ``E``
-  (``1.234000000000000+100``, also ``1.5…-120``; checked with a two-line gfortran program,
-  §16.2). ``_NUM`` rejects all three, so the line is dropped. Only the total-force block is
+  (``1.234000000000000+100``, also ``1.5…-120``; checked with a two-line gfortran program). ``_NUM`` rejects all three, so the line is dropped. Only the total-force block is
   checked (D8b fix). The other blocks are probed here by injecting each token into one line of
   a real AVL record and normalising it with the real case. Acceptable: ``SolverError``, a
   correct parse, or the non-finite quantity named by a non-generic flag. A raw exception,
@@ -284,7 +282,7 @@ def test_n1c_coincident_surfaces_rejected_regular_or_named(single, dy, partial, 
 
 
 def test_n1c_partial_overlap_side_force(single):
-    # Added after measurement (§16.3): at 1e-4 m the partial pair meets the pre-registered
+    # Added after measurement: at 1e-4 m the partial pair meets the pre-registered
     # CL/Cm criteria but its side force has the wrong sign (CY +0.28 vs single −0.100).
     r = _attempt(_fin_pair(1e-4, partial=True))
     if isinstance(r, (SolverError, SolverInputError)):

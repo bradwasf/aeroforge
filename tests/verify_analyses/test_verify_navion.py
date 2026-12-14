@@ -1,9 +1,10 @@
-"""Independent recomputation of the Navion comparisons in validation/reports/analyses.md §8
-from data/reference/navion/source-data.json, plus source-hygiene checks.
+"""Independent recomputation of the Navion comparisons of
+validation/scripts/analyses_navion_reference.py from data/reference/navion/source-data.json,
+plus source-hygiene checks.
 
 Tolerances, fixed BEFORE the first run:
 
-* recomputed numbers vs numbers printed in the report: half a unit of the last printed digit
+* recomputed numbers vs the previously printed numbers: half a unit of the last printed digit
   (Ixx to 0.5 kg·m², errors to 0.05 %, %MAC values to 0.05 %MAC);
 * checks against source tables: propagated printed precision (stated per test);
 * unit conversions: exact definitions, 1e-12 relative.

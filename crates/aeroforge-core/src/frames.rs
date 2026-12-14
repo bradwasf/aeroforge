@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn geodetic_round_trip_grid_report() {
-        // Deterministic sweep for the validation report: max ECEF position error of
+        // Deterministic sweep: max ECEF position error of
         // geodetic → ECEF → geodetic → ECEF. Spec tolerance 1 mm.
         let mut worst: f64 = 0.0;
         let mut worst_h: f64 = 0.0;

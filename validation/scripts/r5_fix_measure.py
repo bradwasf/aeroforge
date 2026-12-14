@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-5 fixes (report §20): slip rates and cost of the declared verdict after round 5.
+"""Round-5 fixes: slip rates and cost of the declared verdict after round 5.
 
 * ``slip``: re-runs the round-5 verifier's own harness (:mod:`r5_slip_rates`: its F1–F3
   families, seeds and exact classifier :mod:`r5_exact`, plus the implementer's three round-4

@@ -1,8 +1,7 @@
 """Round-2 independent verification (T23, PR #38 at ec0a095): store, extraction, transactions.
 
 Every key is a throwaway generated at run time; nothing is written outside pytest temporary
-directories. Strict xfails name the round-2 defect IDs (R2-…) of
-``validation/reports/components-verification.md``.
+directories. Strict xfails name their defect IDs (R2-…).
 """
 
 from __future__ import annotations

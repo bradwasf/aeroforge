@@ -1,6 +1,6 @@
 """Verification of the NACA 6/6A generator (T22-01; docs/design/airfoil-workspace.md §7.1).
 
-Tolerances (fixed before the checks were run; see validation/reports/airfoil-families.md):
+Tolerances (fixed before the checks were run):
 
 * naca456 oracle, thickness forms, identical stations, oracle's achieved t/c:
   ``|Δy| ≤ 1e-6 c`` after allowing the oracle's own station error. naca456 locates each station
@@ -326,7 +326,7 @@ def record_exceedances() -> dict:
             "Stations where a published table is missed by more than its section 7.1 tolerance "
             "(docs/design/airfoil-workspace.md), with the measured |deviation| (chord units, or "
             "slope). Recorded, not tolerated: test_published_table requires exactly these "
-            "stations and values. Analysis: validation/reports/airfoil-families.md."
+            "stations and values."
         ),
         "generated_by": "uv run python tests/test_airfoil_naca6.py --record",
         "checks": checks,

@@ -1,5 +1,4 @@
-"""Whole-wing validity and how an invalid wing is reported (verification R4-G1, R4-G3, R4-G4;
-validation/reports/geometry-verification.md §13–§14).
+"""Whole-wing validity and how an invalid wing is reported (R4-G1, R4-G3, R4-G4).
 
 R4-G1: the joint checks only see adjacent panels, so a wing whose panels pass through each
 other away from a joint used to report a volume and an error estimate. After lofting, every
@@ -47,7 +46,7 @@ def _gated(ac, s: MeshSettings | None = None):
 
 # the verifier's minimal reproducer: +y 3 m, then 100° up 0.4 m, then 230° (back and down)
 U_TURN = V._secs_panels([(0, 3.0), (100, 0.4), (230, 1.0)], foil="0012")
-# high-camber wings found by the implementer's seeded search (§14; the verifier's seeds 300133
+# high-camber wings found by the implementer's seeded search (the verifier's seeds 300133
 # and 300359 come from a generator that is not in the repository): every joint is valid, but
 # a later panel passes through an earlier one (900288), or the outboard panel of a symmetric
 # wing folds back through the mirrored half (900997)

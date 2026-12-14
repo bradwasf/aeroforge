@@ -1,8 +1,7 @@
 """Round-3 independent verification (T23, PR #38 at 0a0f8eb): the R2-L1/R2-L2 fixes, the
 wheel-set binscan exceptions and XFOIL/AVL published-licence notices as applied.
 
-Strict xfails name the round-3 defect IDs (R3-…) of
-``validation/reports/components-verification.md``. Real links run through ``ccwrap`` with the
+Strict xfails name their defect IDs (R3-…). Real links run through ``ccwrap`` with the
 host compiler (ld64 on macOS); the GNU ld counterparts were linked for real in ``gcc:14``
 (``validation/scripts/verify_components_r3_link_variants.sh``) and are checked here through the
 same argument logs and files.
@@ -296,7 +295,7 @@ def test_published_licence_eispack_lapack_and_toolchain_notices() -> None:
 
 
 def test_published_licence_numerical_recipes_claim_matches_the_build() -> None:
-    """Report §10.1 says AVL's matrix.f (LUDCMP/BAKSUB, NR-cited) is not compiled. The recorded
+    """The licence notes say AVL's matrix.f (LUDCMP/BAKSUB, NR-cited) is not compiled. The recorded
     AVL link logs show matrix-lapackdp.o (whose LUDCMP/BAKSUB wrap DGETRF/DGETRS) instead."""
     log = ROOT / ".tools/components-build/avl/macos-aarch64/arglog.txt"
     if not log.is_file():

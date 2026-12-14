@@ -248,7 +248,7 @@ def test_release_asset_urls_install_with_signature_and_hash_checks(
 
 def test_no_release_tag_or_workflow_exists_for_components() -> None:
     """Distribution policy: nothing was published. Local tags and the repository's workflow files only (the
-    GitHub release and run lists were checked with gh in the report)."""
+    GitHub release and run lists were checked with gh separately)."""
     tags = subprocess.run(
         ["git", "tag", "--list", "components-*"],
         cwd=ROOT,

@@ -1,7 +1,6 @@
 """Independent verification of ``CellSection`` (thin-walled single cell).
 
-Pre-registered in validation/reports/structures-verification.md Part 1 §1.3 (checks S1–S13 and
-the NASA example) before any of these tests was run. Oracles: tests/_verify_structures_oracles.py
+Checks S1–S13 and the NASA example were pre-registered before any of these tests was run. Oracles: tests/_verify_structures_oracles.py
 (exact rational arithmetic, no module code). Tolerances: 1e-12 relative for closed-form
 quantities, 1e-11 for shear flows, 1e-9 for translation by up to 1e3 widths and for the
 conditioning-amplified adversarial geometry.
@@ -352,7 +351,7 @@ def _props(s: CellSection):
 
 
 def _close(p1, p0, tol):
-    """Compare _props tuples; Ixz (index 3) relative to max(Izz, Ixx) (Part 1 §1.2)."""
+    """Compare _props tuples; Ixz (index 3) relative to max(Izz, Ixx)."""
     imax = max(abs(p0[1]), abs(p0[2]))
     for i, (a, b) in enumerate(zip(p1, p0, strict=True)):
         ref = imax if i == 3 else abs(b)

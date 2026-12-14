@@ -1,6 +1,6 @@
 """Monte Carlo statistics and the optimisation workspace through the service, the graph, HTTP
-and MCP: pre-registered cases M6–M8 and O1 (graph), O3–O6
-(validation/reports/mc-optimisation-preregistration.md), plus definition checks and policy."""
+and MCP: pre-registered cases M6–M8 and O1 (graph), O3–O6, plus definition checks and
+policy."""
 
 from __future__ import annotations
 

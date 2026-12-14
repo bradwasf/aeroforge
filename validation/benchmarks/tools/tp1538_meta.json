@@ -5,7 +5,7 @@
   "title": "F-16-class fighter low-speed aerodynamic data used in simulation (NASA TP 1538 Table III)",
   "category": "aircraft",
   "status": "reference_only",
-  "status_note": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are checked in validation/reports/f16-reference.md.",
+  "status_note": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are compared in tests/test_f16_tp1538.py.",
   "source": {
    "key": "NGUYEN-TP1538",
    "citation": "L. T. Nguyen, M. E. Ogburn, W. P. Gilbert, K. S. Kibler, P. W. Brown, P. L. Deal, Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability, NASA TP 1538, Langley Research Center, December 1979",

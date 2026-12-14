@@ -1,9 +1,9 @@
-"""Round-6 verifier (§17): the R5-G3 B-rep step face (B1–B3, B5).
+"""Round-6 verifier: the R5-G3 B-rep step face (B1–B3, B5).
 
 Each case runs ``validation/scripts/verify_geometry_r6_cad_obs.py`` in a fresh ``python -I``
 process (OCP can SIGSEGV; exit 139 is reported as a failure of that case, never a crash of
 pytest). Exact reference: |D₁ △ D₂| of the mesh's own C₁, C₂ rings
-(``verify_geometry_r6_oracle.sym_diff_area``). Criteria fixed in §17.1.
+(``verify_geometry_r6_oracle.sym_diff_area``). Criteria fixed before running.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def test_b2_step_face_adds_no_volume_and_cad_volume_matches_the_documented_surfa
 def test_b3_b5_small_scale_falls_back_with_a_warning_to_a_valid_strip_solid(name):
     """At 1e-3 scale (spans of a few mm) these joints do not sew into one closed shell
     (2 free edges): the documented fallback (warning, ruled strip, valid solid). Recorded as
-    a limitation (§17.3 B5), not a defect: the fallback is warned and the solid is valid."""
+    a limitation (B5), not a defect: the fallback is warned and the solid is valid."""
     r = _case(name, 1e-3, 0)
     assert not _stepped(r) and r["build_error"] is None
     assert any("2 free edges" in w for w in r["warnings"]), r["warnings"]

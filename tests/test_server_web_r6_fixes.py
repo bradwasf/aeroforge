@@ -1,5 +1,4 @@
-"""Implementer regression tests for the round-5 re-check's RW12-RW16 and the §12.4 observations
-(``validation/reports/web-verification.md`` §12 and §13).
+"""Implementer regression tests for RW12-RW16 and the related observations.
 
 The verifier's tests are in ``tests/verify_web_r5_*.py``. The tests here pin the fixes beyond
 them: the event-log repair's input handling (RW12, RW13), files it may touch (RW14), the
@@ -559,7 +558,7 @@ def test_o15_the_server_start_up_warning_is_escaped(tmp_path):
 
 # =========================================================================================
 # O9, O18 — Linux default ACLs and getxattr errors (synthetic xattrs; real kernel ACLs were
-# checked in a python:3.13-slim container, §13.4)
+# checked in a python:3.13-slim container)
 # =========================================================================================
 USER_OBJ, USER, GROUP_OBJ, GROUP, MASK, OTHER = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
 U = 0xFFFFFFFF

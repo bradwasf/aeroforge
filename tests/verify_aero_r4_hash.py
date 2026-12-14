@@ -1,7 +1,6 @@
 """Round-4 re-check, N2: does every change that alters a result change ``inputs_hash``?
 
-Independent reviewer. Expectations were committed before running
-(validation/reports/aero-adapters-verification.md, "Round-4 re-check", N2 items (a)–(h)).
+Independent reviewer. Expectations (N2 items (a)–(h)) were committed before running.
 Each test makes one change with ``monkeypatch``, builds the same small aero table before and
 after, checks that the table output did change (sanity, asserted first where the change is
 meant to alter a result) and then requires a different ``inputs_hash``. Defects are strict

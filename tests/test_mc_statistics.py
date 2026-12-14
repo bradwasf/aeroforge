@@ -1,5 +1,5 @@
 """Monte Carlo statistics (aeroforge.service.mc_stats): unit checks, the pre-registered cases
-M1–M5 (validation/reports/mc-optimisation-preregistration.md) and mutation checks."""
+M1–M5 (tests/_mc_cases.py) and mutation checks."""
 
 from __future__ import annotations
 

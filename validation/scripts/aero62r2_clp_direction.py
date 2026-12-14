@@ -1,7 +1,7 @@
 # Study script for #62 round 2 (branch fix/avl-xfoil-accuracy). Run from the repository root:
 #   uv run --extra aero python validation/scripts/aero62r2_clp_direction.py OUT.json
-# Protocol: validation/reports/aero62-r2-preregistration.md §3 (an isolating experiment for each
-# failing cross-validation comparison; no tolerance or verdict rule changes).
+# Protocol: an isolating experiment for each failing cross-validation comparison; no tolerance
+# or verdict rule changes.
 """Tapered-wing Cl_p (the one failing AVL <-> AeroSandbox comparison): which refinement moves it.
 
 From the cross-validation L4 lattice (16 x 16 per section panel) refine only the chordwise or only

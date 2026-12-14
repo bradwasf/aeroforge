@@ -1,5 +1,5 @@
-"""Round-3 re-check of ba3866f: lazy candidates, the slack factor, diagonal Qc/R (report §15,
-items 3, 4c, 5). Expectations were committed before these tests were run (report §15.1).
+"""Round-3 re-check of ba3866f: lazy candidates, the slack factor, diagonal Qc/R (items 3,
+4c, 5). Expectations were committed before these tests were run.
 """
 
 from __future__ import annotations
@@ -214,7 +214,7 @@ def _is_strict_ancestor(a, b):
 
 
 def test_slack_rule_was_committed_before_its_results():
-    """3a, retargeted in round 4 (report §17.1 item 5, §17.3). Originally a strict xfail
+    """3a, retargeted in round 4. Originally a strict xfail
     asserting ``_is_strict_ancestor(rule, results)``, which tests git history and could never
     flip; the defect (an unsupported pre-registration claim) was fixed by correcting the wording
     (round 3). The test now asserts the fact the corrected wording states: the rule and its
@@ -260,7 +260,7 @@ def _fix():
 
 def test_gnss_r_is_psd_or_rejected():
     """5: NaN σ is rejected by the strict rule at gnss_events. A negative σ was squared and
-    accepted silently (nit N1); adapted by the implementer in round 3 (report §16): it is now
+    accepted silently (nit N1); adapted by the implementer in round 3: it is now
     rejected with a ValueError, consistent with InsNoise."""
     with pytest.raises(CovarianceError):
         gnss_events(_fix(), GnssModel(position_sigma=(np.nan, 1.0, 1.0)))
@@ -283,7 +283,7 @@ def test_scalar_aiding_variances_from_sigma():
         altitude_events(smp, np.nan)
     with pytest.raises(ValueError, match="non-finite"):
         heading_events(smp, np.nan)
-    # nit N1 (fixed in round 3, report §16): a negative sigma is rejected, not squared silently
+    # nit N1 (fixed in round 3): a negative sigma is rejected, not squared silently
     with pytest.raises(ValueError, match="must be >= 0"):
         altitude_events(smp, -3.0)
     with pytest.raises(ValueError, match="must be >= 0"):

@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-6 re-check (report §21, item 5): cost of the "every k" variant (``r6_slip.EVERY_K``)
+"""Round-6 re-check (item 5): cost of the "every k" variant (``r6_slip.EVERY_K``)
 against the adopted ``k ∈ {2, 4, 8, n−1}`` on the ESKF's Van Loan ``Q_d``. Same method as
 ``r6_cost.py``: random order per round, min of 9, 8 rounds, ratios only.
 

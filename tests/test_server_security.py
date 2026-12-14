@@ -1,4 +1,4 @@
-"""Regression tests for the HTTP security fixes (verification report D1–D4, D10, D13).
+"""Regression tests for the HTTP security fixes (D1–D4, D10, D13).
 
 Unit level: the guard (Host, Origin, token, content type, body size) through the ASGI app,
 the token file, the listener binding. Live level: a real ``aeroforge-server`` subprocess on a
@@ -758,7 +758,7 @@ def test_live_server_attacks_and_restart(tmp_path):
 
 
 def test_live_start_up_launch_link_is_single_use_and_holds_no_token(tmp_path):
-    """RS2 (verification §9) and RW2 (web-verification §6.3): with stdout redirected to a file,
+    """RS2 and RW2: with stdout redirected to a file,
     the log holds neither the token nor a launch code, only the path of the owner-only
     launch-link file. The link there holds a code, never the token; the code is exchanged once
     for the token (UI Origin only), then refused."""

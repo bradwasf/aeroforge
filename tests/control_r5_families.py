@@ -1,4 +1,4 @@
-"""Loop families and the module-vs-oracle comparison of the round-5 re-check (report §18).
+"""Loop families and the module-vs-oracle comparison of the round-5 re-check.
 
 Not a test module. Written by the round-5 verifier; used by the scratch fuzz driver (all
 loops) and by ``tests/verify_control_r5_margins.py`` (a gate-sized subset). Every loop is a

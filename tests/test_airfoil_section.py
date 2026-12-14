@@ -126,7 +126,7 @@ def test_section_properties_converge_to_exact_integrals(code):
     observed order ≥ 2 between successive levels while above 1e-12 (the spline is O(h⁴) away
     from the nose, the nose limits it; Green's integrals of the spline are exact).
 
-    Changed after the first run (validation report): the per-step order check holds for the
+    Changed after the first run: the per-step order check holds for the
     symmetric section only. A cambered NACA section's mean line has a curvature jump at x = p,
     and the spline's local error there depends on where the jump falls between nodes, so single
     doublings are erratic (2412 ixx: 1.66e-7 → 1.53e-7 from 50 to 100 intervals). For the
@@ -233,7 +233,7 @@ def test_blunt_te_cfd_hint():
     dc = next(x for x in rc.diagnostics if x.code == "cfd_te_topology")
     assert dc.data["te"] == "sharp"
     # open NACA TE: gap = 2·y_t(1) = 2·5t·Σaᵢ = 0.0211·t → 0.00084 c for t = 0.04 (< 1e-3);
-    # the first version used 0006 (0.00127 c), a wrong premise (validation report)
+    # the first version used 0006 (0.00127 c), a wrong premise
     thin = naca("0004", 60).selig()
     rt = import_airfoil(_js(thin))
     dt = next(x for x in rt.diagnostics if x.code == "cfd_te_topology")

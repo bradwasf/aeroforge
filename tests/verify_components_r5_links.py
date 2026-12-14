@@ -6,7 +6,7 @@ solver-recipe-style compile and link lines through ``ccwrap`` (plus one-call com
 archive (must be refused) and once with only declared ones (must be accepted).
 ``verify_components_r5_map_paths.sh`` links archives in directories whose paths hold
 parentheses and spaces. The same scripts were run on GNU ld in ``gcc:14 --network none``
-(report §15, B5.1/B5.2); here the host's ld64 runs them on every gate.
+(B5.1/B5.2); here the host's ld64 runs them on every gate.
 """
 
 from __future__ import annotations

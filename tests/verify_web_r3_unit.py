@@ -1,6 +1,6 @@
-"""Focused re-check of RW1-RW6 (web-verification.md §8): in-process tests.
+"""Focused re-check of RW1-RW6: in-process tests.
 
-Expectations F1-F3, F9, F10 and F12 are in ``validation/reports/web-verification.md`` §8.1,
+Expectations F1-F3, F9, F10 and F12 were
 written and committed before these tests ran. A confirmed defect is a strict xfail named with
 its ``RW`` id. No test prints a token.
 """
@@ -144,7 +144,7 @@ def test_f2_property_no_code_is_accepted_twice():
 @pytest.mark.parametrize("mutant", MUTANTS, ids=lambda m: m.__name__)
 def test_f2_property_test_catches_each_weaker_fix(mutant):
     """F2: the same programs find a double acceptance in each mutant, the floor's removal
-    included (which the implementer's random walk did not catch, §7.1)."""
+    included (which the implementer's random walk did not catch)."""
     found = next((m for s in SEEDS if (m := _run_program(mutant, s))), None)
     assert found is not None, f"{mutant.__name__} survived {len(SEEDS)} programs"
 
@@ -279,7 +279,7 @@ def test_f9_fact_a_writable_parent_lets_dist_be_swapped_after_the_check(tmp_path
     whoever can write web/ can rename dist and plant another UI afterwards, and the server
     serves it on its own origin (the launch origin).
 
-    RW8 retarget (implementer, web-verification.md §9): this fact pinned the defect, so the fix
+    RW8 retarget (implementer): this fact pinned the defect, so the fix
     inverts it. A world-writable web/ is now refused; with web/ restored, the same swap (done
     here by the user, who can always write web/) is no longer served: the server serves the
     pinned inode and answers 503 once dist is replaced."""

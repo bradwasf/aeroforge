@@ -126,8 +126,7 @@ def normalise_with(p: np.ndarray, le: np.ndarray) -> np.ndarray:
 
 # ----------------------------------------------------------------------------------------
 # analytic LE and exact properties (float64; first derivatives by complex step, exact to
-# round-off; the verifier cross-checked analytic_le once against a 30-digit mpmath solution,
-# see the verification report)
+# round-off; the verifier cross-checked analytic_le once against a 30-digit mpmath solution)
 # ----------------------------------------------------------------------------------------
 _H = 1e-30
 

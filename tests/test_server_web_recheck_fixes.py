@@ -1,5 +1,4 @@
-"""Implementer regression tests for the combined web + service re-check, RW1-RW6
-(``validation/reports/web-verification.md`` §6.3 and §7).
+"""Implementer regression tests for the web + service items RW1-RW6.
 
 The verifier's own tests for these items are in ``tests/verify_web_recheck_*.py``. The tests
 here pin the fixes beyond them: the replay state's invariant under arbitrary clock steps (RW1),

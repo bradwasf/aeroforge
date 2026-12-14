@@ -1,6 +1,6 @@
 """Round-4 re-check of VD-16 (extended), the MAX_COUNT cap, VD-17 and the NACA TN 1546 Table II
-printed check (report Part E). Expectations and tolerances were committed before these tests
-were run (Part E.A, commit a2afe53). Defects are strict xfails that name the defect ID.
+printed check. Expectations and tolerances were committed before these tests
+were run (commit a2afe53). Defects are strict xfails that name the defect ID.
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ def test_R4_V2_extended_probe_matrix_measured() -> None:
 
 
 # VD-19 (Minor, fixed for #43): the PR says "every public numeric function in aeroforge.airfoil validates
-# through" finite_array, and report §14.2 "every public generator, mean-line, basis and fit
+# through" finite_array, and a later claim "every public generator, mean-line, basis and fit
 # function". These public callables were not converted (300 of 2124 probes, NOT_OK above). One
 # minimal reproducer each; the expected behaviour is a ValueError naming the parameter.
 VD19 = {

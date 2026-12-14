@@ -1,8 +1,7 @@
 """Round-2 verification of the CPACS importer against TiGL 3.5.0 (verify/geometry-import-r2).
 
 Expectations E7 (GI-V6, exact component-segment η) and E8 (GI-V7, orientation bound covers the
-whole section) were committed before running (validation/reports/
-geometry-import-verification.md §R2.1). Fixtures are the verifier's own
+whole section) were committed before running. Fixtures are the verifier's own
 (`data/geometry_import_verify/r2/cpacs/make_fixtures.py`); the oracle JSON files were written by
 TiGL 3.5.0 (reports "3.5.0-rc1"; Apache-2.0; osx-64 micromamba environment in a scratch
 directory, run under Rosetta) with `tigl_oracle_r2.py`. Set AEROFORGE_TIGL_PYTHON to a Python

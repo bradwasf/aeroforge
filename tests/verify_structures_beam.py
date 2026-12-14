@@ -1,8 +1,7 @@
 """Independent verification of ``solve_cantilever`` (Euler–Bernoulli bending, additive shear
 deflection, St Venant twist).
 
-Pre-registered in validation/reports/structures-verification.md Part 1 §1.4 (B1–B8) before
-any of these tests was run. Oracle: exact rational piecewise-polynomial integration
+Checks B1–B8 were pre-registered before any of these tests was run. Oracle: exact rational piecewise-polynomial integration
 (tests/_verify_structures_oracles.py, ``cantilever``). Meshes, loads and stiffnesses are
 dyadic, so the float input equals the rational one. Tolerance 1e-12 relative to the largest
 magnitude of each quantity along the beam.
@@ -200,7 +199,7 @@ def test_B5_stepped_stiffness_mixed_loads():
 @pytest.mark.parametrize("n", [4, 16])
 def test_B6_cosine_load(n):
     """p = cos(k y), k = π/(2L): M(y) = (L − y)/k − cos(ky)/k², S₀ = 1/k, M₀ = L/k − 1/k²,
-    θ(L) = (L²/(2k) − 1/k³)/EI, w(L) = (L³/(3k) − 1/k⁴)/EI (derived in the report)."""
+    θ(L) = (L²/(2k) − 1/k³)/EI, w(L) = (L³/(3k) − 1/k⁴)/EI (by direct integration)."""
     Lf, ei = 2.0, 1536.0
     k = math.pi / (2 * Lf)
     y = np.linspace(0.0, Lf, n + 1)

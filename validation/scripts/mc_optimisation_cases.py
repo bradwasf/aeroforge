@@ -1,5 +1,5 @@
-# Measured values of the pre-registered Monte Carlo and optimisation cases
-# (validation/reports/mc-optimisation-preregistration.md). Run from the repository root:
+# Measured values of the pre-registered Monte Carlo and optimisation cases. Run from the
+# repository root:
 #   uv run python validation/scripts/mc_optimisation_cases.py validation/reports/mc-optimisation-results.json
 # The tests (tests/test_mc_statistics.py, test_optimiser_core.py, test_mc_optimisation_service.py,
 # test_optimisation_openmdao_oracle.py) assert the tolerances on the same case functions.

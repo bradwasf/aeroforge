@@ -1,11 +1,11 @@
 """Independent verification of the benchmark scorer and stored scores (PR #32).
 
-Tolerances T7-T11 fixed in validation/reports/benchmarks-verification.md §0 before checking.
+Tolerances T7-T11 were fixed before checking.
 Statistics are recomputed here with independent code from the stored per-point predictions;
 NeuralFoil is re-run directly through AeroSandbox (not through score.py or the adapter).
 Confirmed defects were ``xfail(strict=True)`` with their defect ID. After the fixes (schema /2,
 re-scored results) D1-D5, D7 and D8 run normally; D6's original test stays a strict xfail because
-it encodes the report's former "roughly 4 %" claim, which the data contradict (see its reason).
+it encodes a former "roughly 4 %" claim, which the data contradict (see its reason).
 """
 
 from __future__ import annotations
@@ -71,10 +71,10 @@ def _stall_alpha() -> dict[tuple[str, str], float]:
 
 # ---- T7: recompute the reported statistics ----------------------------------------------------
 
-# (quantity, selector, n, bias, rms) as printed in validation/reports/benchmarks.md §4; compared at
-# the printed precision (half a unit in the last printed digit). Updated for the revised report
-# (D1-D8 fixes): Report 586 rows are now split into scored (R_e >= 1.7 M alpha_l0, cm_ac) and
-# reference-only rows (§4.2); the TM-4074 rows are unchanged.
+# (quantity, selector, n, bias, rms) at a fixed printed precision; compared at that precision
+# (half a unit in the last printed digit). Updated for the D1-D8 fixes: Report 586 rows are now
+# split into scored (R_e >= 1.7 M alpha_l0, cm_ac) and reference-only rows; the TM-4074 rows are
+# unchanged.
 REPORTED_2D = [
     ("cl", "pre", 130, "+0.036", "0.056"), ("cl", "a4", 31, "+0.003", "0.012"),
     ("cl", "a8_12", 27, "+0.059", "0.063"), ("cl", "post", 14, "+0.41", "0.45"),
@@ -300,14 +300,14 @@ def test_d4_report586_slope_and_drag_carry_facility_uncertainty_or_restriction()
     assert n >= 1  # not vacuous (61 values on the current data, none scored)
 
 
-@pytest.mark.xfail(strict=True, reason="defect D6 (claim fixed in the report): this test encodes "
-                   "the report's former claim that NeuralFoil c_l_alpha is 'roughly 4 %' above "
+@pytest.mark.xfail(strict=True, reason="defect D6 (claim withdrawn): this test encodes "
+                   "the former claim that NeuralFoil c_l_alpha is 'roughly 4 %' above "
                    "TM-4074; the measured excess is 5.6-8.7 % at Re 2-6 M, so the claim must keep "
-                   "failing. The corrected report text is checked by "
+                   "failing. The stored lift-slope diagnostic is checked by "
                    "test_d6_report_quotes_the_measured_slope_excess")
 def test_d6_neuralfoil_slope_excess_over_tm4074_is_about_4_percent():
     # NeuralFoil slopes (fit -4..6 deg, M 0.15, N 9 / xtr 0.05) recomputed by the verifier with
-    # AeroSandbox 4.2.10 / NeuralFoil 0.3.3 (scratch script recorded in the report §3); TM-4074
+    # AeroSandbox 4.2.10 / NeuralFoil 0.3.3 (scratch script); TM-4074
     # slopes are least squares over the tabulated |alpha| <= 6 deg points.
     ratios = {"table-I.re-2.00e6": 0.1102 / 0.1031, "table-I.re-3.94e6": 0.1119 / 0.1034,
               "table-I.re-5.97e6": 0.1128 / 0.1068, "table-IX.re-2.00e6": 0.1136 / 0.1045,
@@ -339,7 +339,7 @@ def test_d8_outputs_state_omitted_quantities_and_wing_assumptions():
 
 
 def test_d6_report_quotes_the_measured_slope_excess():
-    """After the D6 fix: the report quotes the scorer's lift-slope diagnostic, which reproduces
+    """After the D6 fix: the stored results carry the scorer's lift-slope diagnostic, which reproduces
     the verifier's ratios (hard-coded above, 4 significant figures each) to 1e-3."""
     doc = json.loads((RES / "neuralfoil.json").read_text(encoding="utf-8"))
     got = {d["dataset"]: d["ratio"] for d in doc["diagnostics"]["lift_slope_vs_measured"]}

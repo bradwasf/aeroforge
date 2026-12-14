@@ -1,7 +1,6 @@
 """Independent verification of the XFLR5 plane importer (verify/geometry-import, PR #42).
 
-Expectation X1 was committed before running (validation/reports/
-geometry-import-verification.md §1). The expected geometry comes from `_xflr5_surfaces`, the
+Expectation X1 was committed before running. The expected geometry comes from `_xflr5_surfaces`, the
 verifier's own port of the XFLR5 v6 surface construction. It was translated into Python from
 reading the published source, XFLR5 trunk r1506 (no source text copied):
 - `Wing::computeGeometry` and `Wing::createSurfaces`: the developed span; panel i rotated

@@ -1,4 +1,4 @@
-"""Round-4 re-check (report §17, item 7): cost of the round-3 declared verdict
+"""Round-4 re-check (item 7): cost of the round-3 declared verdict
 (``_declared_decide``: candidate search + exact certificates) against the round-2 rule
 (``_declared``: candidate search only), on ESKF ``Q_d``.
 

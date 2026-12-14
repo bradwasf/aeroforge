@@ -1,5 +1,5 @@
-"""Fix round 6: the round-5 re-check's findings R5-1 … R5-7 (validation/reports/
-aero-adapters-verification.md, "Round-5 re-check"; docs/modules/aero-adapters.md, "Fix round 6").
+"""Fix round 6: findings R5-1 … R5-7 (the behaviour is documented in
+docs/modules/aero-adapters.md).
 
 Data: validation/reports/aero-r6-study.json (validation/scripts/aero_r6_study.py) and the
 re-merged validation/reports/aero-r5-low-ar-study.json. The verifier's own tests are

@@ -2,7 +2,7 @@
 
 ``RefExecutor`` below was written by the reviewer from docs/contracts/controller.md ONLY
 (no code shared with aeroforge.control.pid / contract). Where the contract is silent the
-choice made is marked ``# AMBIGUITY`` and listed in validation/reports/control-verification.md.
+choice made is marked ``# AMBIGUITY``.
 
 Tolerances (fixed before running):
 * executor parity: 1e-12 * max(1, |signal|) absolute per sample. The two implementations may
@@ -317,8 +317,7 @@ def test_pid_rejects_nan_settings():
         PIDGains(kp=1.0, u_max=float("nan"))
 
 
-# Was defect D7 (strict xfail) in validation/reports/control-verification.md;
-# fixed on feat/control, marker removed.
+# Was defect D7 (strict xfail); fixed on feat/control, marker removed.
 def test_executor_rejects_nan_telemetry():
     spec = json.loads(json.dumps(_KITCHEN))
     ex = ControllerExecutor(spec)

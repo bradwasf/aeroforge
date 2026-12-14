@@ -1,10 +1,9 @@
-"""Crazyflie 2.0 reference quadcopter: the pre-registered checks of
-``validation/reports/multirotor.md`` (A1–A8 verification, B1–B6 validation).
+"""Crazyflie 2.0 reference quadcopter: the pre-registered checks A1–A8 and B1–B6.
 
 Every reference value is read at run time from
 ``python/aeroforge/analyses/multirotor/crazyflie2_source_data.json`` (through
-:mod:`aeroforge.analyses.multirotor.crazyflie2`); tolerances are the ones registered in the
-report before the first run (commit 8b5269f) and are repeated here only to print pass/fail.
+:mod:`aeroforge.analyses.multirotor.crazyflie2`); tolerances are the ones registered
+before the first run (commit 8b5269f) and are repeated here only to print pass/fail.
 
 Run: ``uv run --all-extras python validation/scripts/multirotor_crazyflie2.py [out.json]``
 (default output ``validation/results/multirotor-crazyflie2.json``).
@@ -229,7 +228,7 @@ def validation() -> list[dict[str, object]]:
             "model_N": t_model,
             "rel": t_model / (t_tot / 4) - 1,
         }
-        # pre-registered cut: total thrust >= 10 g (no reason was recorded, report §1.2)
+        # pre-registered cut: total thrust >= 10 g (no reason was recorded)
         (excluded if t_tot < 0.010 * G0 else rows).append(row)
     worst = max(abs(r["rel"]) for r in rows)
     out.append(

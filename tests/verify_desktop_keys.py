@@ -1,4 +1,4 @@
-"""Throwaway updater keys and the release-build refusal (report §1.1, E1.19/E1.20).
+"""Throwaway updater keys and the release-build refusal (E1.19/E1.20).
 
 The design says release builds refuse test keys. The refusal keys on a marker in the public
 key's *untrusted comment*, which ``desktop/scripts/testkeys.py`` adds only to the string it

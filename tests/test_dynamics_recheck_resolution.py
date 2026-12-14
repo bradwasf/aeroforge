@@ -1,6 +1,6 @@
 """Implementer regression tests (Python surface) for the resolution of re-check findings R1-R6.
 
-See validation/reports/dynamics-verification.md §11. Expectations (written before the first run):
+Expectations (written before the first run):
 
 * R6: ``TrimResult`` exposes ``warnings`` (list of str), ``seed_attempts`` (int ≥ 1) and
   ``initial_alpha_used`` (float) equal to the core's JSON (``raw``); a normal trim has no warning.

@@ -1,7 +1,7 @@
 """Independent verification (T23, PR #38): agent/human tiers, HTTP router, request contents.
 
-Throwaway keys and CA only. The feat/service wiring (token guard = human session) is assessed
-in ``validation/reports/components-verification.md`` §B.7 from a throwaway local merge.
+Throwaway keys and CA only. The feat/service wiring (token guard = human session) was assessed
+separately from a throwaway local merge.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def test_router_human_routes_need_the_human_dependency() -> None:
     assert c.post("/api/components/list", json={}).status_code == 403  # dependency runs first
     assert [c for c in spy.calls if c != "installed"] == []
     # without require_session, the read routes have no authentication of their own: the
-    # service's global guard must cover them (feat/service LocalApiGuard does; report §B.7)
+    # service's global guard must cover them (feat/service LocalApiGuard does)
     assert c.get("/api/components").status_code == 200
 
 

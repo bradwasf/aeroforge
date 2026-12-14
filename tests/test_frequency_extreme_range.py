@@ -68,8 +68,8 @@ scaled by up to ``2^+-500``: every bit equal to main.
 The existing ``test_csolve_in_range_systems_bit_identical_to_pre_f1`` (PR #115) also covers
 pencils on main's unscaled path with row scales up to ``2^+-480``. The fix keeps main's bits on
 that path exactly where main's result passes the residual test; if some of those 3000 draws
-fail it, that test is restricted to the draws that pass, and the number left out is recorded
-in the validation report, with C1 asserted on them instead.
+fail it, that test is restricted to the draws that pass, and the number left out is recorded,
+with C1 asserted on them instead.
 """
 
 from __future__ import annotations
@@ -529,7 +529,7 @@ def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
 
 
 # ------------------------------------------------------------------------------------------
-# Item 2 (regression guards, added after the measurement in the validation report): the
+# Item 2 (regression guards, added after the measurement): the
 # estimates_only error estimate covers the exact error on extreme realisations
 # ------------------------------------------------------------------------------------------
 def _estimate_misses(A: np.ndarray, B: np.ndarray, C: np.ndarray, pts: np.ndarray) -> list:

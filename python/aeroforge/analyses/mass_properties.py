@@ -129,16 +129,20 @@ ROSKAM_RADII_AEROMATIC: Mapping[str, Sequence[tuple[float, float, float]]] = {
 }
 
 
-#: Model-form uncertainty evidence for the radius-of-gyration method, measured by
-#: validation/scripts/analyses_navion_reference.py:
-#: light-GA single-engine R̄x = 0.27 applied at the stated gross mass overpredicts the Navion roll
-#: inertia by +44.4 % (Suit, NASA TN D-6643, Table I) and +65.7 % (Teper, NASA CR-96008,
-#: Table X-A). One aircraft is a single benchmark, not a scatter statistic, so no 1σ fraction
-#: is derived from it; Iyy and Izz are unbenchmarked.
+#: Published comparison for the radius-of-gyration method, computed by
+#: validation/scripts/analyses_navion_reference.py: light-GA single-engine R̄x = 0.27 applied at
+#: the stated gross mass gives a Navion roll inertia 44.4 % above Suit (NASA TN D-6643, Table I)
+#: and 65.7 % above Teper (NASA CR-96008, Table X-A). The comparison is not like-for-like:
+#: aeromatic's R̄x applies to the empty aircraft, while both sources give loaded inertias. One
+#: aircraft gives no scatter statistic, so no 1σ fraction is derived from it; Iyy and Izz have no
+#: published comparison.
 RADII_OF_GYRATION_EVIDENCE = (
-    "radius-of-gyration method measured on one aircraft only: Navion Ixx error +44.4 % "
-    "(Suit TN D-6643) and +65.7 % (Teper CR-96008), validation/reports/analyses.md §8; "
-    "Iyy/Izz unbenchmarked; no 1σ statistic exists, so the uncertainty stays unquantified"
+    "radius-of-gyration method compared on one aircraft only, and not like-for-like: aeromatic's "
+    "light-GA R̄x applies to the empty aircraft, while Suit TN D-6643 Table I and Teper CR-96008 "
+    "Table X-A give loaded inertias; applied at the stated gross mass it puts the Navion Ixx "
+    "+44.4 % and +65.7 % above those values (validation/scripts/analyses_navion_reference.py); "
+    "Iyy/Izz have no published comparison; no 1σ statistic exists, so the uncertainty stays "
+    "unquantified"
 )
 
 
@@ -148,9 +152,11 @@ def estimate_inertia_radii_of_gyration(
     """Principal inertias (kg·m²) from nondimensional radii of gyration (aeromatic++ method).
 
     Products of inertia are not estimated (returned as 0). Accuracy: class-statistical; no
-    uncertainty band is given by the source. Measured accuracy (see
-    :data:`RADII_OF_GYRATION_EVIDENCE`): Ixx +44.4 % and +65.7 % against two published Navion
-    inertias — treat results as order-of-magnitude estimates only.
+    uncertainty band is given by the source. Published comparison (see
+    :data:`RADII_OF_GYRATION_EVIDENCE`): Ixx +44.4 % and +65.7 % above two published loaded Navion
+    inertias, a comparison that is not like-for-like (the method's radii apply to the empty
+    aircraft); the uncertainty is unquantified — treat results as order-of-magnitude estimates
+    only.
     """
     if vehicle_class not in ROSKAM_RADII_AEROMATIC:
         raise ValueError(

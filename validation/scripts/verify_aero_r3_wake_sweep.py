@@ -20,7 +20,7 @@ L   K at α 6°, flap 10°.
 Offsets d are in units of c_e = 1.185 m, the local wing chord at the flap's outboard edge.
 Quantities: flap ΔCm and ΔCL (deflected − undeflected run at the same resolution and offset),
 through the AeroForge adapter (``asb.liftingline``), so the reported flag is the adapter's own.
-Reference: spanwise_resolution 128. Criteria (written in the report before running):
+Reference: spanwise_resolution 128. Criteria (written before running):
 E-R4.1 err(N) ≤ 2 err(N, 1 c) for N = 8, 16, 32 at offsets ≥ 0.5 c; E-R4.2 err(8) ≤
 2 err(8, 3 c) at offsets ≥ 0.5 c; E-R4.4 |v64 − v128| ≤ ½ err(8, 1 c).
 

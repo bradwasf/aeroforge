@@ -1,7 +1,7 @@
 """Round-5 re-check of 00c3f86: the power-of-two rescaling (R4-D1/D2), the new certificates
-and the exact 2×2 test (R4-D4), and the corrected round-3 example (report §19, items 1, 2, 5).
+and the exact 2×2 test (R4-D4), and the corrected round-3 example (items 1, 2, 5).
 
-Expectations were committed before these tests were run (report §19.1).
+Expectations were committed before these tests were run.
 
 Oracles are exact and independent of the library (``validation/scripts/r5_exact.py``):
 rational LDLᵀ, a 2×2 feasibility test derived from the rank-one dual, and exact box checks.

@@ -1,11 +1,11 @@
-"""§17 U1: mesh outputs of a package tree (observation; run once per tree).
+"""U1: mesh outputs of a package tree (observation; run once per tree).
 
 ``python -I validation/scripts/verify_geometry_r6_hashes.py PKG_PARENT OUT.json``
 
 ``PKG_PARENT`` is put first on ``sys.path`` (a directory holding an ``aeroforge`` package),
 so the same script lofts with ``6f9054c``'s or ``1d19e5a``'s geometry modules. Per mesh:
 SHA-256, triangle count, per-component closed flag and tags, wetted areas and volumes.
-Cases: the example aircraft and the 33 r3 cases at 40/4 and 80/8 (68 meshes, §16.4), and
+Cases: the example aircraft and the 33 r3 cases at 40/4 and 80/8 (68 meshes), and
 the round-6 mirror family seeds 720000–720199 at 40/4.
 """
 

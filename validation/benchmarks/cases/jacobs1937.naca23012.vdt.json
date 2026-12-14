@@ -184,7 +184,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -205,7 +205,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -225,7 +225,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)"
     },
     {
      "name": "cd0_min",
@@ -244,7 +244,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -283,7 +283,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -365,7 +365,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -386,7 +386,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -406,7 +406,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)"
     },
     {
      "name": "cd0_min",
@@ -425,7 +425,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -464,7 +464,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -546,7 +546,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -567,7 +567,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -587,7 +587,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)"
     },
     {
      "name": "cd0_min",
@@ -606,7 +606,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -645,7 +645,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -727,7 +727,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -748,7 +748,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -768,7 +768,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)"
     },
     {
      "name": "cd0_min",
@@ -787,7 +787,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -826,7 +826,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -889,7 +889,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests; usable range per benchmarks-verification.md §4"
+     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests"
     },
     {
      "name": "a0",
@@ -908,7 +908,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a0 includes the empirical rectangular-tip correction a0'' = 0.96 a0' (R586 p.18, 'only approximately correct'); Report 824 p.30: two-dimensional LTPT lift slopes are higher than the VDT values of Report 669, cause unresolved; R586 a0 is 6-9 % below TM-4074 at matched Re. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -929,7 +929,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "c_lmax includes the empirical tip factor 1.03 (R586 p.18), raised to 1.07 in Report 669; the effective-Re convention fails at R_e < 3 M against TM-4074. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -949,7 +949,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)"
+     "use_note": "c_lopt is read from the VDT drag polar, which carries the support-interference drag bias (Report 669) and the effective-Re limits of c_lmax/c_dmin. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)"
     },
     {
      "name": "cd0_min",
@@ -968,7 +968,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "VDT support-interference variation not taken into account (R586 p.4); Report 669 Table III (same models, later corrections) gives c_d0min about 0.001 lower (e.g. NACA 0012 .0060 vs R586 .0069 at R_e about 8 M). Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "minimum section profile-drag coefficient"
     },
     {
@@ -988,7 +988,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests; usable range per benchmarks-verification.md §4"
+     "use_note": "effective Re below 1.7 M: R586 p.4 states only results above R_e 1.7 M are comparable in accuracy with the highest-R tests"
     },
     {
      "name": "x_ac",
@@ -1007,7 +1007,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "reference_only",
-     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects; benchmarks-verification.md §4)",
+     "use_note": "a.c. position is derived from moment-curve shapes, which R586 p.4 calls unreliable at low Reynolds number; not cross-checked against modern data. Not usable for validated domains or model-form uncertainty; kept as indicative trend data (Report 586 facility and correction effects)",
      "note": "coordinates of the aerodynamic centre from the quarter-chord point (p.4); positive direction not printed in this table; Report 669 Table III labels the same columns 'Ahead' and 'Above'"
     },
     {
@@ -1070,7 +1070,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
     },
     {
      "name": "a0",
@@ -1089,7 +1089,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -1110,7 +1110,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -1130,7 +1130,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
     },
     {
      "name": "cd0_min",
@@ -1149,7 +1149,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "minimum section profile-drag coefficient"
     }
    ]
@@ -1192,7 +1192,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
     },
     {
      "name": "a0",
@@ -1211,7 +1211,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "unit not printed in this table's header; per degree per Report 669 Table III header 'a0 (per deg.)' (same tunnel and data system) and the magnitude (0.094-0.113)"
     },
     {
@@ -1232,7 +1232,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -1252,7 +1252,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
     },
     {
      "name": "cd0_min",
@@ -1271,7 +1271,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "minimum section profile-drag coefficient"
     }
    ]
@@ -1314,7 +1314,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
     },
     {
      "name": "cl_max",
@@ -1334,7 +1334,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "annotation = printed superscript letter, the type of lift-curve peak A-D sketched in footnote 1"
     },
     {
@@ -1354,7 +1354,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)"
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
     },
     {
      "name": "cd0_min",
@@ -1373,7 +1373,7 @@
       "basis": "Report 586 states no numerical accuracy for Table I (p.4 gives only qualitative limits); unknown"
      },
      "use": "excluded",
-     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md §4)",
+     "use_note": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)",
      "note": "minimum section profile-drag coefficient"
     }
    ]

@@ -1,5 +1,5 @@
 # ruff: noqa: RUF002
-"""Round-4 fix (report §18): slip rate of the declared verdict, round 3 vs round 4.
+"""Round-4 fix: slip rate of the declared verdict, round 3 vs round 4.
 
 A *slip* is a matrix that is exactly certified to be farther than ``atol`` from every PSD
 matrix but is accepted (as ``not_excluded``). Matrices are classified **independently of the
@@ -12,13 +12,13 @@ Both verdicts run on the same matrices: round 3 is the library at ``4087c60`` (i
 
 Families:
 
-* ``verifier``: the verifier's 800-matrix family of §17.3 (4c), reproduced with the same seed
+* ``verifier``: the verifier's 800-matrix family (4c), reproduced with the same seed
   and the same sequence of random draws (587 certified infeasible).
 * ``positive_diagonal``: the same construction, but only matrices with ``Mᵢᵢ > atolᵢᵢ`` for
   every ``i`` are kept, so no certificate can come from a single variance (``eᵢ``) and the
   infeasibility is spread over several components. 93 % of the verifier family's infeasible
   matrices have a negative variance, which favours the 2×2 test.
-* ``spectral_gray``: the verifier's spectral family of §17.3 (4d; scalar ``atol = a``) restricted
+* ``spectral_gray``: the verifier's spectral family (4d; scalar ``atol = a``) restricted
   to the gray zone between ``λ_min(S) ≥ −a`` and ``λ_min(S) < −n·a`` (both decided exactly).
 
 Run: ``uv run python validation/scripts/r4_fix_slip_rate.py`` (writes

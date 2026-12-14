@@ -1,5 +1,5 @@
-"""Round-6 re-check (verifier): analysis of validation/reports/aero-r6-recheck.json under the
-rules committed in validation/reports/aero-adapters-verification.md, "Round-6 re-check".
+"""Round-6 re-check (verifier): analysis of validation/reports/aero-r6-recheck.json under
+rules committed before the run.
 
   uv run python validation/scripts/verify_aero_r6_recheck_analyse.py
 """

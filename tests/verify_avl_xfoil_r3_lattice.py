@@ -1,7 +1,7 @@
 """Round-3 re-check of the lattice study: D10 round-off floor, D9 indicator relabelling.
 
-Expectations R3-3 and R3-5 in validation/reports/avl-xfoil-verification.md §16.1, written before
-these checks ran. Reference numbers for D9 are the implementer's table (§15.1), reproduced here
+Expectations R3-3 and R3-5 were written before these checks ran. Reference numbers for D9 are
+the implementer's table, reproduced here
 with this worktree's AVL build; the tolerance (1 % relative per entry) was fixed beforehand.
 """
 
@@ -112,8 +112,8 @@ def _run(ac, nc, ns):
     return {k: float(o.values[k][0]) for k in ("CL", "CDi_trefftz", "CY_r", "Cl_r")}
 
 
-# implementer's §15.1 table: (chord step, span step, coupled 6x12 → 12x24, true error).
-# Round 4 (§18, R4-6): CY_r's coupled step follows the corrected §15.1 value, 1.442e-6 (was the
+# implementer's table: (chord step, span step, coupled 6x12 → 12x24, true error).
+# Round 4 (R4-6): CY_r's coupled step follows the corrected value, 1.442e-6 (was the
 # 1.40e-6 transcription slip, nit D9-r); the 1 % tolerance is unchanged.
 CLAIMED = {"CL": (-8.68e-4, 1.43e-3, 3.39e-4, -5.92e-4),
            "CDi_trefftz": (-1.71e-5, 2.38e-5, 2.28e-6, -1.23e-5),
@@ -137,7 +137,7 @@ def _measured(L, q):
 @pytest.mark.parametrize("q", list(CLAIMED))
 def test_directional_table_reproduces(tapered_levels, q):
     # R3-3: each entry within 1 % relative (pre-registered). Round 3 excluded CY_r's coupled
-    # step (then claimed 1.40e-6, measured 1.442e-6); since the §15.1 correction (R4-6) it is
+    # step (then claimed 1.40e-6, measured 1.442e-6); since the correction (R4-6) it is
     # checked here like every other entry, with the same 1 % criterion.
     got = _measured(tapered_levels, q)
     for i, (g, c) in enumerate(zip(got, CLAIMED[q], strict=True)):
@@ -147,7 +147,7 @@ def test_directional_table_reproduces(tapered_levels, q):
 @needs_avl
 @pytest.mark.slow
 def test_cy_r_coupled_step_matches_the_claim(tapered_levels):
-    # Round 4 (R4-6): the claim is the corrected §15.1 value, 1.442e-6 (round 3 hard-coded the
+    # Round 4 (R4-6): the claim is the corrected value, 1.442e-6 (round 3 hard-coded the
     # slipped 1.40e-6 and was a strict xfail). Same 1 % tolerance; measured 1.44204e-6.
     claim = CLAIMED["CY_r"][2]
     assert claim == 1.442e-6

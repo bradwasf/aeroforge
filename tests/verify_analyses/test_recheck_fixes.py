@@ -1,7 +1,6 @@
 """Re-check of the D1, D4–D11 fixes, the two rewritten verifier tests and the node versions.
 
-Tolerances, fixed BEFORE the first run (validation/reports/analyses-verification.md,
-"Re-check of fixes", expectations): algebraic identities 1e-12 relative; boundary probes at
+Tolerances, fixed BEFORE the first run: algebraic identities 1e-12 relative; boundary probes at
 ± 1e-9 relative; rounding bounds must contain exact-rational errors; report statements must
 equal the recomputed values to their printed digits.
 """

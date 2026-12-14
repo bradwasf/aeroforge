@@ -1,11 +1,11 @@
 """Independent re-check of RW9 (round 5): the ACL-aware UI tree check at 876f21e.
 
-Expectations F1-F3 are in ``validation/reports/web-verification.md`` §12.1, written and
+Expectations F1-F3 were written and
 committed before these tests ran. macOS tests use real ACLs: ``chmod +a`` for named principals,
 and the libc ACL API (``acl_set_link_np``) where ``chmod`` cannot express the entry (an unknown
 UUID, every permission bit one at a time, inheritance flags). Linux behaviour is checked with
 real kernel ACLs in a throw-away container (opt-in, ``AEROFORGE_VERIFY_DOCKER=1``) and, on every
-host, on the exact xattr bytes that kernel stored (captured in that run; see §12.2).
+host, on the exact xattr bytes that kernel stored (captured in that run).
 """
 
 from __future__ import annotations
@@ -500,7 +500,7 @@ def test_f2_real_unreadable_acl_fails_closed(tmp_path):
     # alone gives 503, test_f2_an_acl_that_cannot_be_read_fails_closed_everywhere). Never 200.
     with pytest.raises(PermissionError):
         os.stat(app)
-    # O17 retarget (implementer, web-verification.md §13): a PermissionError in Starlette's own lookup is now
+    # O17 retarget (implementer): a PermissionError in Starlette's own lookup is now
     # the documented 503 (was: Starlette's 401). Never 200 either way.
     assert c.get("/assets/app.js").status_code == 503
     assert any("cannot be checked" in p for p in uitree.dry_run_ui_dir(ui, code_dir=code))
@@ -517,7 +517,7 @@ def test_f2_real_unreadable_acl_fails_closed(tmp_path):
 def test_f2_acl_toggled_during_requests_never_serves_a_500(tmp_path):
     """Check-then-open race: a thread adds and removes an 'everyone allow write' entry while
     requests run. Each answer is 200 or 403; nothing crashes. (Only principals who can already
-    change the ACL, i.e. writers, can do this: §12.3.)"""
+    change the ACL, i.e. writers, can do this.)"""
     ui, code = _bundle(tmp_path)
     c = _client(tmp_path, pin_ui_dir(ui, code_dir=code))
     app = ui / "assets" / "app.js"
@@ -540,7 +540,7 @@ def test_f2_acl_toggled_during_requests_never_serves_a_500(tmp_path):
 
 
 # =========================================================================================
-# F3: Linux — the bytes a real kernel stored (python:3.13-slim container, §12.2)
+# F3: Linux — the bytes a real kernel stored (python:3.13-slim container)
 # =========================================================================================
 _KERNEL_BLOBS = {
     # named user 2000 rw-, mask rw-: the kernel lets uid 2000 write (checked by writing)
@@ -569,7 +569,7 @@ def test_f3_linux_parser_on_kernel_stored_xattrs(name):
 
 @pytest.mark.skipif(os.name == "nt", reason="uitree._check runs its owner, mode and ACL rules only on POSIX (uitree.POSIX): on Windows there are no mode or owner bits and the check is skipped by design")
 def test_f3_linux_default_acls_are_not_read(monkeypatch, tmp_path):
-    """Fact (Info, §12.3): only system.posix_acl_access is read. A default ACL on a directory
+    """Fact (Info): only system.posix_acl_access is read. A default ACL on a directory
     (which every file created in it inherits) passes the start-up check and the dry run; the
     files a rebuild creates then get 403 (shown with real kernel ACLs in the container run)."""
     asked: list[str] = []
@@ -584,7 +584,7 @@ def test_f3_linux_default_acls_are_not_read(monkeypatch, tmp_path):
     d.mkdir()
     assert uitree._acl_writers(d) == frozenset()
     assert asked == ["system.posix_acl_access"]
-    # O9 retarget (implementer, web-verification.md §13): a directory's default ACL is now read too (was: only
+    # O9 retarget (implementer): a directory's default ACL is now read too (was: only
     # the access ACL), and judged like the files it would create.
     asked.clear()
     uitree._check(d, (frozenset({ME}), False))
@@ -593,7 +593,7 @@ def test_f3_linux_default_acls_are_not_read(monkeypatch, tmp_path):
 
 @pytest.mark.skipif(os.environ.get("AEROFORGE_VERIFY_DOCKER") != "1",
                     reason="opt-in: runs a throw-away python:3.13-slim container "
-                    "(AEROFORGE_VERIFY_DOCKER=1); results recorded in §12.2")
+                    "(AEROFORGE_VERIFY_DOCKER=1)")
 def test_f3_linux_real_acls_in_a_container(tmp_path):
     docker = shutil.which("docker")
     assert docker
@@ -619,7 +619,7 @@ def test_f3_linux_real_acls_in_a_container(tmp_path):
     assert res["hide.request"].startswith("403")
     assert res["anc.pin"].startswith("refused")
     assert "access control list that lets uid 2000" in res["anc_sticky.pin"]
-    # O9 retarget (implementer, web-verification.md §13): the default ACL is refused at start-up and in the
+    # O9 retarget (implementer): the default ACL is refused at start-up and in the
     # dry run, consistently with the 403 its rebuilt files get (was: "pass" and []).
     assert res["dflt.pin"].startswith("refused") and "default access control list" in \
         res["dflt.pin"]

@@ -2,7 +2,7 @@
 
 Every key is a throwaway generated at run time (in memory, or by the rsign2 oracle in a pytest
 temporary directory that is deleted afterwards); no key is printed or committed. Strict xfails
-name the round-2 defect IDs (R2-…) of ``validation/reports/components-verification.md``.
+name their defect IDs (R2-…).
 """
 
 from __future__ import annotations

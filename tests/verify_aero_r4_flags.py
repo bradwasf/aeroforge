@@ -1,8 +1,7 @@
 """Round-4 re-check (independent reviewer): N1, N3 and N4 of the round-3 fixes.
 
-Expectations were committed before running (validation/reports/aero-adapters-verification.md,
-"Round-4 re-check"). Exact comparisons: 1e-9 relative + 1e-12 absolute. Defects are strict
-xfails named Q1, Q2, … (report table).
+Expectations were committed before running. Exact comparisons: 1e-9 relative + 1e-12
+absolute. Defects are strict xfails named Q1, Q2, ….
 """
 
 from __future__ import annotations

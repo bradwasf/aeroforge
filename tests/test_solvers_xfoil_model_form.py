@@ -1,7 +1,6 @@
 """XFOIL adapter regressions for verification defects D2 (coordinate normalisation) and D4
 (model-form uncertainty from Ladson, NASA TM-4074).
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md, "Implementer resolution").
 The Ladson reproduction uses the verifier's comparison procedure
 (tests/verify_avl_xfoil_xfoil.py ``ladson_metrics``) unchanged; this file checks that every
 re-measured error lies inside the band the manifest states for its regime.
@@ -110,7 +109,7 @@ def test_invalid_coordinates_are_rejected():
 @pytest.mark.parametrize("des", ["0012", "2412", "4412", "23012"])
 def test_xfoil_generator_ordinates_are_left_untouched(des):
     # XFOIL-paneled NACA ordinates are already normalised to XFOIL's own LE resolution, so the
-    # adapter must not perturb them (cross-validation values unchanged, report §1).
+    # adapter must not perturb them (cross-validation values unchanged).
     xy = naca_coordinates(des)
     out, rec = normalise_coordinates(xy)
     assert not rec["changed"], rec

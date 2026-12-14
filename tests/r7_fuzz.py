@@ -1,12 +1,12 @@
-"""Round-7 AVL re-check: fresh fold and legitimate-shape cases (report §24.1 R7-1).
+"""Round-7 AVL re-check: fresh fold and legitimate-shape cases (R7-1).
 
 Not a test file (its name matches no pytest pattern). Run as a script::
 
     uv run python tests/r7_fuzz.py OUT.jsonl [N_PER_FAMILY]
 
-Own generator (``numpy.random.default_rng(20261213)``); no family or parameter is taken from
-§22 or §23. Ground truth, flag and miss definitions: §24.1. Uses the verifier-r6 harness only for
-the model builder, the r5 exact oracle pairs and the §22.1 thresholds.
+Own generator (``numpy.random.default_rng(20261213)``); no family or parameter is taken from the
+round-6 sets. Ground truth, flag and miss definitions are those of ``r6_harness``. Uses the verifier-r6 harness only for
+the model builder, the r5 exact oracle pairs and the thresholds.
 """
 
 from __future__ import annotations
@@ -267,7 +267,7 @@ def run_case(cid, wings, par):
 def main():
     out = Path(sys.argv[1])
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 50
-    # optional: a second batch of some families only, from SEED + 1 (§24.2: F2/F4 top-up)
+    # optional: a second batch of some families only, from SEED + 1 (F2/F4 top-up)
     fams = sys.argv[3].split(",") if len(sys.argv) > 3 else ["F1", "F2", "F3", "F4"]
     rng = np.random.default_rng(SEED if len(sys.argv) <= 3 else SEED + 1)
     warnings.simplefilter("ignore")

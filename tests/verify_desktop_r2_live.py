@@ -1,4 +1,4 @@
-"""Verifier, round 2 (report §3.1 D): the exact update requests of the real test build.
+"""Verifier, round 2: the exact update requests of the real test build.
 
 Same opt-in and rig as ``tests/verify_desktop_live.py`` (``AEROFORGE_VERIFY_DESKTOP_WORK``, a
 kept lifecycle work directory, macOS, ``slow``). The round-1 test checks headers against an

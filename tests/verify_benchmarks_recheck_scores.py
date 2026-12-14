@@ -1,8 +1,7 @@
 """Re-check of the PR #32 fix round: independent re-scoring, report numbers, fresh solver runs and
 the verifier tests the implementer changed.
 
-Independent re-checker. Criteria R6/R7 were committed in
-validation/reports/benchmarks-verification.md ("Re-check of fixes", R0) before any check ran.
+Independent re-checker. Criteria R6/R7 were committed before any check ran.
 Statistics are recomputed with the re-checker's own code (no import of score.py or benchlib);
 fresh runs call AeroSandbox / NeuralFoil directly (not score.py, not the adapters). Defects are
 ``xfail(strict=True)`` with their re-check ID.
@@ -91,7 +90,7 @@ def _pre(p: dict) -> bool:
     return p["alpha_deg"] <= STALL[(p["case"], p["dataset"])]
 
 
-#: benchmarks.md §4.1/§4.2 rows: (block, quantity, selector, n, bias, RMS, max|e|, within u).
+#: Section statistics rows: (block, quantity, selector, n, bias, RMS, max|e|, within u).
 _SEL = {
     "pre": _pre, "post": lambda p: not _pre(p), "all": lambda p: True,
     "a4": lambda p: abs(p["alpha_deg"]) <= 4.0,
@@ -134,7 +133,7 @@ def test_r7a_report_2d_rows_at_printed_precision(blk, q, sel, n, bias, rms, mx, 
         assert _at_print(_within(ps), wu)
 
 
-#: benchmarks.md §4.3: quantity -> (VLM, lifting line, AeroBuildup) bias / RMS; None = not run.
+#: Wing statistics: quantity -> (VLM, lifting line, AeroBuildup) bias / RMS; None = not run.
 REPORT_3D = {
     "CL_alpha": [("+0.0027", "0.0029"), ("+0.0083", "0.0083"), ("+0.0079", "0.0079")],
     "alpha_L0": [("+0.68", "0.72"), ("+0.30", "0.35"), ("-0.51", "0.57")],

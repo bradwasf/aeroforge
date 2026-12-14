@@ -1,10 +1,10 @@
-"""Round-6 re-check of the exact margin path (report §20). Written by the round-6 verifier.
+"""Round-6 re-check of the exact margin path. Written by the round-6 verifier.
 
 Every reference value comes from the independent oracle ``control_r5_oracle`` (standard
 library only; it does not import ``aeroforge.control.exact``) or from an analytic derivation
 shown in the test. The module's own exact path is never the reference.
 
-Tolerances (fixed in §20.1 before any check was run):
+Tolerances (fixed before any check was run):
 * ``_bisect_bits``: the result and the next binary64 above it straddle the sign change
   (adjacent floats), at most 65 evaluations, never a value outside the bracket;
 * forced stops: no exception from ``loop_margins`` / ``crossovers`` / ``disk_margin`` /
@@ -207,7 +207,7 @@ def _dense(e, seed=1, n=20):
 
 
 def test_deadline_in_the_middle_of_the_exact_work_costs_at_most_one_second(monkeypatch):
-    # §20.3: this loop needs 7-9 s of exact work (measured); a 0.5 s budget expires in the
+    # this loop needs 7-9 s of exact work (measured); a 0.5 s budget expires in the
     # middle of Berkowitz / root isolation. Claimed bound: budget + 1 s. CPU time is used
     # because it is not inflated by other processes on the host.
     monkeypatch.setattr(ex, "EXACT_TIME_BUDGET", 0.5)
@@ -314,7 +314,7 @@ def test_dbl_max_convention_for_phase_crossovers_and_peaks():
 
 
 def test_regression_fuzz_subset():
-    # two loops per round-5 family, seeds 7 000 000+ (the full 455-loop run is in §20.3)
+    # two loops per round-5 family, seeds 7 000 000+ (the full run had 455 loops)
     for fi, fam in enumerate(F.FAMILIES):
         for k in range(2):
             L = F.FAMILIES[fam](7_000_000 + fi * 10_000 + k)[0]

@@ -1,4 +1,4 @@
-"""Draw the V1 Table III re-transcription sample (verification report Part 1, V1).
+"""Draw the V1 Table III re-transcription sample (check V1).
 
 Reads only the *structure* of the case file (dataset ids, row breakpoints, column names) and
 writes the drawn cells, without values, to table3_sample_cells.json. Seed 20261212.

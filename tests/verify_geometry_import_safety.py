@@ -1,7 +1,6 @@
 """Independent safety verification of the geometry importers (verify/geometry-import, PR #42).
 
-Expectations S1–S5 and U1 were committed before running (validation/reports/
-geometry-import-verification.md §1). Every hostile input is generated here, and each import
+Expectations S1–S5 and U1 were committed before running. Every hostile input is generated here, and each import
 runs in a child Python process (`-I`). The child reports its outcome, its wall time and its
 peak-RSS growth (`aeroforge.portable.limits.peak_rss_bytes`: `ru_maxrss` on POSIX, the peak
 working set on Windows); the parent enforces a timeout. Criteria:
@@ -345,8 +344,8 @@ KNOWN_UNTYPED = {"gltf": {"AttributeError"}, "glb": {"AttributeError"}, "xflr5":
     "fmt", ["avl", "vsp3", "xflr5", "cpacs", "stl_ascii", "stl_binary", "obj", "gltf", "glb"]
 )
 def test_s4_fuzz(tmp_path, fmt):
-    """60 seeded mutants per format in a child process (the full campaign of 400 per format
-    is in the report). Only ok or typed outcomes, except the known defects GI-V16/GI-V17;
+    """60 seeded mutants per format in a child process (a full run used 400 per
+    format). Only ok or typed outcomes, except the known defects GI-V16/GI-V17;
     ≤ 10 s and ≤ 200 MB per case; no imported model holds a non-finite number."""
     p = subprocess.run(
         [sys.executable, "-I", str(HERE / "_verify_gi_fuzz.py"), fmt, "2", "60", str(tmp_path)],

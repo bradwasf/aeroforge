@@ -1,6 +1,6 @@
 # ruff: noqa: RUF002
-"""Round-6 re-check (report §21, item 5): slip rates for n > 8 on **new** generators, plus the
-"every k" alternative of §20.3.
+"""Round-6 re-check (item 5): slip rates for n > 8 on **new** generators, plus the
+"every k" alternative.
 
 Classifier: the round-5 verifier's exact classifier (:mod:`r5_exact`; Dykstra / alternating
 projections with witnesses checked in rationals). It is not the implementer's code. A *slip*

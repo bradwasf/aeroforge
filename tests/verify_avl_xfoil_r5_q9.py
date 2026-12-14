@@ -1,11 +1,10 @@
 """Round-5 re-check: Q9 (one mirroring rule shared with #20) and the #18-safe y = 0 fixtures.
 
-Expectations R5-1 and R5-2 in validation/reports/avl-xfoil-verification.md §20.1, written before
-these checks ran.
+Expectations R5-1 and R5-2 were written before these checks ran.
 
 * R5-1: ``translate.mirroring`` on this branch is #20's function at ``66e3572``, byte for byte,
   and AVL uses it (``avl.mirroring is translate.mirroring``). The boundary probes below were
-  measured by executing #20's function extracted from the ``66e3572`` blob (§20.2 R5-1); the
+  measured by executing #20's function extracted from the ``66e3572`` blob (R5-1); the
   outcomes are pinned in ``PROBES`` and ``ASB_66E3572``. When the git object is available, the
   extracted function is also executed here as a live oracle.
 * R5-2: #18 (``feat/model-graph``) rejects a mirrored surface whose sections all lie exactly at
@@ -42,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PR20_REV = "66e3572"
 PR20_PATH = "python/aeroforge/solvers/aero/translate.py"
 SHARED = ("mirroring", "IN_PLANE_TOL_REL", "NEAR_PLANE_REL", "FLAG_IN_PLANE_MIRROR")
-# SHA-256 of the AST source segments at 66e3572 (measured §20.2 R5-1); equal on this branch.
+# SHA-256 of the AST source segments at 66e3572 (measured, R5-1); equal on this branch.
 SEGMENT_SHA = {"mirroring": "0325068b70173766", "IN_PLANE_TOL_REL": "4fef3be745cdadab",
                "NEAR_PLANE_REL": "999ae20f6b8753f8", "FLAG_IN_PLANE_MIRROR": "b3ac5dcf33a807e5"}
 
@@ -120,7 +119,7 @@ def _two(y0, y1):
 IN = (False, ("translate.symmetric_ignored_in_plane",), 1)  # written once, flag, one warning
 MIR = (True, (), 0)
 ERR = ("SolverInputError",)
-PROBES = {  # sections, decision for symmetric=True (measured, §20.2 R5-1)
+PROBES = {  # sections, decision for symmetric=True (measured, R5-1)
     "all_at_tol": (_two(TOL, TOL), IN),
     "all_tol-1ulp": (_two(_dn(TOL), _dn(TOL)), IN),
     "tip_tol+1ulp": (_two(0.0, _up(TOL)), ERR),
@@ -163,7 +162,7 @@ def test_boundary_probe_matches_pr20_live(case):
 
 
 # Re-pin of the round-3 rule cases (verify_avl_xfoil_r3_mirroring.RULE_CASES) to #20 66e3572,
-# measured by executing the extracted function (§20.2 R5-1). Differences from the old
+# measured by executing the extracted function (R5-1). Differences from the old
 # ASB_EE98A56 pins: just_above_1e-6_c, dihedral_89.9, near_0.0499_c (mirrored → rejected).
 ASB_66E3572 = {
     "all_y0": (False, True), "exactly_1e-6_c": (False, True),

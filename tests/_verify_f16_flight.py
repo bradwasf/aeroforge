@@ -1,6 +1,6 @@
 """Verifier's independent trim, linearisation and lateral modes for the TP 1538 airplane.
 
-Independent verification, validation/reports/f16-verification.md (V3, V4, V6, V7, V8). Built on
+Trim, linearisation and lateral modes computed independently of the repository's code. Built on
 the verifier's own build-up (tests/_verify_f16_buildup.py), the Appendix B rigid-body equations
 (PDF p.42), Table I (PDF p.49, U.S. values with exact factors) and the Appendix A steady-state flap
 schedule (PDF p.40). Bare airframe: no SAS, no engine angular momentum, idealised thrust along

@@ -5,7 +5,7 @@ a produced output is seen bit-identically (types at every level, dict key order,
 private state) by a fresh consumer (thread and process), a cache-hit consumer, a consumer in
 a restarted process and ``result()``, or the node fails loudly at the boundary and nothing
 is stored. Every store read is bound to the key asked for. All checks are exact.
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report).
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID).
 """
 
 from __future__ import annotations
@@ -280,7 +280,7 @@ def test_g_validators_run_once_and_post_init_rederives_private_state(tmp_path, m
         "restart": (after_restart.count("validator"), after_restart.count("PrivDep")),
     }
     # validators: exactly once in total (the producing run); model_post_init: once per
-    # instance built (recorded in the report)
+    # instance built
     assert [v for v, _ in counts.values()] == [1, 1, 1, 1], counts
     assert all(
         p2 > p1

@@ -1,10 +1,9 @@
 """Round-2 safety verification of the geometry importers (verify/geometry-import-r2, PR #42).
 
 Expectations E3 (glTF/GLB fuzzing, families F1–F8), E15 (XML encodings, GI-V17) and E16
-(OBJ memory, GI-V18) were committed before running (validation/reports/
-geometry-import-verification.md §R2.1). The case generator is the verifier's round-2 fuzzer
-`tests/data/geometry_import_verify/r2/tools/gltf_fuzz.py`; the full campaigns (1018 glTF/GLB
-cases, 117 encoding cases, the memory attribution) are in the report. Here: a seeded subset
+(OBJ memory, GI-V18) were committed before running. The case generator is the verifier's round-2 fuzzer
+`tests/data/geometry_import_verify/r2/tools/gltf_fuzz.py`; the full runs had 1018 glTF/GLB
+cases, 117 encoding cases and a memory attribution. Here: a seeded subset
 that must stay clean, and a strict-xfail reproducer per defect.
 
 Each glTF case runs in a child process (``python -I``) with a wall limit and an RSS watchdog
@@ -97,7 +96,7 @@ ENC = ["decl='UTF-1'_in_utf8", "decl='rot13'_in_utf8", "decl='idna'_in_utf8", "d
 @pytest.mark.parametrize("fmt", list(X.FORMATS))
 def test_e15_xml_encodings_typed(tmp_path, fmt):
     """GI-V17 re-check: unusual or hostile encoding declarations and BOMs → success or a
-    GeometryImportError, in every XML format (full set: 117 cases in the report)."""
+    GeometryImportError, in every XML format (full set: 117 cases)."""
     src, name, kw = X.FORMATS[fmt]
     var = X.variants(fmt)
     for f in ("vfoil.dat",):
@@ -176,7 +175,7 @@ def _obj_parse_rss(p: Path) -> dict:
 
 def test_e16_obj_vertex_and_sphere_parse_within_10x(tmp_path):
     """GI-V18 re-check, realistic and vertex-heavy files: read_obj peak RSS growth ≤ 10 × the
-    file size (measured 2.4–3.2×; full campaign in the report)."""
+    file size (measured 2.4–3.2×)."""
     import obj_mem as OM
 
     for name, gen in (

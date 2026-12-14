@@ -1,8 +1,8 @@
 """Round-3 verification of the glTF and OBJ fixes (B1–B5) and the #27 topology note
 (verify/geometry-import-r3, PR #42 fix round 2 at 290c43c).
 
-Expectations R3-B1 to R3-B5 and R3-#27 were committed before running
-(validation/reports/geometry-import-verification.md §R3.1, cf99ca5). Every file is written by
+Expectations R3-B1 to R3-B5 and R3-#27 were committed before running (cf99ca5).
+Every file is written by
 the verifier's generators in ``tests/data/geometry_import_verify/r3/tools/``. Each import runs
 in round 2's child probes (``gltf_fuzz.run_case``, ``obj_mem.run``): a ``python -I``
 subprocess with an RSS watchdog, which reports the peak RSS growth over the import.

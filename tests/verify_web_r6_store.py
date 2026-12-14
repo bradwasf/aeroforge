@@ -1,7 +1,7 @@
 """Independent re-check of RW12-RW15 and O10-O12 (round 6): the event-log repair at 741ed2a.
 
-Expectations G1-G4 and G9 are in ``validation/reports/web-verification.md`` §14.1, written and
-committed before these tests ran. Open defects are strict xfails naming their ID (§14.4).
+Expectations G1-G4 and G9 were written and
+committed before these tests ran. Open defects are strict xfails naming their ID.
 """
 
 # The forged log lines are JSON (full of braces), so they are built with %-formatting.

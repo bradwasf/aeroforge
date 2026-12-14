@@ -1,7 +1,6 @@
 """Independent verification of the T22-05 CFD builds: supply chain, licences, portability, grids.
 
-Verifier-owned tests (validation/reports/airfoil-cfd-verification.md). Defects found by the
-verification are strict xfails that name their defect id (D<n> in that report): they fail loudly
+Verifier-owned tests. Defects found are strict xfails that name their defect id (D<n>): they fail loudly
 (XPASS -> error) once the defect is fixed, so the marker must then be removed.
 
 Tests that need a built artefact skip, with a reason that names the build script, when the
@@ -256,8 +255,7 @@ def test_macos_binaries_target_a_supported_older_macos(binary, script, extra):
 @pytest.mark.skipif(not IS_MAC, reason="macOS-only (Mach-O load commands)")
 @pytest.mark.xfail(strict=True, reason=(
     "D6 (release-blocking): the omp variant loads Homebrew GCC's libgomp/libstdc++ and the mpi "
-    "variant loads libmpi by absolute path, so the payload is not relocatable "
-    "(validation/reports/airfoil-cfd-verification.md)."))
+    "variant loads libmpi by absolute path, so the payload is not relocatable."))
 @pytest.mark.parametrize("binary,script", [
     (SU2_OMP, "scripts/build_su2.sh --variant omp"),
     (SU2_MPI, "scripts/build_su2.sh --variant mpi"),

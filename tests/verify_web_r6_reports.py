@@ -1,6 +1,6 @@
 """Independent re-check of O13 (round 6): reports built aside and swapped in whole at 741ed2a.
 
-Expectation G7 is in ``validation/reports/web-verification.md`` §14.1, written and committed
+Expectation G7 was written and committed
 before these tests ran.
 """
 

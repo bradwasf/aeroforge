@@ -1,6 +1,6 @@
 """Re-check of the fixes for D2–D5 (independent verifier).
 
-Expectations (fixed before running; validation/reports/geometry-verification.md §9.1):
+Expectations (fixed before running):
 
 * E7, Richardson validity. rho = estimate/|true error|, with true = Q(h) − Q_exact.
   - Q_exact is analytic: superellipse area 4ab Γ(1+1/n)²/Γ(1+2/n), which follows from
@@ -342,12 +342,12 @@ def test_e14_node_versions_bumped():
     # Implementer, RC2–RC4 fix: the loft (mitre trim at joints, per-segment degeneracy) and the
     # properties (unquantified fold-risk wings) changed the outputs again, so both nodes were
     # bumped from "2" to "3" (graph/node.py: helper-module changes require a version bump).
-    # Implementer, R3 fix (§12): station remap of trimmed panels, invalid joints left open,
+    # Implementer, R3 fix: station remap of trimmed panels, invalid joints left open,
     # and the asymptotic-range check changed the outputs again: both bumped from "3" to "4".
-    # Implementer, R4 fix (§14): exposed step faces (D₁ △ D₂ instead of the ruled strip), the
+    # Implementer, R4 fix: exposed step faces (D₁ △ D₂ instead of the ruled strip), the
     # whole-wing self-intersection check and the consistent invalid-shell reporting changed the
     # outputs again: both bumped from "4" to "5".
-    # Implementer, R5 fix (§16): symmetric wings whose halves overlap across y = 0 become
+    # Implementer, R5 fix: symmetric wings whose halves overlap across y = 0 become
     # invalid shells (mesh rows, tags) and geometry.properties warns when another level is an
     # invalid shell: both bumped from "5" to "6".
     assert GeometryMeshNode.version == "6" and GeometryPropertiesNode.version == "6"

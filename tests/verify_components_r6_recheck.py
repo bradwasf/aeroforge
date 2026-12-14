@@ -1,7 +1,7 @@
-"""Independent re-check of the components fix rounds §17 (issue #54) and §18 (issues #54, #89).
+"""Independent re-check of the components fixes for issues #54 and #89.
 
-Verifier tests, written by the round-7 verifier (validation/reports/components.md §19). Each test
-encodes one adversarial check of a claim in §17/§18 or of the security core (signatures, hashes,
+Verifier tests. Each test encodes one adversarial check of a claim of those fixes or of the
+security core (signatures, hashes,
 archive extraction). A confirmed defect is a strict xfail naming its ID (C-R7-n).
 
 Throwaway keys only (the ``components_helpers`` publisher, in the pytest temporary directory).
@@ -47,7 +47,7 @@ def _wrap(
 
 
 # =============================================================================================
-# §17 R5-L1/F2: the quoted log reads back exactly; only tab and newline are refused
+# R5-L1/F2: the quoted log reads back exactly; only tab and newline are refused
 # =============================================================================================
 @pytest.mark.parametrize(
     "odd",
@@ -102,7 +102,7 @@ def test_r7_log_path_with_space_and_quote_round_trips_its_copies(tmp_path: Path)
 
 
 # =============================================================================================
-# §18 #89 nested response files: names the copy cannot record are refused in build mode
+# #89 nested response files: names the copy cannot record are refused in build mode
 # =============================================================================================
 def _check_build(log: Path) -> None:
     check_static_links(log, DECL, linker="ld64", require_quoting=True, require_rsp_copies=True)
@@ -155,7 +155,7 @@ def test_r7_driver_resolves_a_nested_response_file_against_the_working_directory
 
 
 # =============================================================================================
-# §18 #89 O6: the tie uses the hash logged at link time, never the file now
+# #89 O6: the tie uses the hash logged at link time, never the file now
 # =============================================================================================
 def test_r7_forged_hash_without_a_written_map_ties_nothing(tmp_path: Path) -> None:
     exe = tmp_path / "app"
@@ -175,7 +175,7 @@ def test_r7_forged_hash_without_a_written_map_ties_nothing(tmp_path: Path) -> No
 
 
 # =============================================================================================
-# §18 #54 O5: $ORIGIN audit modules
+# #54 O5: $ORIGIN audit modules
 # =============================================================================================
 def _audit(
     tmp: Path,
@@ -256,7 +256,7 @@ def test_r7_a_needed_entry_equal_to_an_audit_module_is_judged_as_one(tmp_path: P
 
 
 # =============================================================================================
-# §18 #54 O2: what was already updated, when an update stops part-way
+# #54 O2: what was already updated, when an update stops part-way
 # =============================================================================================
 @pytest.fixture(scope="module")
 def ca(tmp_path_factory: pytest.TempPathFactory):
@@ -470,7 +470,7 @@ def test_r7_verify_reports_a_modified_and_a_missing_installed_file(tmp_path: Pat
 
 
 # =============================================================================================
-# §17 F4 / §18 #89: declared patterns are anchored; the definitions pin full commits
+# F4 / #89: declared patterns are anchored; the definitions pin full commits
 # =============================================================================================
 def test_r7_every_declared_archive_pattern_is_anchored_and_definitions_pin_commits() -> None:
     for p in sorted((ROOT / "packaging" / "components").glob("*.json")):

@@ -1,4 +1,4 @@
-"""The exposed step face of a mitre joint (verification R4-G2; geometry-verification.md §13–§14).
+"""The exposed step face of a mitre joint (R4-G2).
 
 At a trimmed joint the inboard panel ends on the outline C₁ and the outboard panel starts on
 C₂, both in the joint plane. The step face is the exposed part of the plane, D₁ △ D₂, computed
@@ -10,7 +10,7 @@ References, all independent of ``step_face``:
 * convex outline pairs: Sutherland–Hodgman clipping, |A △ B| = |A| + |B| − 2 |A ∩ B|;
 * wings: the exact exposed area of the verifier's oracle curves (``V._wing_spec`` panels and
   crossings, 4 000–16 000 points per outline), as a polygon boolean in shapely, run outside the
-  project environment (``uv run --with shapely``, §14.2); converged to ≤ 1e-9 m² under
+  project environment (``uv run --with shapely``); converged to ≤ 1e-9 m² under
   doubling. Shapely is not a project dependency, so the values are constants here;
 * the wetted area of the documented surface: the verifier's r3 oracle (``V._oracle``) with
   its ruled strip replaced by that exposed area.
@@ -36,7 +36,7 @@ from aeroforge.geometry import MeshSettings, build_mesh, component_properties
 from aeroforge.geometry.properties import coarsened_settings, refined_settings, richardson_errors
 from aeroforge.geometry.step_face import StepFaceError, orient_like_strip, step_face
 
-# exact |D₁ △ D₂| of the oracle curves at joint 1 (shapely, 16 000 points, extrapolated; §14.2)
+# exact |D₁ △ D₂| of the oracle curves at joint 1 (shapely, 16 000 points, extrapolated)
 EXPOSED = {"A4 kink 150": 0.280830549, "A3 kink 120": 0.101101200, "A9 kink down -60": 0.041737064}
 
 
@@ -179,8 +179,8 @@ def test_nested_outlines_and_identical_outlines():
 
 def test_nearly_touching_vertices_at_a_crossing():
     """Two outlines that cross where a point of one is 6.5 nm from a point of the other: just
-    outside the merge tolerance (4 nm). Found on a realistic random wing (seed 800136 of the
-    §14 sweep): the crossing has to be snapped to the nearby point, or D₁ ∩ D₂ merges with
+    outside the merge tolerance (4 nm). Found on a realistic random wing (seed 800136 of a
+    seeded sweep): the crossing has to be snapped to the nearby point, or D₁ ∩ D₂ merges with
     the outside and the face is wrong (the consistency check then raised)."""
     t = np.linspace(0, 2 * math.pi, 41)[:-1]
     A = np.c_[np.cos(t), 0.3 * np.sin(t)]
@@ -309,7 +309,7 @@ def test_step_face_converges_to_the_exposed_area(name):
 @pytest.mark.slow
 def test_a4_step_face_is_the_exposed_area_within_the_reported_error():
     """The verifier's R4-G2 criterion, on the mesh's own step triangles (the verifier's test
-    measures the strip rebuilt from the section rings, which the fix does not change; §14)."""
+    measures the strip rebuilt from the section rings, which the fix does not change)."""
     secs, sym = V.CASES["A4 kink 150"]
     s = MeshSettings(airfoil_intervals=160, spanwise_subdivisions=16)
     m, _, (e,) = _gated(V._model(secs, sym), s)

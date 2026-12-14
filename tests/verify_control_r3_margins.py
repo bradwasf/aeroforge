@@ -7,10 +7,9 @@ no code with the module or the earlier oracles. Before use it was checked agains
 analytic loops (``2e4/(s(s+1))`` PM 0.4051406541586°, ``2/(s-1)`` PM 60° GM 1/2,
 ``5(s^2+4)/(s+1)^3`` GM 1.6, ``6/(s(s+1)(s+2))`` passing through -1 at sqrt 2); the round-2
 oracle on 150 random loops (0 disagreements); and the R5 loop's exact Ms
-1042.9138188497639 (§12 and §13 of the report).
+1042.9138188497639.
 
-Tolerances (expectations X1-X5, validation/reports/control-verification.md §14.1, fixed before
-running):
+Tolerances (expectations X1-X5, fixed before running):
 
 * An exact crossing is either reported within 1e-9 relative, or it lies inside a reported
   ill-conditioned bracket or a ``crossing_unresolved`` interval of its kind. A crossing at a
@@ -22,7 +21,7 @@ running):
 * H-infinity: ``value <= sup <= upper``, decided exactly (squares compared as rationals). The
   oracle's critical points are refined to 2^-90, so its own slack is 2^-100 relative.
 
-Strict xfails name round-3 defects R3-D1 ... R3-D7 (report §14).
+Strict xfails name round-3 defects R3-D1 ... R3-D7.
 """
 
 from __future__ import annotations
@@ -127,7 +126,7 @@ FLAGGED = {
 }
 
 
-# Round-4 adjudication (validation/reports/control-verification.md §16.2, verifier-owned edit):
+# Round-4 adjudication (verifier-owned edit):
 # these crossings are unresolvable for the floating-point path only. A transversal crossing that
 # the exact path (n <= 20, rational arithmetic) resolves must not be flagged; flagging a proven crossing would
 # be a false "unresolved". For these cases the test now requires: the exact path reports the

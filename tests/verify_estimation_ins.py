@@ -377,7 +377,7 @@ def test_gnss_ins_time_average_nees_with_run_level_standard_error():
     the PR's number). The time-average of NEES within one run is one i.i.d. sample per run;
     its standard error is the across-run std/√N, with no assumption about the (strong)
     correlation between epochs. Acceptance (fixed before running): |mean − 15| ≤ 4.5 SE
-    (false alarm 7e-6). The 1000-run study in the verification report gives 15.025 ± 0.115."""
+    (false alarm 7e-6). A 1000-run study gave 15.025 ± 0.115."""
     import importlib.util
     import pathlib
 

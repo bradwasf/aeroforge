@@ -1,13 +1,13 @@
 # ruff: noqa: RUF002, RUF003
-"""UKF α default chosen on data: the protocol pre-registered in
-validation/reports/estimation-verification.md §14.4 (committed before this script was first run).
+"""UKF α default chosen on data: a protocol pre-registered (committed) before this script was
+first run.
 
 Bayesian design only (x̂₀ fixed, truth x₀ ~ N(x̂₀, P₀)), common random numbers across α,
 candidates α ∈ {1e-3, 1e-2, 0.1, 0.5, 1} (β = 2, κ = 0), eight benchmarks: range–bearing
 strong/mild/linear at n = 4, strong/mild at n = 12 and 40 (stacked independent targets, as in
 §13.4), and the univariate nonstationary growth model (UNGM) of Arulampalam et al. (2002) §VI,
 eqs. (79)–(83). The decision rule (admissibility by consistency, worst-case RMSE ratio, paired
-bootstrap) is implemented in :func:`decide` exactly as written in §14.4.
+bootstrap) is implemented in :func:`decide` exactly as pre-registered.
 
 Usage::
 
@@ -27,7 +27,7 @@ SEED = 2027
 ALPHAS = (1e-3, 1e-2, 0.1, 0.5, 1.0)
 N_BOOT = 2000
 
-# --- range–bearing family (§11.4 / §13.1 spec) -------------------------------------------------
+# --- range–bearing family ------------------------------------------------------------------
 DT, QPSD, EPOCHS_RB = 1.0, 0.05, 30
 F1 = np.block([[np.eye(2), DT * np.eye(2)], [np.zeros((2, 2)), np.eye(2)]])
 Q1 = QPSD * np.block(
@@ -38,7 +38,7 @@ SIG = {"strong": (50.0, 5.0), "mild": (15.0, 1.5), "linear": (50.0, 5.0)}
 
 # --- UNGM (Arulampalam et al. 2002, §VI, eqs. 79-83) ---------------------------------------------
 UNGM_Q, UNGM_R, UNGM_STEPS = 10.0, 1.0, 100
-UNGM_X0, UNGM_P0 = 0.0, 10.0  # prior: not given in the paper; our choice (§14.4)
+UNGM_X0, UNGM_P0 = 0.0, 10.0  # prior: not given in the paper; our choice
 
 BENCHMARKS = {
     "RB-S4": ("rb", "strong", 1, 2000),
@@ -185,7 +185,7 @@ def _ratio_ci(b_r, best):
 
 
 def decide(data):
-    """The §14.4 decision rule, verbatim."""
+    """The decision rule, verbatim."""
     rng = np.random.default_rng(SEED)
     na = len(ALPHAS)
     summary, ratio_reps, admissible = {}, [], np.ones(na, dtype=bool)
@@ -221,7 +221,7 @@ def decide(data):
             "admissible": adm_b.tolist(),
             "failures": fail.tolist(),
             "runs": n_runs,
-            # Added in round 2, after the decision (report §14.8); no new random draws, so the
+            # Added in round 2, after the decision; no new random draws, so the
             # fields above are unchanged: 95 % paired-bootstrap percentile CI of RMSE(α)/RMSE(α*)
             # with α* the point-best α of that metric (its own ratio is exactly 1).
             "rmse_first_ratio_ci": _ratio_ci(b_rmse1, int(np.argmin(rmse1))),

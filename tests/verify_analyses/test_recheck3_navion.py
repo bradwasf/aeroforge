@@ -1,4 +1,4 @@
-"""Round-3 re-check of R6 (report §8 wording and the C_Lα ≈ −C_Zα bound) and of the D5 σ.
+"""Re-check of R6 (the stated C_Lα ≈ −C_Zα bound) and of the D5 σ.
 
 Everything is recomputed from data/reference/navion/source-data.json with the verifier's own
 algebra (the helpers of ``test_recheck_d5_navion``, verifier code). Tolerances fixed BEFORE
@@ -12,8 +12,8 @@ import math
 import pytest
 from test_recheck_d5_navion import SUIT, VAL, X_NP_TEPER, _sig, _x_test, _xnp
 
-ALPHA = 0.1  # rad: the report's stated assumption on trim α
-CX = 0.1  # the report's stated (assumed) bound on |C_X|
+ALPHA = 0.1  # rad: the stated assumption on trim α
+CX = 0.1  # the stated (assumed) bound on |C_X|
 
 
 def _cl(c: str) -> float:
@@ -35,7 +35,7 @@ def _shift_mac(c: str, d_cla: float) -> float:
 
 
 def test_report_bound_reproduces_from_its_stated_terms() -> None:
-    """The §8 bound reproduces from the four terms the report now lists (T1 fix): the printed
+    """The bound reproduces from its four stated terms (T1 fix): the printed
     values are the exact bound rounded UP to the printed digit (4.1 % / 7.0 % of C_Lα,
     0.6 / 1.0 %MAC). Before T1 this pinned the three-term 3.5 % / 6.4 % and 0.5 / 0.9."""
     up = lambda x: math.ceil(10 * x - 1e-9) / 10  # noqa: E731

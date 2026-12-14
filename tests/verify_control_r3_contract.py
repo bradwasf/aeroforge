@@ -2,7 +2,7 @@
 
 ``Ref`` below was written by the round-3 re-checker from docs/contracts/controller.md alone. It
 does not import or read ``aeroforge.control.contract`` / ``pid`` and shares no code with the
-earlier verifiers' executors. Expectation X6 (validation/reports/control-verification.md §14.1),
+earlier verifiers' executors. Expectation X6,
 fixed before running:
 
 * bitwise equality (``float.hex``) of every written channel after every successful call;

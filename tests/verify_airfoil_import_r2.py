@@ -1,8 +1,6 @@
 """Round-2 independent verification of T22-06 airfoil import (PR #41 fix round 1, 0af532b).
 
-Expectations and pass/fail criteria were committed before any run, in
-``validation/reports/airfoil-import-verification.md`` ("Round 2", R2 Part 1; IDs R2.1–R2.8).
-Results are in "R2 Part 2" of that report.
+Expectations and pass/fail criteria (IDs R2.1–R2.8) were committed before any run.
 
 Oracles: ``tests/_verify_r2_oracle.py`` (exact rationals, closed-form NACA derivatives by
 second-order jets, cross-checked against 40-digit mpmath in scratch: ≤ 6.5e-16 relative);

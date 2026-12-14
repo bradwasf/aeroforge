@@ -1,6 +1,6 @@
 """Round-4 re-check: cache-key schema ``aeroforge.graph.key/3`` after fix round 3 (R1-R4).
 
-Expectations, fixed in writing before the first run (also in the report, "Round-4 re-check"):
+Expectations, fixed in writing before the first run:
 
 Q1  Two node classes whose outputs differ for the same model, settings and seed never share a
     key, and a change made after a result was stored is never served that result, unless
@@ -11,7 +11,7 @@ Q2  The documented contract matches what is hashed: every item graph.md says ``i
     not covered really leaves the key unchanged (the list is honest in both directions).
 
 All checks are exact (key equality, outcome "cached"/"executed", output values).
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report); each has a
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID); each has a
 passing ``…_pinned`` test asserting the current behaviour exactly.
 """
 
@@ -623,7 +623,7 @@ def test_documented_exclusions_really_are_not_covered(importable, monkeypatch):
     Fix round 4 (R4-1) hashes a *module held as a value* (here: captured in a closure) by its
     content, so the two closure routes below now re-run; graph.md says so. The same routes
     through a module *global* followed by an attribute chain stay excluded and are checked
-    as well (implementer's edit, see the report's "Implementer resolution of round 4")."""
+    as well (implementer's edit)."""
     (importable / "r4help_doc.py").write_text("K = 1.0\n\ndef f():\n    return K\n")
     import importlib
 

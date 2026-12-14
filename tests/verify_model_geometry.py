@@ -206,7 +206,7 @@ def test_symmetric_surface_rejects_port_side_sections():
 
 
 def test_root_offset_from_centreline_is_excluded_from_span():
-    """Characterisation (documented in the report as a convention to state in the docs):
+    """Characterisation (a convention to state in the docs):
     a symmetric surface whose root section sits at y = 0.3 m reports b = 2(y_tip − y_root),
     i.e. without the 0.6 m carry-through; S likewise. Same as AeroSandbox's default
     ``include_centerline_distance=False``."""

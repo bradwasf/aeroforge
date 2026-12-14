@@ -1,7 +1,6 @@
 """Round-4 verifier's independent validity oracle and step-face integrals (no tests here).
 
-Expectations and tolerances: validation/reports/geometry-verification.md §13.1 (rows V1–V3,
-O1), committed before any check was run. Helpers only; the tests are in
+Expectations and tolerances (rows V1–V3, O1) were committed before any check was run. Helpers only; the tests are in
 ``verify_geometry_r4_numerics.py``.
 
 Validity of a lofted wing shell, judged without ``aeroforge.geometry.loft``'s own checks:
@@ -22,7 +21,7 @@ Validity of a lofted wing shell, judged without ``aeroforge.geometry.loft``'s ow
   ``[a, b]`` for each joint plane (no second crossing, no overlap).
 * ``rings``: the r3 ring checks G2/G3/G4.
 
-Step face (§12.4 dispute, row O1): the strip P(s, t) = (1 − s) C₁(t) + s C₂(t) lies in the
+Step face (dispute, row O1): the strip P(s, t) = (1 − s) C₁(t) + s C₂(t) lies in the
 mitre plane, so ‖P_s × P_t‖ = |α(t) + β(t) s| with α = n·(C₁' × D), β = n·((C₂' − C₁') × D),
 D = C₂ − C₁. ``ruled``: ∫∫ |α + β s| ds dt with the inner integral in closed form;
 ``triangulated``: the limit of any triangulated strip (two triangles per quad, either
@@ -342,7 +341,7 @@ def exposed_step_area(secs, sym: bool, k: int = 1, n_curve: int = 2000, grid: in
     touches the plane exactly on D₁ ∪ D₂ and is exposed there only where one of them is, so
     this is the wetted area the step face stands for. Rasterised with point-in-polygon on a
     ``grid²`` lattice (matplotlib.path); on A4 it agrees with an exact polygon boolean
-    (shapely, run outside the project environment, §13.3) to 4e-6 m² at 3000².
+    (shapely, run outside the project environment) to 4e-6 m² at 3000².
     """
     from matplotlib.path import Path as MPath
 

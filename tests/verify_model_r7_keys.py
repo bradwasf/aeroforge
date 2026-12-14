@@ -1,7 +1,6 @@
 """Round-7 re-check of fix round 6 (R6-1 to R6-6): compiled-code attribution, owners, the
 loaded-image check, NaN keys and key schema ``/7``. Reviewer's suite (independent of the
-implementer). Expectations: ``validation/reports/model-graph-verification.md``,
-"Round-7 re-check (fix round 6)". Every defect is a strict xfail with a minimal reproducer.
+implementer). Expectations were fixed before the first run. Every defect is a strict xfail with a minimal reproducer.
 
 Pattern of the rebuild tests: a project extension built with value 1.0, a node run in a
 fresh process (``executed 1.0``), the binary rebuilt with 2.0 (new inode), the node run in a
@@ -166,7 +165,7 @@ print(json.dumps(N._canon(bg.ISeedSequence, (), w, None)["c"]))
 def test_a3_installed_cython_class_is_keyed_by_its_distribution():
     """In this environment 95 compiled objects exposed only by third-party extension modules
     are keyed by the interpreter alone at ``/7`` (4 at ``b7d178a``): numpy's
-    ``ISeedSequence``, pandas offsets, 60+ pyarrow option classes (census in the report)."""
+    ``ISeedSequence``, pandas offsets, 60+ pyarrow option classes."""
     r = subprocess.run(
         [sys.executable, "-c", CENSUS_PYARROW], capture_output=True, text=True, check=True
     )

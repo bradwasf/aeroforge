@@ -1,5 +1,5 @@
 """Independent verification: lofting, frames, control surfaces, bodies, rotors, topology and
-the convergence claims of ``validation/reports/geometry.md``.
+the documented convergence claims.
 
 Independent oracles (no reuse of ``Mesh.volume`` / ``Mesh.area`` / ``Mesh.topology``):
 
@@ -11,7 +11,7 @@ Independent oracles (no reuse of ``Mesh.volume`` / ``Mesh.area`` / ``Mesh.topolo
 * the exact NACA 0012 contour length by Gauss–Kronrod quadrature after x = u² (smooth integrand).
 
 Frame: structural, x aft, y right (starboard), z up (docs/conventions.md).
-Tolerances: T8–T10, T14 (fixed before running; see validation/reports/geometry-verification.md).
+Tolerances: T8–T10, T14 (fixed before running).
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ def test_t8_library_integrals_equal_independent_integrals():
 
 
 # ======================================================================================
-# T10: convergence claims (validation/reports/geometry.md)
+# T10: convergence claims
 # ======================================================================================
 def _naca0012_exact_perimeter_and_area():
     t = 0.12
@@ -154,7 +154,7 @@ def test_t10_wetted_area_order_two():
         m = build_mesh(rect_wing(b, 1.0), MeshSettings(airfoil_intervals=n))
         errs.append((exact - own_area(m.vertices, m.triangles)) / exact)
     orders = [math.log2(errs[i] / errs[i + 1]) for i in range(3)]
-    # implementer's printed values (validation/reports/geometry.md)
+    # implementer's printed values
     claimed_err = [6.327e-04, 1.579e-04, 3.944e-05, 9.860e-06]
     claimed_ord = [2.002, 2.001, 2.000]
     for e, ce in zip(errs, claimed_err, strict=True):

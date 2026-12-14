@@ -1,8 +1,7 @@
-"""Print the measured values quoted in validation/reports/airfoil-families.md.
+"""Print the measured values of the airfoil-family checks.
 
-Run: ``uv run python validation/scripts/airfoil_families_report.py``. Every number in the report
-comes from this output; the pass/fail decisions are made by the tests named in the report, with
-tolerances fixed in the test sources.
+Run: ``uv run python validation/scripts/airfoil_families_report.py``. The pass/fail decisions are
+made by the tests, with tolerances fixed in the test sources.
 """
 
 from __future__ import annotations

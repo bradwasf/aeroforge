@@ -5,7 +5,7 @@ the section's local spanwise axis through the leading edge" (``aeroforge.model.a
 The fix defines up as ``û₀ = σ (x̂ × ŝ)`` with σ fixed per surface: σ = sign(ŝ_y) of the first
 non-vertical panel (|ŝ_y| > 1e-12), else sign(ŝ_z) (loft.py module docstring).
 
-Expectations (fixed before running; validation/reports/geometry-verification.md §9.1):
+Expectations (fixed before running):
 
 * E1: measured from public outputs only, û₀ equals the verifier's oracle on every panel-interior
   loft station, for twist sense and for camber side. Tolerance 1e-12, which is exact

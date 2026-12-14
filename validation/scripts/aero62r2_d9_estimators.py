@@ -1,7 +1,6 @@
 # Study script for #39 (branch fix/avl-xfoil-accuracy). Run from the repository root:
 #   uv run --extra aero python validation/scripts/aero62r2_d9_estimators.py RAW.json EVAL.json
-# Criteria, candidates and sets: validation/reports/aero62-r2-preregistration.md §4 (committed
-# before this script). RAW.json is reused if it exists (delete it to re-run AVL).
+# Criteria, candidates and sets were committed before this script. RAW.json is reused if it exists (delete it to re-run AVL).
 """#39: lattice-error estimators E1-E6 against AVL 24 x 96 on set A (verifier) and B (held out)."""
 import json
 import math
@@ -116,7 +115,7 @@ def evaluate(raw, refchord):
                     "under_1": sorted([(r["q"], round(r[c], 3)) for r in rows
                                        if r[c] is not None and r[c] < 1], key=lambda t: t[1])}
         summ[c] = s
-    # selection rule (pre-registration §4)
+    # selection rule (pre-registered)
     def nan_ok(c):
         return all(summ[c][w]["n_nan"] <= summ["E1"][w]["n_nan"] + 0.10 * summ[c][w]["n"]
                    for w in per)

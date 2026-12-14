@@ -17,7 +17,7 @@ solves**, i.e. every miss must have ``128 n u max(kappa(M2), kappa(M2T)) > 1/4``
 ``test_frequency_extreme_range``, criterion C1: the regime in which both computed solutions
 are asserted accurate). Power: at least 6000 points evaluated (finite, not a pole).
 
-Amendment, committed before the fix and recorded in the validation report: as first registered,
+Amendment, committed before the fix: as first registered,
 the corpus was 2400 realisations (8 chunks) and needed 6000 of its 7200 points evaluated. On
 1e8c8ab only 4930 were: 2140 points are flagged ``inf``, mostly because ``|G|`` exceeds binary64
 with entries up to ``2^1000``. The corpus is extended to 3600 realisations (12 chunks of 300,

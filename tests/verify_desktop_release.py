@@ -1,11 +1,11 @@
-"""Independent verification of the T21 release pipeline (validation/reports/desktop-verification.md §1.5).
+"""Adversarial checks of the T21 release pipeline.
 
 Static review of ``.github/workflows/release.yml`` (never run), the maintainer's verifier
 ``desktop/scripts/verify_release.py`` and ``promote_beta.py``'s version order.
 
 Expectations were committed before these tests ran (E5.1-E5.8, E1.18). Signing material here is
 a THROWAWAY Ed25519 key generated in memory per test with ``cryptography``; it is never written
-to disk or printed. Defects are strict xfails named DV-n (see the report's defect table).
+to disk or printed. Defects are strict xfails named DV-n.
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def test_verify_release_rejects_a_prerelease_signature_for_the_stable_version(tm
     d, base = release_dir(tmp_path, k, file_version="x", signed_version="0.1.0-beta.1",
                           manifest_version="0.1.0", name="update.app.tar.gz")
     errs = verify_release.verify_dir(d, "0.1.0", base, k.pubkey_text())
-    # round 2 (report §3.2, T-1): since the platform/file-name binding, this release also fails
+    # round 2 (T-1): since the platform/file-name binding, this release also fails
     # for its name, so a bare `assert errs` no longer guards DV-3; check the version error itself
     assert any("does not name version 0.1.0" in e for e in errs), errs
 
@@ -141,7 +141,7 @@ def test_promote_beta_order_is_semver_precedence():
             promote_beta.semver_key(bad)
     # E1.17 as committed: "rejected, or treated exactly as the ASCII SemVer value". Python's \d
     # matches fullwidth digits and `$` matches before a final newline; both map to the ASCII value
-    # (observation in the report, not a defect under the committed criterion).
+    # (an observation, not a defect under the committed criterion).
     for odd in ("\uff11.0.0", "1.0.0\n"):
         assert promote_beta.semver_key(odd) == promote_beta.semver_key("1.0.0")
 

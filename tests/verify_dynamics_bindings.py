@@ -4,7 +4,7 @@ Checks the documented promises: errors from the Rust core surface as ``ValueErro
 ``PanicException`` or another type), non-finite inputs are rejected, and the GIL is released
 during simulate / trim / linearise.
 
-TOLERANCES / CRITERIA (fixed before the first run; report §1):
+TOLERANCES / CRITERIA (fixed before the first run):
 * T-PY-ERR: every invalid input listed below raises ``ValueError``.
 * T-PY-GIL: while a call runs in a worker thread, a pure-Python counter thread must advance at
   >= 20 % of its free-running rate. With the GIL held for the whole call it would advance by at

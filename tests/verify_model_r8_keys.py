@@ -1,7 +1,6 @@
 """Round-8 re-check of fix round 7 (R7-1 to R7-7, the per-object identity cache, key schema
-``/8``). Reviewer's suite (independent of the implementer). Expectations:
-``validation/reports/model-graph-verification.md``, "Round-8 re-check (fix round 7)". Every
-defect is a strict xfail with a minimal reproducer.
+``/8``). Reviewer's suite (independent of the implementer). Expectations were fixed before the first
+run. Every defect is a strict xfail with a minimal reproducer.
 
 Pattern of the rebuild tests (as in round 7): a project extension built with value 1.0, a
 node run in a fresh process (``executed 1.0``), the binary rebuilt with 2.0 (new inode) or a
@@ -392,7 +391,7 @@ def test_b6_threads_compute_the_single_threaded_keys(tmp_path):
 
 
 # =========================================================================================
-# C: R7-4, linked libraries (macOS natively; Linux evidence from Docker in the report)
+# C: R7-4, linked libraries (macOS natively; Linux was checked separately in Docker)
 # =========================================================================================
 def _wrap(mod: str, sym: str, link: list[str]):
     return lambda e: H.build_wrap(e, mod, sym, link)

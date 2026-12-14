@@ -49,7 +49,7 @@ def pin(ui, code):
         return f"refused: {e}"
 
 def check_req(ui, code, rel, setup=None):
-    # O9 retarget (implementer, web-verification.md §13): start-up can now refuse the tree
+    # O9 retarget (implementer): start-up can now refuse the tree
     # (a default ACL); still run the setup so the later facts about the rebuilt file hold.
     try:
         p = uitree.pin_ui_dir(ui, code_dir=code)

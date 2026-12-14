@@ -349,7 +349,7 @@ def test_eskf_rejects_qd_outside_its_declared_error_without_state_change():
     assert len(kf._epochs) == n_ep and kf._epochs[-1].imu is None
 
 
-# --- round 3 (report §16): rigorous discretisation bounds, monotone and complete verdict -------
+# --- round 3: rigorous discretisation bounds, monotone and complete verdict --------------------
 
 ETA = 2.0**-1074
 
@@ -457,7 +457,7 @@ def test_declared_verdict_is_complete_and_monotone():
                 if info.decision == "within_atol":
                     assert info.max_change_ratio <= 1.0
     # Both outcomes occur (measured: 654 within_atol, 846 not_excluded of 1500; the first
-    # version of this test guessed > 1000 within_atol before running, report §16). Every
+    # version of this test guessed > 1000 within_atol before running). Every
     # not_excluded case here is exactly feasible and was rejected by the round-2 rule.
     assert decisions["within_atol"] > 300 and decisions["not_excluded"] > 300
     rng = np.random.default_rng(5)
@@ -487,7 +487,7 @@ def test_not_excluded_acceptance_is_flagged():
     max_change_ratio > 1, and the returned matrix passes the strict rule. A real violation is
     proven and rejected.
 
-    Corrected in round 4 (report §18.3): the round-3 version used ``1 − 1e-6`` and ``atol = 1e-6``,
+    Corrected in round 4: the round-3 version used ``1 − 1e-6`` and ``atol = 1e-6``,
     claiming exact feasibility. In binary64 ``|fl(1 − 1e-6) − 1|`` exceeds ``fl(1e-6)`` by
     2.9e-17, so that matrix is *not* within atol; the exact 2×2 test of round 4 proves it."""
     m = np.array([[1.0, 1.0], [1.0, 1.0 - 2.0**-20]])

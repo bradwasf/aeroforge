@@ -1,6 +1,6 @@
 """Round-2 independent verification of the T22-05 CFD fix round (PR #37, feat/airfoil-cfd d29f69a).
 
-Verifier-owned tests for `validation/reports/airfoil-cfd-verification.md`, Round 2 (Parts C/D).
+Verifier-owned tests.
 Defects found in round 2 are strict xfails named R2-<n>. They fail loudly (XPASS -> error) once
 the defect is fixed, so the marker must then be removed. Tests that need a built artefact skip,
 with a reason that names the build script, when it is absent; they never pass vacuously.
@@ -67,12 +67,12 @@ def test_stationarity_rule_bounds_the_remaining_iteration_error():
     assert abs(cl[early] - cl_inf) > 15 * CL_STAT_REL * cl_inf
 
 
-# R2-2 (fixed for #45, claims): report §3.4 said the SA stall leaves the forces "unaffected at
+# R2-2 (fixed for #45, claims): an earlier claim said the SA stall leaves the forces "unaffected at
 # the 1e-6 level". They are *stationary* at that level, but the clipped state is not a solution
 # of the discrete SA equations at 133 points: SA-neg (no clip) converges to machine zero in ~600
 # iterations at cl 2.3e-4 lower. The strict xfail asserted the false claim (agreement within the
-# stationarity bounds); the report now states the shift, and this test checks the stated figures.
-CLIP_SHIFT_CL, CLIP_SHIFT_CD = 2.334e-4, -1.73e-5  # report §3.4: clipped (5 000 it.) - SA-neg
+# stationarity bounds); this test checks the measured shift instead.
+CLIP_SHIFT_CL, CLIP_SHIFT_CD = 2.334e-4, -1.73e-5  # clipped (5 000 it.) - SA-neg
 
 
 @pytest.mark.slow
@@ -81,8 +81,8 @@ def test_clipped_sa_forces_differ_from_unclipped_sa_neg_as_report_3_4_states(tmp
     # Same case as the smoke test, with SA-neg (SA_OPTIONS NEGATIVE; SU2 requires EXPERIMENTAL
     # to combine it with its default noft2 variant). SA-neg differs from SA only where nu_tilde
     # < 0, i.e. exactly where SA clips. Reference: the clipped-SA probe history at 5 000
-    # iterations (cl 1.005132282, cd 0.03608808199; test_cfd_builds / report §3.2). Tolerance:
-    # half a unit of the last digit printed in §3.4 (5e-8 for both shifts).
+    # iterations (cl 1.005132282, cd 0.03608808199; test_cfd_builds). Tolerance:
+    # half a unit of the last digit of CLIP_SHIFT_CL / CLIP_SHIFT_CD (5e-8 for both shifts).
     case = _su2_case(tmp_path, 3000)
     cfg = (case / "run.cfg").read_text() + "SA_OPTIONS= NEGATIVE, EXPERIMENTAL\n"
     (case / "run.cfg").write_text(cfg)

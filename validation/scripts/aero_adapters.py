@@ -1,4 +1,4 @@
-"""Measure the numbers quoted in validation/reports/aero-adapters.md.
+"""Measure the aero-adapter accuracy numbers (see docs/modules/aero-adapters.md).
 
 Run:  uv run --extra aero python validation/scripts/aero_adapters.py > /tmp/aero.json
 Uses the same helpers as tests/test_solvers_*.py (tests/aero_checks.py). Prints JSON.

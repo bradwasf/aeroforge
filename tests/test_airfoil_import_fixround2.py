@@ -1,7 +1,6 @@
 """Fix round 2 of PR #41 (verifier round 2, defects VB-1 … VB-7): implementer's tests.
 
-Tolerances are fixed before the tests were run; each is justified next to it. Tests changed
-after their first run are listed in validation/reports/airfoil-import.md ("Fix round 2").
+Tolerances are fixed before the tests were run; each is justified next to it.
 The verifier's own tests are in ``verify_airfoil_import_r2.py``.
 """
 

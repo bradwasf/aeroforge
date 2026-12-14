@@ -13,13 +13,13 @@ The four flap-20 deg lateral values flagged as conflicting (Suit) are not used a
 Inertias are Teper's published Ix, Iy, Iz (Table X-A), not radius-of-gyration estimates.
 
 Dimensional derivatives (stability axes, theta0 = 0, level flight; standard definitions, e.g.
-Etkin & Reid ch. 4/5, Nelson ch. 3/5 -- forms re-derived in the verification report §2.6):
+Etkin & Reid ch. 4/5, Nelson ch. 3/5 -- forms re-derived independently):
 Xu = -2 CD qS/(mU) (thrust independent of speed), Xw = (CL - CD_a) qS/(mU),
 Zu = -2 CL qS/(mU), Zw = -(CL_a + CD) qS/(mU), Mw = Cm_a qSc/(Iy U),
 Mwdot = Cm_adot qSc^2/(2 Iy U^2), Mq = Cm_q qSc^2/(2 Iy U);
 Yv = CY_b qS/(mU), Lb = Cl_b qSb/Ix, Lp = Cl_p qSb^2/(2 Ix U), ... (Ixz = 0, so primed = unprimed).
 
-TOLERANCES (fixed in writing before the first run; report §1):
+TOLERANCES (fixed in writing before the first run):
 * T-NAV-DIM: dimensional derivatives from the nondimensional set vs Teper Tables X-D/X-E: 0.5 %
   (the nondimensional values are printed to 3 significant digits: rounding <= 0.42 % for Cn_r).
 * T-NAV-PUB: NumPy model (printed CL = 0.41) vs Teper's published modes: 0.1 % for frequencies
@@ -28,7 +28,7 @@ TOLERANCES (fixed in writing before the first run; report §1):
   coincides with the stability axis) vs the NumPy model built with the same CL: 1e-5 relative
   per eigenvalue (central-difference Jacobian error ~1e-9).
 * T-NAV-REP: the implementer's configuration (printed CL0 = 0.41) reproduces the reported table
-  to the printed digits. POST-RUN CORRECTION (report §1, item V-3): this was first coded as a
+  to the printed digits. POST-RUN CORRECTION (item V-3): this was first coded as a
   relative 5e-5, which is not "the printed digits" for 4-significant-digit entries (0.07984 has a
   half-unit rounding of 6.3e-5 relative) and failed at 5.8e-5. All entries are printed to 5
   decimals, so the bound is now the half unit of the last printed decimal, 5e-6 absolute.
@@ -298,7 +298,7 @@ def test_navion_pipeline_matches_numpy_model_with_consistent_cl():
 
 def test_navion_reported_table_reproduced_and_spiral_offset_explained():
     lin = _impl_modes(_nd("CL"))
-    reported = {  # validation/reports/dynamics.md §5 (implementer)
+    reported = {  # the implementer's printed table
         "short_period.omega_n": 3.60821,
         "short_period.zeta": 0.69575,
         "phugoid.omega_n": 0.21249,

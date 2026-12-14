@@ -1,5 +1,4 @@
-"""Round-3 fixes beyond the verifier's own tests (validation/reports/components-verification.md,
-Round 3): R3-L1 (the linker's own map), R3-B1, R3-S1, R3-S2, the plan-bound update, the
+"""Component fixes beyond the verifier's own tests: R3-L1 (the linker's own map), R3-B1, R3-S1, R3-S2, the plan-bound update, the
 D7 platform message and GitHub Releases distribution."""
 
 from __future__ import annotations

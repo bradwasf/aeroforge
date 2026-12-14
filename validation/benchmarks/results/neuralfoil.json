@@ -48,11 +48,11 @@
    },
    {
     "case": "nguyen1979.f16.tp1538-table3",
-    "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are checked in validation/reports/f16-reference.md."
+    "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are compared in tests/test_f16_tp1538.py."
    },
    {
     "case": "suit1972.navion.flight-derivatives",
-    "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed and independently verified 184/184 in validation/reports/navion-data-verification.md)."
+    "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed there with page references)."
    }
   ]
  },
@@ -11824,7 +11824,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca0012.vdt",
@@ -11832,7 +11832,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca0012.vdt",
@@ -11840,7 +11840,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca0012.vdt",
@@ -11848,7 +11848,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca0012.vdt",
@@ -11856,7 +11856,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11912,7 +11912,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11920,7 +11920,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11928,7 +11928,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11936,7 +11936,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11944,7 +11944,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11952,7 +11952,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11960,7 +11960,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11968,7 +11968,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11976,7 +11976,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11984,7 +11984,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -11992,7 +11992,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -12000,7 +12000,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -12008,7 +12008,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -12016,7 +12016,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12064,7 +12064,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12072,7 +12072,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12080,7 +12080,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12088,7 +12088,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12096,7 +12096,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12104,7 +12104,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12112,7 +12112,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12120,7 +12120,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12128,7 +12128,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12136,7 +12136,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12144,7 +12144,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12152,7 +12152,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca2412.vdt",
@@ -12160,7 +12160,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12208,7 +12208,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12216,7 +12216,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12224,7 +12224,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12232,7 +12232,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12240,7 +12240,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12248,7 +12248,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12256,7 +12256,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12264,7 +12264,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12272,7 +12272,7 @@
    "quantity": "cl_opt",
    "name": "cl_opt",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12280,7 +12280,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12288,7 +12288,7 @@
    "quantity": "alpha_l0",
    "name": "alpha_l0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12296,7 +12296,7 @@
    "quantity": "cl_alpha",
    "name": "a0",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12304,7 +12304,7 @@
    "quantity": "cl_max",
    "name": "cl_max",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca4412.vdt",
@@ -12312,7 +12312,7 @@
    "quantity": "cd_min",
    "name": "cd0_min",
    "use": "excluded",
-   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M) (benchmarks-verification.md \u00a74)"
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   }
  ],
  "diagnostics": {

@@ -302,7 +302,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored"
     },
@@ -320,7 +320,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored",
      "note": "the report states experimental (L/D)max values in Tables II/III were read from faired curves of (L/D)max against Reynolds number (p.7)"
@@ -339,7 +339,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored",
      "note": "angle of attack of the wing root chord"
@@ -358,7 +358,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored",
      "note": "per degree: alpha is in degrees (symbols list p.3); no unit printed in the column header; printed '0 0820' with the decimal point not visible in the scan; read as 0.0820 (all other entries of the column are .0xxx; leading '0.' style as in the first row of the other columns)"
@@ -377,7 +377,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored"
     },
@@ -395,7 +395,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored"
     },
@@ -413,7 +413,7 @@
      },
      "uncertainty": {
       "kind": "not_stated",
-      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7; benchmarks-verification.md §6); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
+      "basis": "NACA TN 1270 gives no accuracy or repeatability figure for the force data (transcription of pp. 3-7); unknown. 'Within uncertainty' statistics are therefore indeterminate for these values"
      },
      "use": "scored"
     }

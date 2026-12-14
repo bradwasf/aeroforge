@@ -4,7 +4,7 @@
  "title": "Navion (Princeton N91566) flight-extracted stability derivatives, flight condition I (V = 73.2 m/s, flap 0), NASA TN D-6643",
  "category": "aircraft",
  "status": "reference_only",
- "status_note": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed and independently verified 184/184 in validation/reports/navion-data-verification.md).",
+ "status_note": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed there with page references).",
  "source": {
   "key": "SUIT-TND6643",
   "citation": "W. T. Suit, Aerodynamic Parameters of the Navion Airplane Extracted from Flight Data, NASA TN D-6643 (L-7910), March 1972",
@@ -50,7 +50,7 @@
   "reference_data": "data/reference/navion/source-data.json",
   "canonical_model": null,
   "notes": [
-   "Full-scale wind-tunnel data for the same type (Shivers TN D-5857) are presented only as plots and were not digitised; see validation/reports/benchmarks.md (gaps)."
+   "Full-scale wind-tunnel data for the same type (Shivers TN D-5857) are presented only as plots and were not digitised."
   ]
  },
  "conventions": {
@@ -174,12 +174,12 @@
     }
    ],
    "notes": [
-    "Only flap-0 (condition I) values are referenced: the flap-20 lateral set has an unresolved Table XI vs XIII conflict (navion-data-verification.md F2)."
+    "Only flap-0 (condition I) values are referenced: the flap-20 lateral set has an unresolved Table XI vs XIII conflict."
    ]
   }
  ],
  "transcription": {
-  "transcriber": "see data/reference/navion/source-data.json (research worker) and validation/reports/navion-data-verification.md (independent verifier)",
+  "transcriber": "see data/reference/navion/source-data.json",
   "date": "2026-12-10",
   "method": "No values transcribed here; references resolved by the validator against the verified reference data file.",
   "digitised": false

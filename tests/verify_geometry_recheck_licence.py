@@ -1,6 +1,6 @@
 """Re-check of the licence-tooling changes for the ``cad`` extra (independent verifier).
 
-Expectations (fixed before running; validation/reports/geometry-verification.md §9.1):
+Expectations (fixed before running):
 
 * E15: ``accepted-with-conditions`` requires ``bundled``, non-blank ``conditions``,
   ``pinned = true`` and exact versions. Any other installed version of a pinned package is

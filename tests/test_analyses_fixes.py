@@ -1,5 +1,4 @@
-"""Regression tests for the verification defects D1–D11 (validation/reports/
-analyses-verification.md), written by the implementer when fixing them.
+"""Regression tests for defects D1–D11 in the analyses module.
 
 Tolerances are fixed before the first run and justified inline: analytic identities 1e-12
 relative; exact-arithmetic comparisons use the computed rounding bound itself; domain-flag

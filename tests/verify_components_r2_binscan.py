@@ -2,7 +2,7 @@
 
 Independent of the implementer's tests: every payload here is built byte by byte in this file
 (or compiled on the host in ``oracle`` tests). Each defect is a strict xfail whose reason names
-its ID in ``validation/reports/components-verification.md`` (Round 2, Part B2).
+its ID.
 """
 
 from __future__ import annotations

@@ -1,5 +1,4 @@
-"""Implementer regression tests for web round 7 (``validation/reports/web-verification.md``
-§14.4: RW17-RW21 and M1). The verifier's reproducers are in ``tests/verify_web_r6_*.py``; these
+"""Implementer regression tests for web items RW17-RW21 and M1. The verifier's reproducers are in ``tests/verify_web_r6_*.py``; these
 pin the fixes beyond them. In-process only: no server, no network."""
 
 from __future__ import annotations

@@ -28,7 +28,7 @@ a ``wheels`` hash that is not the locked wheel of that tag) are policy errors: t
 audit, and every version of the package concerned is an unacknowledged needs-review (no
 override of it is applied, so no condition is silently dropped).
 
-What the platform pin verifies (geometry-verification.md §11, R3-L1), see :func:`judge`:
+What the platform pin verifies (R3-L1), see :func:`judge`:
 
 * at load: each ``{tag, sha256}`` is a wheel of the pinned version in ``uv.lock`` whose file
   name carries that tag (when ``uv.lock`` locks that version);

@@ -1,4 +1,4 @@
-"""§17 P1/P2/K2: the single-slab counterexample, onset twist per slab, and where the
+"""P1/P2/K2: the single-slab counterexample, onset twist per slab, and where the
 whole-wing check spends its time (observation).
 
 Run: ``uv run python validation/scripts/verify_geometry_r6_prefilter.py
@@ -142,7 +142,7 @@ def split() -> None:
 
 def dump(out: Path) -> None:
     """Write wing triangle soups (f64 xyz per triangle corner + i64 ids) and the check's
-    count, for the compiled prototype of §17 K2."""
+    count, for the compiled prototype K2."""
     out.mkdir(parents=True, exist_ok=True)
     cases = {
         "example40": (example_aircraft(), MeshSettings()),

@@ -1,6 +1,5 @@
 """AVL adapter regressions for verification defects D1, D3, D8 and geometry finding RC1.
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md, "Implementer resolution").
 Expectations are physical identities (mirror symmetry, sign conventions of
 docs/conventions.md, mirrored control-surface channel parity) or exact arithmetic, stated next to each check;
 tolerances were fixed before running.
@@ -269,7 +268,7 @@ def test_lattice_error_refuses_pre_asymptotic_and_divergent_sequences():
 @needs_avl
 def test_study_flags_and_error_fields_on_a_wing_tail():
     # Default study (lattice / 4, / 2, full) on wing + tail + fin. The default lattice is not
-    # converged for x_np (inter-component vortex core, verification report §4.2): the result must say so.
+    # converged for x_np (inter-component vortex core): the result must say so.
     from aero_canonical import conventional
 
     o = execute(ADAPTER, conventional(), {"conditions": [FlightCondition(velocity=30.0,
@@ -316,7 +315,7 @@ def test_vortex_core_option_writes_core_keyword_and_is_range_checked():
 
 @needs_avl
 def test_small_vortex_core_removes_the_lattice_dependence_of_x_np():
-    # Verification report §4.2 / D3 diagnosis: with the default core (2 × strip width) x_np moves by
+    # D3 diagnosis: with the default core (2 × strip width) x_np moves by
     # ≈ 0.02 m per halving on the wing + tail; with a near-zero core it is lattice-independent
     # to < 1e-3 c̄ across the same three lattices, i.e. the default-lattice gap is the
     # lattice-scaled core regularisation, not lattice resolution of the lift distribution.

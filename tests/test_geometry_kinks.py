@@ -306,7 +306,7 @@ def test_kinked_loft_converges_to_the_analytic_limit_and_richardson_is_valid(pan
 
 # ------------------------------------------------------------------ non-prismatic kinks
 def _tapered_winglet(kink_deg: float, twist_kink_deg: float):
-    """The verifier's case (validation/reports/geometry-verification.md §9.3 RC2/RC3)."""
+    """A tapered, twisted winglet kink (cases RC2/RC3)."""
     k = math.radians(kink_deg)
     secs = [
         {"leading_edge": [0, 0, 0], "chord": 1.5, "airfoil": "n2412", "twist": math.radians(2)},
@@ -330,8 +330,7 @@ def test_tapered_twisted_kink_converges_and_richardson_is_valid(kink, twist):
     # differences of successive levels fall by 2² (order 2; ±10 % for higher-order terms).
     # Spanwise-only refinement is not a test of the order on twisted panels: the fixed quad
     # diagonal on a twisted quad gives an error term ∝ h_t·h_s (first order in h_s alone,
-    # second order under joint refinement); it is present on an untrimmed twisted panel too
-    # (validation/reports/geometry-verification.md §12).
+    # second order under joint refinement); it is present on an untrimmed twisted panel too.
     lv = [_props(ac, airfoil_intervals=40 * 2**k, spanwise_subdivisions=4 * 2**k) for k in range(4)]
     for q in ("wetted_area", "volume"):
         d = np.diff([getattr(p, q) for p in lv])

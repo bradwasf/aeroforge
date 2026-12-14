@@ -135,7 +135,7 @@ FLAP_POINT_TOL = 2e-6
 #: Every XFOIL output point (including its added arc points and the points it relocates
 #: next to the breaks) lies on AeroForge's deflected curve (union of the fixed spline, the
 #: rotated flap spline and the gap arc), within the break-location budget → 5e-5.
-#: Exception found on the first run (recorded in the validation report): XFOIL's ``SCHECK``
+#: Exception found on the first run: XFOIL's ``SCHECK``
 #: post-pass replaces two nodes of a short segment by their midpoint, which lies off the curve
 #: by the segment's sagitta (8.0e-5 c for 2412 at 15°). Those nodes, named in XFOIL's log
 #: ("SCHECK segment removed at I"), are not part of the flap definition and are excluded

@@ -1,7 +1,6 @@
 """AVL adapter regressions for round-2 defects N1a, N1b, D8b, D9 and D10.
 
-Implementer's tests (validation/reports/avl-xfoil-verification.md, "Implementer resolution of
-round 2"). The verifier's own checks are in tests/verify_avl_xfoil_r2_*.py. Expectations are
+The verifier's own checks are in tests/verify_avl_xfoil_r2_*.py. Expectations are
 exact identities (a surface written once is the same AVL input as the same surface entered
 unmirrored), exact arithmetic, or the presence of a structured flag. Tolerances were fixed
 before running.

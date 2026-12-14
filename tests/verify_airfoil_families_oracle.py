@@ -1,9 +1,8 @@
 """Independent verification of PR #35 (airfoil families): oracle and from-source checks.
 
 The verifier wrote everything in this file from the primary sources, not from
-``aeroforge.airfoil``. naca456 is not used. Expectations and tolerances were pre-registered in
-validation/reports/airfoil-families-verification.md, Part A (commits e5fc609 and 4625ce1), before
-any of these checks was run. The IDs (A1.x, A2.x, ...) refer to that table.
+``aeroforge.airfoil``. naca456 is not used. Expectations and tolerances were pre-registered (commits e5fc609 and 4625ce1) before any of
+these checks was run, under the IDs A1.x, A2.x, ....
 
 Oracle methods
 --------------
@@ -306,8 +305,7 @@ def test_A2_5_published_constants_force_the_6a_ordinate_step() -> None:
     the switch must lie in (0.85, 0.90]. There the step |gap| is smallest at the slope-matching
     point (the listing's and the code's switch), 5.908e-4 c_li. So no R903-consistent switch is
     continuous, and the code takes the smallest possible step. The step is inherent in the
-    source. It is documented in the module doc §2.2/§8.4, but not in the section warnings (see
-    the report)."""
+    source. It is documented in the module doc §2.2/§8.4, but not in the section warnings."""
     xs = np.linspace(0.5, 1.0, 50001)[:-1]
     gap = 0.97948 * n6.mean_line_a(xs, 0.8, 1.0)[0] - 0.24521 * (1 - xs)
     assert np.all(gap < 0)
@@ -433,7 +431,7 @@ def test_A10_3_tm4741_printed_k2k1_breaks_the_design_conditions(row: dict) -> No
     _, s_tm = _oracle_reflexed(np.array([p]), p, m, k1, _tm4741_printed)
     assert abs(s_tm[0]) > 1e-4  # y'(p) != 0: the maximum camber is not at p
     # (c_m,c/4 of the misprinted form stays below 2e-3 for these rows, so c_m does not
-    # discriminate; recorded in the report.)
+    # discriminate.)
 
 
 def test_A2_3_tm4741_own_table_follows_r537_formula() -> None:

@@ -1,6 +1,6 @@
 """Round-4 re-check: crash consistency of the project store at every write step (log-bound approvals).
 
-Expectations, fixed in writing before the first run (also in the report, "Round-4 re-check"):
+Expectations, fixed in writing before the first run:
 
 C1  Recovery adopts nothing outside the crash window: after a crash and a reopen, the log is
     the pre-operation log, then a prefix of the lines the interrupted operation was writing
@@ -22,7 +22,7 @@ Crash points: see ``_verify_model_r4_crash`` (system-call level, temporary-file 
 1-byte / mid-UTF-8 / half / no-newline appends). A second crash during the recovery of each
 crash state (``test_crash_during_recovery_of_a_crash``) is checked with the same oracle.
 
-A test marked ``xfail(strict=True)`` is a confirmed defect (IDs as in the report).
+A test marked ``xfail(strict=True)`` is a confirmed defect (named by its ID).
 """
 
 from __future__ import annotations
@@ -381,7 +381,7 @@ def test_oracle_detects_planted_violations(tmp_path):
     # an effect without its event: project.json head moved by hand to a logged revision.
     # Fix round 4 (R4-5): the store itself now reports this state, so the oracle's head
     # branch is exercised by handing it a pre-operation head the project never had
-    # (implementer's edit; see the report's "Implementer resolution of round 4").
+    # (implementer's edit).
     root, ctx = _run_crash("set_head", tmp_path, 0, "before", "planted-head")
     doc = json.loads((root / "project.json").read_text())
     doc["head"] = ctx["r0"]
