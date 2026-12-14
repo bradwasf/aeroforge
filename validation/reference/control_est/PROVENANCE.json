@@ -1,0 +1,133 @@
+{
+  "generated": "2026-12-14",
+  "command": "uv run --no-project --python 3.13 --with numpy==1.26.4 --with scipy==1.14.1 --with mpmath==1.4.1 --with harold==1.0.3 --with filterpy==1.4.5 --with allantools==2024.6 --with statsmodels==0.15.0 --with sympy==1.12 python -I validation/scripts/control_est_oracles.py <job ...>",
+  "oracle_packages": {
+    "numpy 1.26.4": "BSD-3-Clause",
+    "scipy 1.14.1": "BSD-3-Clause",
+    "mpmath 1.4.1": "BSD-3-Clause",
+    "harold 1.0.3": "MIT",
+    "filterpy 1.4.5": "MIT",
+    "statsmodels 0.15.0": "BSD-3-Clause",
+    "sympy 1.12": "BSD-3-Clause",
+    "allantools 2024.6": "LGPL-3.0-or-later (run only in the oracle script's separate environment; not a dependency of the package or the tests)"
+  },
+  "note": "The oracle script never imports aeroforge. numpy < 2 is required by harold 1.0.3.",
+  "published_values": [
+    "P. Seiler, A. Packard, P. Gahinet, 'An introduction to disk margins', IEEE Control Systems Magazine 40(5), 2020, arXiv:2003.04771: Example 1-3, 5, 6 and eq. (2) loop data and printed margins (individual facts, cited in the tests).",
+    "J. Abels, P. Benner, 'CAREX - a collection of benchmark examples for continuous-time algebraic Riccati equations (version 2.0)', SLICOT Working Note 1999-14, and 'DAREX - ... discrete-time ...', SLICOT Working Note 1999-16: problem definitions, closed forms and tabulated ||X||_2, cond(X), K_U (individual facts).",
+    "NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.6.7.4, critical values of the chi-square distribution (US Government work, public domain).",
+    "R. G. Brown, P. Y. C. Hwang, 'Introduction to Random Signals and Applied Kalman Filtering', 4th ed., Wiley 2012, pp. 126-127: one worked Van Loan example (8-decimal values, individual facts as quoted in filterpy's van_loan_discretization documentation)."
+  ],
+  "files": [
+    {
+      "path": "margins_oracle.json",
+      "content": "Gain/phase crossings, GM, PM, Ms, Mt and symmetric disk margin of 53 SISO loops (30 continuous, 20 discrete, seed 20261214; Seiler 2020 Example 1, eq. (2), Example 5), from crossing polynomials solved with mpmath at 50 digits; H-infinity norms from harold 1.0.3 where applicable",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "margins",
+      "oracle": "mpmath, harold",
+      "sha256": "f509630df0412d10b4709387fc876fcc6a5d25056adcbc7dd344f5f90c358225",
+      "used_by": "tests/verify_control_est_control.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "riccati_closed_forms.json",
+      "content": "CAREX 1.1, 1.2, 2.1, 2.3, 2.4, 2.5, 2.6 and DAREX 1.3, 2.1, 2.3, 2.4, 4.1 problem data and closed-form solutions (Abels & Benner, SLICOT Working Notes 1999-14 and 1999-16), evaluated with mpmath at 50 digits; residual of each closed form checked < 1e-30",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "riccati",
+      "oracle": "mpmath",
+      "sha256": "e0301d546c3d460fda38497256e5cffb467aea7aa29915f30dac19e87986f518",
+      "used_by": "tests/verify_control_est_control.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "riccati_real_world.json",
+      "content": "CAREX 1.5 and DAREX 1.5, 1.6 problem data (same working notes); solutions from the stable invariant subspace of the Hamiltonian/symplectic pencil at 50 digits plus Newton polishing; tabulated ||X||_2 and cond(X) stored for the transcription gate",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "riccati_rw",
+      "oracle": "mpmath",
+      "sha256": "726856f2b0da068d6bca5584c441dda8d89f048294520f413bedfcf2c9700c49",
+      "used_by": "tests/verify_control_est_control.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "lti_harold.json",
+      "content": "ZOH discretisation, frequency response and unit-step response of seeded state-space models",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "lti",
+      "oracle": "harold",
+      "sha256": "dccedbd9612503373c93d40746a4bc1af74bc5dd8f31bf0563add1f4751150de",
+      "used_by": "tests/verify_control_est_control.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "sysid_statsmodels.json",
+      "content": "ARX(2,2,1) least-squares fit of a seeded data set (OLS parameters and covariance) and the Box-Pierce statistic of its centred residuals",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "sysid",
+      "oracle": "statsmodels",
+      "sha256": "2ec8b4b34a238b8ab46a341d68e89657ae674d77da4e5578ec4b9ef507968335",
+      "used_by": "tests/verify_control_est_control.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "kf_filterpy.json",
+      "content": "Linear Kalman filter estimates and covariances, 3 seeded problems x 50 steps",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "kf",
+      "oracle": "filterpy",
+      "sha256": "5a0d411ef5314bc0763d31ac54d8fe21dfa3d0974bb84003bb19ebf70500b5be",
+      "used_by": "tests/verify_control_est_estimation.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "ekf_ukf_filterpy.json",
+      "content": "EKF and UKF (alpha 1e-3, 0.1, 1; sigma points redrawn before each update) on the range-bearing problem of tests/verify_estimation_nonlinear.py, 20 runs x 30 steps; unscented transform at the prior",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "ekf_ukf",
+      "oracle": "filterpy",
+      "sha256": "c3fb01fb3a7b7273f1475d35bde279305b37489ac0ec3f2f7fd5bfe3c5305aec",
+      "used_by": "tests/verify_control_est_estimation.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "h2_filterpy.json",
+      "content": "Per-run NEES at epochs 1, 5, 30 of 200 Monte Carlo runs (seed 4242, per-run SeedSequence(4242, spawn_key=(j,))) of the filterpy UKF, alpha 1e-3 and 1",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "h2",
+      "oracle": "filterpy",
+      "sha256": "cc934ed7aaa9f0fd16d49395a243d73fa9aedf5c230706a61d8ec2ce9d28f11d",
+      "used_by": "tests/verify_control_est_estimation.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "van_loan_mpmath.json",
+      "content": "Van Loan discretisation (Phi, Q_d) and G Qc G' dt of 10 seeded systems and 3 15-state error-state models, mpmath expm at 50 digits; Q_d cross-checked by Gauss-Legendre quadrature for n <= 4",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "vanloan",
+      "oracle": "mpmath",
+      "sha256": "fb553c544f5e9ac8f020c0f3fca040f2cd5619b237c8bf190b94a249d51d98f7",
+      "used_by": "tests/verify_control_est_estimation.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "psd_sympy.json",
+      "content": "200 matrices near the PSD boundary with a declared entrywise error and the exact verdict of sym(M) + r I (r = n atol); 150 integer matrices with exact PSD verdicts",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "psd",
+      "oracle": "sympy",
+      "sha256": "064ea5678781442798bcb19aaf7587c42bd64347d1ddecd0ffef6d527ac9d353",
+      "used_by": "tests/verify_control_est_estimation.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    },
+    {
+      "path": "allan_allantools.json",
+      "content": "Non-overlapping Allan deviation of two seeded series (white; random walk + white), m = 1, 10, 100, 1000; the series are regenerated in the test and identified by sha256",
+      "generator": "validation/scripts/control_est_oracles.py",
+      "job": "allan",
+      "oracle": "allantools",
+      "sha256": "35d2481ba9193144cf6f96c169756da6e2bdc5b07ab8b6594b2b3f291f1835b7",
+      "used_by": "tests/verify_control_est_estimation.py",
+      "licence": "computed data generated for this repository (same licence as the repository)"
+    }
+  ]
+}
