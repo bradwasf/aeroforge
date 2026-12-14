@@ -185,13 +185,16 @@
     "AeroForge licenses/texts/gcc-14.2.0-COPYING.RUNTIME": "GNU General Public License, version",
     "AeroForge licenses/texts/gcc-14.2.0-COPYING3": "GNU Affero General Public License\nGNU GENERAL PUBLIC LICENSE Version",
     "AeroForge licenses/texts/piqp-0.6.3-LDL_License.txt": "LGPL-2.1",
-    "casadi/include/licenses/alpaqa-external/LICENSE": "GNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License",
-    "casadi/include/licenses/casadi/LICENSE/LICENSE.txt": "GNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License",
-    "casadi/include/licenses/fatrop-external/LICENSE-EPL-2.0.txt": "GNU General Public License, Version",
-    "casadi/include/licenses/ipopt-external/LICENSE": "GNU General Public License, Version",
-    "casadi/include/licenses/mumps-external/LICENSE": "GNU General Public License, Version",
+    "casadi/include/licenses/alpaqa-external/LICENSE": "GNU GPL\nGNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License",
+    "casadi/include/licenses/casadi/LICENSE/LICENSE.txt": "GNU GPL\nGNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License",
+    "casadi/include/licenses/fatrop-external/LICENSE-EPL-2.0.txt": "ECLIPSE PUBLIC LICENSE\nEclipse Public License\nGNU General Public License, Version",
+    "casadi/include/licenses/fatrop-external/LICENSE.txt": "EPL-2.0\nEclipse Public License",
+    "casadi/include/licenses/ipopt-external/LICENSE": "ECLIPSE PUBLIC LICENSE\nEclipse Public License\nGNU General Public License, Version",
+    "casadi/include/licenses/metis-external/LICENSE": "ECLIPSE PUBLIC LICENSE\nEclipse Public License",
+    "casadi/include/licenses/mumps-external/LICENSE": "ECLIPSE PUBLIC LICENSE\nEclipse Public License\nGNU General Public License, Version",
+    "casadi/include/licenses/mumps-external/MUMPS/LICENSE": "CeCILL\ncecill",
     "casadi/include/licenses/proxqp-external/cmake-module/LICENSE": "GNU Lesser General Public License",
-    "casadi/include/licenses/qpOASES/LICENSE.txt": "GNU General Public License, version\nGNU LESSER GENERAL PUBLIC LICENSE"
+    "casadi/include/licenses/qpOASES/LICENSE.txt": "GNU General Public License, version\nGNU LESSER GENERAL PUBLIC LICENSE\nGNU Lesser General Public License"
    },
    "version": "3.8.2",
    "wheel_tags": [

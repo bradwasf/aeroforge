@@ -1113,7 +1113,7 @@ platform_bundle_exclude = [
 ecosystem = "python"
 name = "jsbsim"
 versions = ["1.3.3"]
-expression = "LGPL-2.0-or-later AND MIT AND LicenseRef-Public-Domain AND GPL-2.0-or-later AND (GPL-1.0-only OR GPL-2.0-or-later)"
+expression = "LGPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND LicenseRef-Public-Domain AND GPL-2.0-or-later AND GPL-3.0-or-later AND (GPL-1.0-only OR GPL-2.0-or-later)"
 evidence = """
 jsbsim-1.3.3 wheel (cp313 macOS universal2, sha256 83c78cf1…f6b2, the uv.lock entry), read
 2026-12-11. METADATA has no License field; classifier 'GNU Lesser General Public License v2 or
@@ -1124,29 +1124,57 @@ version' (e.g. src/models/FGPropagate.cpp), hence LGPL-2.0-or-later. Bundled int
 GeographicLib (jsbsim/GeographicLib-LICENSE.txt, MIT, Charles Karney), expat
 (jsbsim/libexpat-LICENSE.txt, MIT), SimGear props/easyXML (src/simgear/props/props.cxx 'released
 into the Public Domain'; src/simgear/xml/easyxml.cxx 'placed easyXML into the public domain').
-The wheel also ships 409 aircraft/engine/system/script XML data files; 15 of them carry a
-fileheader <license> naming 'GPL (General Public License)', 'GPL' or 'GPL v2+' (see notes).
+jsbsim/script.py (the standalone JSBSim command in Python) is 'GNU General Public License ...
+either version 3 of the License, or (at your option) any later version': GPL-3.0-or-later. The
+wheel also ships 409 aircraft/engine/system/script XML data files; 40 of them carry licence
+wording of their own, in a fileheader <license> or in a comment header (see notes).
 """
 notes = """
-Oracle group only (T18): imported only by validation/scripts/jsbsim_crossval.py and
-tests/verify_jsbsim_*.py, never by python/aeroforge and never bundled.
-Data-file review RESOLVED 2026-12-14 (replaces `status = "needs-review"`; each <fileheader>
-<license> of the installed wheel's jsbsim/**/*.xml read):
-* 13 files name 'GPL (General Public License)' or 'GPL' with licenseURL
-  http://www.gnu.org/licenses/gpl.html and no version: aircraft/737/737.xml, B747/B747.xml,
-  Boeing314/Boeing314.xml, Concorde/Concorde.xml, Short_S23/Short_S23.xml, Shuttle/Shuttle.xml,
+Oracle group only (T18): imported only by validation/scripts and tests/verify_* oracle scripts,
+never by python/aeroforge and never bundled.
+Data-file review RESOLVED 2026-12-14 (replaces `status = "needs-review"`). The whole text of
+every file of the installed wheel was read for licence wording (comment headers as well as
+<license> elements; tests/test_license_audit.py::test_jsbsim_expression_covers_its_licensed_files
+repeats the scan and fails on any file it cannot classify). 40 XML files:
+* 12 name only 'GPL (General Public License)' or 'GPL' (licenseURL
+  http://www.gnu.org/licenses/gpl.html), with no version anywhere in the file: aircraft/737/737.xml,
+  B747/B747.xml, Boeing314/Boeing314.xml, Concorde/Concorde.xml, Shuttle/Shuttle.xml,
   ah1s/ah1s.xml, c172x/c172x.xml, c310/c310.xml, f16/f16.xml, f22/f22.xml, f22/yf22.xml,
   weather-balloon/weather-balloon.xml. A program that names no GPL version may be used under any
   version ever published (GPL-2.0 section 9, GPL-3.0 section 14): GPL-1.0-or-later, written
   (GPL-1.0-only OR GPL-2.0-or-later) in the expression, which is the same set and which the
-  audit can judge (it has no category for GPL-1.0-or-later).
-* 2 files name 'GPL v2+' with licenseURL http://www.gnu.org/licenses/old-licenses/gpl-2.0.html:
-  aircraft/Submarine_Scout/Submarine_Scout.xml, aircraft/ZLT-NT/ZLT-NT.xml: GPL-2.0-or-later.
-* the other 394 XML files carry no licence header of their own.
-AeroForge's harness never reads them: jsbsim_crossval.py writes its own aircraft file into a
-temporary root and opens FGFDMExec on that root (lines 436-448). Every licence of the package
-is now in the expression; distributed use would still need a [[copyleft]] source-offer entry
-(LGPL code, GPL data), which scripts/source_offer.py requires of any bundled copyleft package.
+  audit can judge (it has no category for GPL-1.0-or-later). ah1s.xml also allows CC-BY-NC-SA
+  (version not stated) for open-source derived works; that non-free option is not relied on.
+* 21 are GPL-2.0-or-later ('either version 2 of the License, or (at your option) any later
+  version' in a comment header, 'GPL license version 2 or later', or licenseName 'GPL v2+'):
+  aircraft/Short_S23/Short_S23.xml (its <license> says only 'GPL'; its header says version 2 or
+  later) and its 6 Systems/ files (Short_S23-hydrodynamics, electrical, engines, flaps,
+  fuel-system, take-off-ap), aircraft/Submarine_Scout/Submarine_Scout.xml and its 3 Systems/
+  files (Submarine_Scout_crew_ap, air-and-gas-control, gerris_aero), aircraft/ZLT-NT/ZLT-NT.xml
+  and its 5 Systems/ files (air-and-gas-control, datcom_aero, engine-control, gerris_aero,
+  instrumentation), engine/eng_PegasusXc.xml, engine/propHO-V373-D.xml,
+  engine/prop_deHavilland5000.xml, systems/sperry-a2-autopilot.xml.
+* 6 are LGPL-2.1-or-later (a GNU Lesser General Public License 'version 2.1 of the License, or
+  (at your option) any later version' header): systems/airship-mooring.xml,
+  airship_added_mass.xml, hydrodynamic-planing-floats.xml, hydrodynamic-planing.xml,
+  hydrodynamics.xml, visual-reference-point-extensions.xml.
+* 1 is LGPL-2.0-or-later ('licensed under the LGPL license v2 or later'):
+  systems/tail_wheel_lock.xml.
+* the other 369 XML files carry no licence wording of their own (the package's LGPL applies).
+Use by AeroForge's oracle scripts: validation/scripts/jsbsim_crossval.py writes its own aircraft
+file into a temporary root and loads only that (lines 436-448). validation/scripts/
+core_atmos_jsbsim_turbulence.py does load the packaged c172x model (unversioned GPL; it loads
+eng_io320, prop_75in2f, GNCUtilities, Autopilot and c172ap, none with licence wording of their
+own) as a container for JSBSim's Dryden turbulence generator, and writes statistics into
+crates/aeroforge-atmos/tests/data/core_atmos_jsbsim_turbulence.rs. That file holds no text of
+the model: it holds statistics of the program's output with the vehicle state frozen (all
+integrators off), and the one model value the script writes out, the wingspan (36 ft, which
+scales the turbulence rates). A measured dimension is a fact, and output of a program is covered by the
+program's licence only if its content is a work based on the program (GPL-2.0 section 0;
+GPL-3.0 section 2), which these statistics are not. This is our reading, not legal advice.
+Every licence of the package is in the expression; distributed use would still need a
+[[copyleft]] source-offer entry (LGPL code, GPL data), which scripts/source_offer.py requires of
+any bundled copyleft package.
 """
 
 # --------------------------------------------------------------------------------------------
@@ -1343,9 +1371,11 @@ licence of the compilation is GPL-3.0-or-later, the repository licence
 #   files       site-packages-relative globs of the object code (offer/election: each must match)
 #   notices     repository licence texts the installer notices add for the package
 #   texts       the package's licence texts (site-packages-relative, as installer_notices.py
-#               reads them) whose copyleft wording the entry accounts for; an election also
-#               counts its `notices`. In a package without an "offer" entry every licence text
-#               with copyleft wording must be named by one of its entries (issue #117)
+#               reads them) whose copyleft wording the entry accounts for; its `notices` count
+#               too. In a package with any entry every licence text with copyleft wording must
+#               be named by one of its entries or acknowledged by its [[copyleft_inventory]]
+#               (`acknowledged_texts`: text, reason, and the `excluded` path prefixes of code
+#               that bundle_exclude removes) (issue #117)
 # Desktop shell crates under a source-conditioned licence (MPL-2.0) need no entry: their source is
 # the crates.io archive whose SHA-256 Cargo.lock records (generated).
 # --------------------------------------------------------------------------------------------
@@ -1358,6 +1388,7 @@ component = "CasADi"
 component_version = "3.8.2"
 licence = "LGPL-3.0-or-later"
 mechanism = "offer"
+texts = ["casadi/include/licenses/casadi/LICENSE/LICENSE.txt"]
 files = ["casadi/_casadi.so", "casadi/libcasadi.3.7.dylib", "casadi/libcasadi_*.dylib", "casadi/libmatlab_ipc.dylib", "casadi/casadi-cli"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
@@ -1385,6 +1416,7 @@ component = "qpOASES"
 component_version = "3.2"
 licence = "LGPL-2.1-or-later"
 mechanism = "offer"
+texts = ["casadi/include/licenses/qpOASES/LICENSE.txt"]
 files = ["casadi/libcasadi_conic_qpoases.3.7.dylib", "casadi/libcasadi_conic_qpoases.dylib"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
@@ -1408,6 +1440,7 @@ component = "CSparse"
 component_version = "2.2.5 (cs.h: 2.2.4)"
 licence = "LGPL-2.1-or-later"
 mechanism = "offer"
+texts = ["casadi/include/licenses/CSparse/Doc/License.txt"]
 files = ["casadi/libcasadi_linsol_csparse.3.7.dylib", "casadi/libcasadi_linsol_csparse.dylib", "casadi/libcasadi_linsol_csparsecholesky.3.7.dylib", "casadi/libcasadi_linsol_csparsecholesky.dylib"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
@@ -1429,6 +1462,7 @@ component = "Eigen (header templates compiled into the ProxQP and PIQP plugins)"
 component_version = "3.4.0"
 licence = "MPL-2.0"
 mechanism = "offer"
+texts = ["AeroForge licenses/texts/eigen-3.4.0-COPYING.MPL2"]
 files = ["casadi/libcasadi_conic_proxqp*.dylib", "casadi/libcasadi_conic_piqp*.dylib", "casadi/libpiqp.dylib", "casadi/libpiqpc.dylib"]
 sources = [
   { file = "eigen-3.4.0.tar.gz", url = "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz", sha256 = "8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72", what = "Eigen 3.4.0, the tag casadi's build clones (CMakeLists.txt BUILD_EIGEN3_VERSION 3.4.0 from gitlab.com/libeigen/eigen; binaries.yml -DWITH_BUILD_EIGEN3=ON)" },
@@ -1484,6 +1518,7 @@ component = "GCC runtime libraries (libquadmath; libgfortran and libgcc_s)"
 component_version = "13.4.0 (Homebrew gcc@13 13.4.0, bottle rebuild 4, arm64_sonoma)"
 licence = "LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1"
 mechanism = "offer"
+texts = ["LICENSE.txt"]
 files = ["scipy/.dylibs/libquadmath.0.dylib", "scipy/.dylibs/libgfortran.5.dylib", "scipy/.dylibs/libgcc_s.1.1.dylib"]
 sources = [
   { file = "gcc-13.4.0.tar.xz", url = "https://ftpmirror.gnu.org/gcc/gcc-13.4.0/gcc-13.4.0.tar.xz", sha256 = "9c4ce6dbb040568fdc545588ac03c5cbc95a8dbf0c7aa490170843afb59ca8f5", what = "GCC 13.4.0 (libquadmath/, libgfortran/, libgcc/)" },
@@ -1514,6 +1549,7 @@ component = "certifi (Mozilla CA bundle and module)"
 component_version = "2026.11.20"
 licence = "MPL-2.0"
 mechanism = "offer"
+texts = ["licenses/LICENSE"]
 files = ["certifi/cacert.pem", "certifi/core.py"]
 sources = [
   { file = "certifi-2026.11.20.tar.gz", url = "https://files.pythonhosted.org/packages/51/33/4cd27639502f010084bcef7a2036391dd637439901341ce1a530f36f6e51/certifi-2026.11.20.tar.gz", sha256 = "af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e", what = "the certifi sdist (uv.lock hash)" },
@@ -1532,6 +1568,7 @@ component = "tqdm"
 component_version = "4.70.1"
 licence = "MPL-2.0 AND MIT"
 mechanism = "offer"
+texts = ["licenses/LICENCE"]
 files = ["tqdm/__init__.py", "tqdm/std.py"]
 sources = [
   { file = "tqdm-4.70.1.tar.gz", url = "https://files.pythonhosted.org/packages/0d/ea/b2a5bd54b28a324dae8211928b2d730b6547500342c7e6c6dea08bd0a485/tqdm-4.70.1.tar.gz", sha256 = "cefd0eca11b2a37a3aee776544d4f4ae913f02688135b5556b8788dfa474afc4", what = "the tqdm sdist (uv.lock hash)" },
@@ -1646,6 +1683,7 @@ component = "CasADi"
 component_version = "3.8.2"
 licence = "LGPL-3.0-or-later"
 mechanism = "offer"
+texts = ["casadi/include/licenses/casadi/LICENSE/LICENSE.txt"]
 files = ["casadi/_casadi.so", "casadi/casadi-cli", "casadi/libcasadi.so", "casadi/libcasadi.so.3.7", "casadi/libcasadi_*.so*"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
@@ -1672,6 +1710,7 @@ component = "qpOASES"
 component_version = "3.2"
 licence = "LGPL-2.1-or-later"
 mechanism = "offer"
+texts = ["casadi/include/licenses/qpOASES/LICENSE.txt"]
 files = ["casadi/libcasadi_conic_qpoases.so", "casadi/libcasadi_conic_qpoases.so.3.7"]
 sources = [
   { file = "casadi-3.8.2.tar.gz", url = "https://files.pythonhosted.org/packages/93/d0/f314fa0cad00aec881a645d3cef25da776112cd0d6d9377b3e054728f167/casadi-3.8.2.tar.gz", sha256 = "d49d3a0cb27fe4787cee7e1e14b22de5fb5afd70189d829f194baf8cc2a344c7", what = "the casadi 3.8.2 sdist (uv.lock hash; byte-identical to the GitHub release asset casadi-3.8.2.tar.gz): CasADi's C++ source, CMake build and external_packages/ (qpOASES, CSparse)" },
@@ -1719,6 +1758,7 @@ component = "Eigen (header templates compiled into the ProxQP and PIQP plugins)"
 component_version = "3.4.0"
 licence = "MPL-2.0"
 mechanism = "offer"
+texts = ["AeroForge licenses/texts/eigen-3.4.0-COPYING.MPL2"]
 files = ["casadi/libcasadi_conic_proxqp.so*", "casadi/libcasadi_conic_piqp.so*", "casadi/libpiqp.so", "casadi/libpiqpc.so"]
 sources = [
   { file = "eigen-3.4.0.tar.gz", url = "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz", sha256 = "8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72", what = "Eigen 3.4.0, the tag casadi's build clones (CMakeLists.txt BUILD_EIGEN3_VERSION 3.4.0 from gitlab.com/libeigen/eigen; binaries.yml -DWITH_BUILD_EIGEN3=ON)" },
@@ -1864,6 +1904,7 @@ component = "GCC runtime code statically linked into numpy's OpenBLAS (three lib
 component_version = "gcc-toolset-14 14.2.1-11.el8_10 (AlmaLinux 8)"
 licence = "GPL-3.0-or-later WITH GCC-exception-3.1"
 mechanism = "offer"
+texts = ["licenses/LICENSE.txt"]
 files = ["numpy.libs/libscipy_openblas64_-1b7162d6.so"]
 sources = [
   { file = "gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm", url = "https://vault.almalinux.org/8.10/AppStream/Source/Packages/gcc-toolset-14-gcc-14.2.1-11.el8_10.src.rpm", sha256 = "0131355464ff7b4958d0d668b3166e05c95c9d0bc4af243ff580a10b78b123eb", what = "the AlmaLinux 8 source package of gcc-toolset-14 GCC 14.2.1-11.el8_10, whose libgfortran.a holds the matched functions" },
@@ -1964,6 +2005,12 @@ line tools, which are not shipped). auditwheel's SBOM adds libXau 1.0.9-3.el8 (A
 # Removing any entry above (qpOASES, CSparse, Eigen, PIQP's LDL, Pillow's "absent" entry, ...)
 # therefore fails the installer notices build. Each list was taken from the entries above, which
 # record the inventory evidence; re-review it with them on any version change.
+#   native              a package with an "absent" entry: every native binary it may ship
+#                       (exact paths; a glob only as <dir>/*.cpython-<tag>.so for its own extension
+#                       modules). Any other .so/.dylib/.dll fails: a licence text cannot show what
+#                       a new binary contains (issue #117)
+#   acknowledged_texts  licence texts with copyleft wording that cover no object code shipped
+#                       (see `texts` above); regenerate with the wheel on any version change
 
 [[copyleft_inventory]]
 ecosystem = "python"
@@ -1976,6 +2023,27 @@ components = [
   "CSparse",
   "Eigen (header templates compiled into the ProxQP and PIQP plugins)",
   "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)",
+]
+acknowledged_texts = [
+  { text = "casadi/include/licenses/bonmin-external/Bonmin/LICENSE", reason = "Bonmin (EPL-1.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's bonmin plugin", excluded = ["casadi/libbonmin"] },
+  { text = "casadi/include/licenses/cbc-external/LICENSE", reason = "Cbc (EPL-2.0, ThirdParty build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc plugin; the cbc executable too", excluded = ["casadi/libCbc", "casadi/cbc"] },
+  { text = "casadi/include/licenses/cbc-external/Cbc/LICENSE", reason = "Cbc (EPL-1.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc plugin; the cbc executable too", excluded = ["casadi/libCbc", "casadi/cbc"] },
+  { text = "casadi/include/licenses/cgl-external/LICENSE", reason = "Cgl (EPL-2.0, ThirdParty build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc plugin", excluded = ["casadi/libCgl"] },
+  { text = "casadi/include/licenses/cgl-external/Cgl/LICENSE", reason = "Cgl (EPL-1.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc plugin", excluded = ["casadi/libCgl"] },
+  { text = "casadi/include/licenses/clp-external/LICENSE", reason = "Clp (EPL-2.0, ThirdParty build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's clp plugin; the clp executable too", excluded = ["casadi/libClp", "casadi/clp"] },
+  { text = "casadi/include/licenses/clp-external/Clp/LICENSE", reason = "Clp (EPL-1.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's clp plugin; the clp executable too", excluded = ["casadi/libClp", "casadi/clp"] },
+  { text = "casadi/include/licenses/coinutils-external/LICENSE", reason = "CoinUtils (EPL-2.0, ThirdParty build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc and clp plugin", excluded = ["casadi/libCoinUtils"] },
+  { text = "casadi/include/licenses/coinutils-external/CoinUtils/LICENSE", reason = "CoinUtils (EPL-1.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc and clp plugin", excluded = ["casadi/libCoinUtils"] },
+  { text = "casadi/include/licenses/osi-external/LICENSE", reason = "Osi (EPL-2.0, ThirdParty build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc and clp plugin", excluded = ["casadi/libOsi"] },
+  { text = "casadi/include/licenses/osi-external/Osi/LICENSE", reason = "Osi (EPL-1.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's cbc and clp plugin", excluded = ["casadi/libOsi"] },
+  { text = "casadi/include/licenses/fatrop-external/LICENSE.txt", reason = "fatrop (LGPL-3.0 or EPL-2.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's fatrop plugin", excluded = ["casadi/libfatrop"] },
+  { text = "casadi/include/licenses/fatrop-external/LICENSE-EPL-2.0.txt", reason = "fatrop (EPL-2.0 text): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's fatrop plugin", excluded = ["casadi/libfatrop"] },
+  { text = "casadi/include/licenses/ipopt-external/LICENSE", reason = "Ipopt (EPL-2.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's ipopt plugin", excluded = ["casadi/libipopt"] },
+  { text = "casadi/include/licenses/metis-external/LICENSE", reason = "ThirdParty-Metis (EPL-1.0, build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's MUMPS plugin", excluded = ["casadi/libcoinmetis"] },
+  { text = "casadi/include/licenses/mumps-external/LICENSE", reason = "ThirdParty-Mumps (EPL-2.0, build files): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's mumps plugin", excluded = ["casadi/libcoinmumps"] },
+  { text = "casadi/include/licenses/mumps-external/MUMPS/LICENSE", reason = "MUMPS (CeCILL-C): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's mumps plugin", excluded = ["casadi/libcoinmumps"] },
+  { text = "casadi/include/licenses/sleqp-external/LICENSE", reason = "SLEQP (LGPL-3.0): its libraries are removed from every bundle by the casadi override's bundle_exclude, with CasADi's sleqp plugin", excluded = ["casadi/libsleqp"] },
+  { text = "casadi/include/licenses/proxqp-external/cmake-module/LICENSE", reason = "jrl-cmakemodules, ProxQP's CMake build tooling (its LICENSE: 'released under the GNU Lesser General Public License', no version). No library is built from it. The wheel carries three headers it generated, casadi/include/proxsuite/{config,deprecated,warning}.hpp, which hold only preprocessor macros (export, version, deprecation and warning definitions). They ship as source text, and in object code they contribute only small macros (LGPL-2.1 section 5, LGPL-3.0 section 3). Our reading, not legal advice." },
 ]
 evidence = """
 The source-conditioned code the casadi override's wheel review found that stays in the bundle:
@@ -2029,6 +2097,27 @@ components = [
   "FreeType (PIL/.dylibs/libfreetype.6.dylib)",
   "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts",
 ]
+native = [
+  "PIL/*.cpython-313-darwin.so",
+  "PIL/.dylibs/libXau.6.dylib",
+  "PIL/.dylibs/libavif.16.4.2.dylib",
+  "PIL/.dylibs/libbrotlicommon.1.2.0.dylib",
+  "PIL/.dylibs/libbrotlidec.1.2.0.dylib",
+  "PIL/.dylibs/libfreetype.6.dylib",
+  "PIL/.dylibs/libharfbuzz.0.dylib",
+  "PIL/.dylibs/libjpeg.62.4.0.dylib",
+  "PIL/.dylibs/liblcms2.2.dylib",
+  "PIL/.dylibs/liblzma.5.dylib",
+  "PIL/.dylibs/libopenjp2.2.5.4.dylib",
+  "PIL/.dylibs/libpng16.16.dylib",
+  "PIL/.dylibs/libsharpyuv.0.dylib",
+  "PIL/.dylibs/libtiff.6.dylib",
+  "PIL/.dylibs/libwebp.7.dylib",
+  "PIL/.dylibs/libwebpdemux.2.dylib",
+  "PIL/.dylibs/libwebpmux.3.dylib",
+  "PIL/.dylibs/libxcb.1.1.0.dylib",
+  "PIL/.dylibs/libz.1.3.1.zlib-ng.dylib",
+]
 evidence = "pillow-13.0.0.dist-info/licenses/LICENSE and its SBOM: FreeType (elected FTL) and libimagequant, FriBiDi and xz's GPL/LGPL parts (absent)."
 
 [[copyleft_inventory]]
@@ -2037,6 +2126,9 @@ package = "numpy"
 versions = ["2.5.5"]
 wheel_tags = ["cp313-cp313-macosx_14_0_arm64"]
 components = ["GCC runtime library libgfortran (OpenBLAS builds)"]
+native = [
+  "numpy/*.cpython-313-darwin.so",
+]
 evidence = "numpy-2.5.5.dist-info/licenses/LICENSE.txt names the GCC runtime library of the OpenBLAS wheels (absent in this Accelerate wheel)."
 
 # Linux aarch64 wheels (measured 2026-12-12; the [[copyleft]] entries with these tags above).
@@ -2053,6 +2145,16 @@ components = [
   "PIQP sparse LDLt (modified SuiteSparse LDL, compiled into libpiqp and the PIQP plugin)",
   "GCC runtime library libgfortran (needed by casadi's OpenBLAS)",
 ]
+acknowledged_texts = [
+  { text = "casadi/include/licenses/alpaqa-external/LICENSE", reason = "alpaqa (LGPL-3.0): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's alpaqa plugin", excluded = ["casadi/libalpaqa"] },
+  { text = "casadi/include/licenses/fatrop-external/LICENSE.txt", reason = "fatrop (LGPL-3.0 or EPL-2.0): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's fatrop plugin", excluded = ["casadi/libfatrop"] },
+  { text = "casadi/include/licenses/fatrop-external/LICENSE-EPL-2.0.txt", reason = "fatrop (EPL-2.0 text): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's fatrop plugin", excluded = ["casadi/libfatrop"] },
+  { text = "casadi/include/licenses/ipopt-external/LICENSE", reason = "Ipopt (EPL-2.0): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's ipopt plugin", excluded = ["casadi/libipopt"] },
+  { text = "casadi/include/licenses/metis-external/LICENSE", reason = "ThirdParty-Metis (EPL-1.0, build files): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's MUMPS plugin", excluded = ["casadi/libcoinmetis"] },
+  { text = "casadi/include/licenses/mumps-external/LICENSE", reason = "ThirdParty-Mumps (EPL-2.0, build files): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's mumps plugin", excluded = ["casadi/libcoinmumps"] },
+  { text = "casadi/include/licenses/mumps-external/MUMPS/LICENSE", reason = "MUMPS (CeCILL-C): its libraries are removed from every bundle by the casadi override's platform_bundle_exclude, with CasADi's mumps plugin", excluded = ["casadi/libcoinmumps"] },
+  { text = "casadi/include/licenses/proxqp-external/cmake-module/LICENSE", reason = "jrl-cmakemodules, ProxQP's CMake build tooling (its LICENSE: 'released under the GNU Lesser General Public License', no version). No library is built from it. The wheel carries three headers it generated, casadi/include/proxsuite/{config,deprecated,warning}.hpp, which hold only preprocessor macros (export, version, deprecation and warning definitions). They ship as source text, and in object code they contribute only small macros (LGPL-2.1 section 5, LGPL-3.0 section 3). Our reading, not legal advice." },
+]
 evidence = "The Linux casadi [[copyleft]] entries: CasADi's own code, qpOASES/CSparse/Eigen/PIQP LDLt by nm -C, and the crosstool-NG GCC 14.2.0 libgfortran its OpenBLAS needs; the libraries removed by platform_bundle_exclude (MUMPS, Ipopt, alpaqa, libgomp, ...) are not shipped."
 
 [[copyleft_inventory]]
@@ -2064,6 +2166,12 @@ components = [
   "GCC runtime library libgfortran (scipy's own Fortran code)",
   "GCC runtime library libgfortran (needed by scipy's OpenBLAS)",
   "libquadmath (GCC runtime)",
+]
+native = [
+  "scipy/*.cpython-313-aarch64-linux-gnu.so",
+  "scipy.libs/libgfortran-daac5196-038a5e3c.so.5.0.0",
+  "scipy.libs/libgfortran-e1b7dfc8.so.5.0.0",
+  "scipy.libs/libscipy_openblas-b7e2810b.so",
 ]
 evidence = "scipy.libs holds two libgfortran builds (AlmaLinux 8 8.5.0-28, CentOS 7 8.3.1-2.1.1); LICENSE.txt also names libquadmath, which the aarch64 wheel does not contain (the [[copyleft]] entries)."
 
@@ -2091,5 +2199,26 @@ wheel_tags = ["cp313-cp313-manylinux_2_27_aarch64", "cp313-cp313-manylinux_2_28_
 components = [
   "FreeType (pillow.libs/libfreetype-6d43b1fe.so.6.20.6)",
   "libimagequant, FriBiDi and the xz utilities' GPL/LGPL parts",
+]
+native = [
+  "PIL/*.cpython-313-aarch64-linux-gnu.so",
+  "pillow.libs/libXau-7926f62a.so.6.0.0",
+  "pillow.libs/libavif-ba04b566.so.16.4.2",
+  "pillow.libs/libbrotlicommon-f79e5820.so.1.2.0",
+  "pillow.libs/libbrotlidec-53ab751a.so.1.2.0",
+  "pillow.libs/libfreetype-6d43b1fe.so.6.20.6",
+  "pillow.libs/libharfbuzz-38f28207.so.0.61450.0",
+  "pillow.libs/libjpeg-80045241.so.62.4.0",
+  "pillow.libs/liblcms2-4345ab8b.so.2.0.19",
+  "pillow.libs/liblzma-dcd007de.so.5.8.4",
+  "pillow.libs/libopenjp2-4495a901.so.2.5.4",
+  "pillow.libs/libpng16-76a95936.so.16.58.0",
+  "pillow.libs/libsharpyuv-5dac68d0.so.0.1.2",
+  "pillow.libs/libtiff-0c352bdc.so.6.3.0",
+  "pillow.libs/libwebp-bac0fc6b.so.7.2.0",
+  "pillow.libs/libwebpdemux-b0a60f8c.so.2.0.17",
+  "pillow.libs/libwebpmux-fec2c160.so.3.1.2",
+  "pillow.libs/libxcb-cbbede0a.so.1.1.0",
+  "pillow.libs/libzstd-79fd2b21.so.1.5.7",
 ]
 evidence = "Pillow's LICENSE and SBOM: FreeType (shipped, FTL election) and libimagequant/FriBiDi/xz (not shipped: the absent entry, checked by file globs and PIL.features)."

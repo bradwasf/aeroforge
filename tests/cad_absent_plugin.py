@@ -9,7 +9,11 @@ pytest process. At import time it
 * requires ``AEROFORGE_COMPONENTS_DIR`` to point at an empty component store, so no installed
   ``cad`` component can be activated either;
 * refuses every network connection that is not to a loopback address (local test servers
-  still work), so a test that tried to download something would fail.
+  still work), so a test that tried to download something would fail. The guard covers only
+  ``connect``/``connect_ex`` on Python sockets in this process (and so ``create_connection``,
+  ``urllib`` and ``http.client``). It does not cover datagrams sent without ``connect``
+  (``sendto``, e.g. UDP), name resolution (``getaddrinfo`` uses the system resolver, which opens
+  its own sockets in C), sockets opened by C extensions, or child processes.
 
 It then checks itself (:func:`self_check`, issue #94 item 5): a connection to a non-loopback
 address must be refused by this plugin (through ``socket.socket.connect``, ``connect_ex`` and

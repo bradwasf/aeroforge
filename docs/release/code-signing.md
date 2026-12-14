@@ -27,7 +27,7 @@ release.
 | | |
 |---|---|
 | Needs | Apple Developer Program membership (paid, yearly), a "Developer ID Application" certificate in the maintainer's login keychain, an App Store Connect API key for notarisation |
-| On the maintainer's Mac | the bundled interpreter first, with its entitlements ([below](#macos)), then `codesign --force --options runtime --timestamp --sign "Developer ID Application: …"` on the `.app` (inside the `.app.tar.gz` update artifact and the `.dmg`), `xcrun notarytool submit … --wait` and `xcrun stapler staple`; or rebuild locally with Tauri's own signing (`APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH` in the local shell only) and use `--compare` to see what differs from the CI build |
+| On the maintainer's Mac | `scripts/release/macos_sign.py --app <AeroForge.app> --identity "Developer ID Application: …"` (first with `--dry-run`): every Mach-O file of the bundle inside-out ([below](#signing-order)), then the app; build the `.dmg` and the `.app.tar.gz` update artifact from the signed app, then `xcrun notarytool submit <dmg> … --wait` and `xcrun stapler staple`. Tauri's own signing (`APPLE_SIGNING_IDENTITY`, …) signs only the app and its main executable, not the runtime's files, so it is not enough on its own |
 
 **Unsigned (now)**: Apple silicon refuses to run unsigned code, so the build is *ad-hoc* signed
 (`APPLE_SIGNING_IDENTITY=-`). Gatekeeper blocks a downloaded ad-hoc app ("cannot be opened because
@@ -43,16 +43,47 @@ only libraries signed by Apple or with its own Team ID. The bundled Python
 (`Contents/Resources/runtime/bin/python3*`) loads libraries that are neither: the extension modules
 of installed components (`cad`: OCP and VTK, verified and installed by the component manager, not
 part of the signed app), and a library a user rebuilds and puts in place of an LGPL one (casadi),
-which the LGPL requires to stay possible. Sign the interpreter inside-out, before the app, with
+which the LGPL requires to stay possible. The interpreter is therefore signed with
 [`desktop/macos/runtime.entitlements`](../../desktop/macos/runtime.entitlements), which sets only
 `com.apple.security.cs.disable-library-validation`
-([Apple: Disable Library Validation Entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)):
-`codesign --force --options runtime --timestamp --entitlements desktop/macos/runtime.entitlements
---sign "Developer ID Application: …" <runtime>/bin/python3.13`, then the app; `--deep` on
-the app would re-sign the interpreter without them. The shell itself keeps library validation. No `DYLD_*` entitlement is
-needed: the shell removes `DYLD_*` and `LD_*` from the environment it starts Python with.
-Check on the signed draft that `aeroforge components install cad` followed by a STEP export works
-before the first signed release.
+([Apple: Disable Library Validation Entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.disable-library-validation)).
+The shell itself keeps library validation. No `DYLD_*` entitlement is needed: the shell removes
+`DYLD_*` and `LD_*` from the environment it starts Python with.
+
+### Signing order
+
+Notarisation rejects the app unless *every* Mach-O file in it carries a Developer ID signature with
+a secure timestamp, and every executable the hardened runtime. The bundle holds far more than the
+shell. The runtime under `Contents/Resources/runtime` has about a thousand `.so`/`.dylib` files
+(extension modules and the libraries wheels bundle) and the executables wheels ship (casadi's
+`casadi-cli` and `highs`). It also holds the interpreter as three separate files: Tauri copies
+`bin/python, python3 and python3.13` without keeping the symlinks, and the shell starts
+`bin/python3` (`bundled_python` in desktop/src-tauri/src/service.rs). `codesign` signs one file at
+a time, so `scripts/release/macos_sign.py` signs inside-out, and checks before it starts that
+every Mach-O file is in its plan exactly once:
+
+1. every library and loadable bundle (`.so`, `.dylib`): `codesign --force --timestamp --sign
+   "Developer ID Application: …" <file>`;
+2. every executable except the shell's: `codesign --force --timestamp --sign … --options runtime
+   <file>`; the three interpreter copies also get `--entitlements
+   desktop/macos/runtime.entitlements`;
+3. the app: `codesign --force --timestamp --sign … --options runtime AeroForge.app` (no
+   entitlements), then `codesign --verify --strict`.
+
+Do not use `--deep` to sign, and do not sign an interpreter copy without the entitlements. Either
+one turns library validation back on for Python, and components and replaced libraries then fail
+to load. The script finds Mach-O files by their header, not by name, so a new library in a wheel
+is covered. Check on the signed draft that `aeroforge components install cad` followed by a STEP
+export works before the first signed release.
+
+**Residual risk.** With library validation off, the interpreter loads whatever libraries the
+component store holds. That store is user-writable, and Python runs with the privacy permissions
+(TCC) the user has granted the app. A process running as the user could put a library there and
+have it run with those privacy permissions. The component manager checks a component against the
+signed index's SHA-256 pins when it installs it, and `aeroforge components verify` re-hashes the
+installed files on request, but loading a component does not re-check its files. A user who rebuilds an LGPL library (or changes one with `install_name_tool` or
+`strip`, which invalidates its signature) must re-sign it ad hoc before Apple silicon will load
+it: `codesign -s - --force <library>`.
 
 ## Windows
 

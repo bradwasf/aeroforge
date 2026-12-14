@@ -163,14 +163,16 @@ signature), which the release policy allows; the release notes carry the Gatekee
 instructions. When the maintainer has certificates:
 
 - **macOS** (Apple Developer Program, Developer ID Application certificate in your keychain, an
-  App Store Connect API key): sign the bundled interpreter first with
-  `desktop/macos/runtime.entitlements` (library validation off, so installed components and
-  replaced LGPL libraries still load: release/code-signing.md, "Hardened runtime and loaded
-  libraries"), then the `.app` in the dmg and in the `.app.tar.gz` update artifact with
-  `codesign --force --options runtime --timestamp --sign "Developer ID Application: …"` (not
-  `--deep`, which would re-sign the interpreter without its entitlements), then `xcrun notarytool submit <dmg> --key <AuthKey.p8> --key-id … --issuer … --wait` and
-  `xcrun stapler staple`. Re-create the update artifact from the signed `.app`, then run the
-  minisign step, so the update signature covers the platform-signed bytes.
+  App Store Connect API key): run `scripts/release/macos_sign.py --app <AeroForge.app> --identity
+  "Developer ID Application: …"`, first with `--dry-run`. It signs every Mach-O file of the bundle
+  inside-out with `--timestamp`: all `.so`/`.dylib` files, then every executable with
+  `--options runtime` (the interpreter copies `bin/python`, `python3` and `python3.13` also with
+  `desktop/macos/runtime.entitlements`, which turns library validation off so installed components
+  and replaced LGPL libraries still load), then the app. Never sign with `--deep`, which would
+  re-sign the interpreter without its entitlements (release/code-signing.md, "Signing order").
+  Build the dmg and the `.app.tar.gz` update artifact from the signed `.app`, then `xcrun
+  notarytool submit <dmg> --key <AuthKey.p8> --key-id … --issuer … --wait` and `xcrun stapler
+  staple`, then run the minisign step, so the update signature covers the platform-signed bytes.
 - **Windows**: sign the NSIS installers with `signtool sign /fd sha256 /tr <timestamp URL> /td sha256 …`
   (Azure Artifact Signing or an OV certificate) on the machine that holds the certificate, before
   the minisign step.
