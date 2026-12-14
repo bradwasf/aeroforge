@@ -42,7 +42,10 @@ is ≤ 0.02E (nose wiggles). The data are
    re-ordered to start at the TE (diagnostic ``order_le_start_loop``); a far end made of
    several across-chord segments is split at the midpoint of a straight cut
    (``le_start_base_split``) or at the long segment next to a repeated TE row
-   (``le_start_near_duplicate_row``), or refused, see :func:`_split_far_run`;
+   (``le_start_near_duplicate_row``), or refused, see :func:`_split_far_run`; a split that
+   rounding of the printed values could move by more than √2 printed units (a surface
+   segment next to the TE that rounding could turn across the chord) is refused, see
+   :func:`_split_le_start_loop`;
 3. **two surfaces** (Lednicer order without counts) if the points split into two monotonic
    runs, both LE → TE or both TE → LE, each spanning ≥ 0.9E. The split is at a blank line
    when the file has exactly two blank-line-separated blocks, otherwise at the single largest
@@ -942,8 +945,11 @@ LE_LOOP_NEAR_DUP_REL = 0.5
 LE_LOOP_BASE_CURVED = 0.05
 
 
+_Split = tuple[np.ndarray, np.ndarray, list[int], list[int]]
+
+
 def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnostic]
-                         ) -> tuple[np.ndarray, np.ndarray, list[int], list[int]]:
+                         ) -> _Split:
     """Split an LE → TE → LE loop at the trailing edge, in the chord frame.
 
     The far point k is the point farthest from the midpoint of the two end (LE) points, and
@@ -952,6 +958,14 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
     An across-chord segment at k is followed along the loop while the next segments are also
     across the chord (steepness below ``LE_LOOP_GAP_STEEP``). One segment is the open-TE gap;
     a run of several is read by :func:`_split_far_run`.
+
+    A segment either side of a one-segment gap, or at a closed TE point, is read as a
+    surface, but may be within rounding of the gap threshold: rounding each printed
+    coordinate by up to half a unit u turns a segment of length ℓ by up to asin(√2·u/ℓ). When
+    that could take it past 60° from the chord, the rows also read with that segment across
+    the chord; if the split
+    rules accept that reading and it puts the TE more than √2·u away, the printed rows do not
+    decide where the TE is and the file is refused (``ambiguous_order``).
     """
     n = len(pts)
     le = 0.5 * (pts[0] + pts[-1])
@@ -975,6 +989,53 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
 
     g_prev, g_next = steep(k - 1, k), steep(k, k + 1)
     lo_g, hi_g = min(g_prev, g_next), max(g_prev, g_next)
+    shift_tol = LE_LOOP_BASE_ROUNDING * tol  # √2 printed units
+
+    def te_of(split: _Split) -> np.ndarray:
+        return 0.5 * (split[0][-1] + split[1][0])
+
+    def refuse_if_rounding_decides(a: int, b: int, split: _Split, reading: str) -> _Split:
+        """``split`` reads pts[a..b] as the gap (b == a + 1) or as a closed TE at pts[a]
+        (a == b); the segments either side of it are read as surfaces. Rounding each
+        printed coordinate by up to half a unit u turns a segment of length ℓ by up to
+        asin(√2 u/ℓ). If that could bring a bordering segment across the gap threshold (60°
+        from the chord), the split with that segment also across the chord is a reading of the
+        same printed rows; if the split rules accept it and it puts the TE more than √2 printed
+        units away, the printed rows do not decide and the file is refused."""
+        te = te_of(split)
+        for i, j in ((a - 1, a), (b, b + 1)):
+            if i < 1 or j > n - 2:  # never part of a run (see the extension below)
+                continue
+            seg = float(np.hypot(*(pts[j] - pts[i])))
+            theta = math.acos(min(steep(i, j), 1.0))
+            slack = math.asin(min(1.0, shift_tol / seg))
+            if theta + slack <= math.acos(LE_LOOP_GAP_STEEP):
+                continue
+            a2, b2 = min(i, a), max(j, b)
+            while a2 > 1 and steep(a2 - 1, a2) < LE_LOOP_GAP_STEEP:
+                a2 -= 1
+            while b2 < n - 2 and steep(b2, b2 + 1) < LE_LOOP_GAP_STEEP:
+                b2 += 1
+            try:
+                if b2 - a2 == 1:
+                    alt = (pts[:b2], pts[b2:], lines[:b2], lines[b2:])
+                else:
+                    alt = _split_far_run(pts, lines, a2, b2, tol, None, [])
+            except AirfoilImportError:
+                continue  # the split rules refuse the other reading: it does not compete
+            shift = float(np.hypot(*(te_of(alt) - te)))
+            if shift > shift_tol:
+                raise AirfoilImportError(
+                    "ambiguous_order", f"the data start at the leading edge, but the trailing "
+                    f"edge cannot be told apart at the printed precision: it reads as {reading}, "
+                    f"but the segment next to it (lines {lines[i]}–{lines[j]}) is "
+                    f"{seg / (2.0 * tol):.1f} printed units long at {math.degrees(theta):.0f}° "
+                    f"to the chord, and rounding alone could turn it to "
+                    f"{math.degrees(theta + slack):.0f}°, across the chord. That reading puts "
+                    f"the trailing edge {shift / (2.0 * tol):.1f} printed units away. Reorder "
+                    "the file to start at the trailing edge", diagnostics=diags)
+        return split
+
     across_prev, across_next = g_prev < LE_LOOP_GAP_STEEP, g_next < LE_LOOP_GAP_STEEP
     one_gap = lo_g < LE_LOOP_GAP_STEEP and lo_g < LE_LOOP_GAP_REL * hi_g
     if (across_prev and across_next) or one_gap:
@@ -985,12 +1046,16 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
         while b < n - 2 and steep(b, b + 1) < LE_LOOP_GAP_STEEP:
             b += 1
         if b - a == 1:  # open TE: one gap segment
-            return pts[:b], pts[b:], lines[:b], lines[b:]
+            return refuse_if_rounding_decides(
+                a, b, (pts[:b], pts[b:], lines[:b], lines[b:]),
+                f"an open gap (lines {lines[a]}–{lines[b]})")
         # the single-segment rule: one segment at k is clearly the more across-chord one
         single = (k + 1 if g_next <= g_prev else k) if one_gap else None
         return _split_far_run(pts, lines, a, b, tol, single, diags)
     if lo_g >= LE_LOOP_SURFACE_STEEP:  # closed TE: the TE point ends one run, starts the other
-        return pts[: k + 1], pts[k:], lines[: k + 1], lines[k:]
+        return refuse_if_rounding_decides(
+            k, k, (pts[: k + 1], pts[k:], lines[: k + 1], lines[k:]),
+            f"closed at line {lines[k]}")
     raise AirfoilImportError(
         "ambiguous_order", f"the data start at the leading edge, but the trailing edge cannot be "
         f"told apart: the two segments at the far point (line {lines[k]}) make "
@@ -1009,8 +1074,11 @@ def _split_far_run(pts: np.ndarray, lines: list[int], a: int, b: int, tol: float
 
     1. ends that coincide (to the duplicate tolerance ``tol``) are refused;
     2. a run no longer than ``LE_LOOP_RESOLVED`` × ``tol_s`` (a few printed units; ``tol_s`` is
-       the straightness tolerance, see ``LE_LOOP_BASE_ROUNDING``) keeps the
-       single-segment rule, or is refused if that rule does not decide;
+       the straightness tolerance, see ``LE_LOOP_BASE_ROUNDING``): a TE row repeated near
+       itself (rule 4) that does not fold back (positions along the run increasing) gives the
+       gap as the longest segment; otherwise the single-segment rule decides, or the run is
+       refused. A folded run is left to the single-segment rule: the repeat lies beyond an end
+       row, and the same rows arise from repeating either TE row;
     3. a straight run (every point within ``tol_s`` of the line through its ends, positions
        along it non-decreasing to ``tol_s``) is a cut TE, split at its midpoint, the point
        half-way along the cut between its two end rows (``le_start_base_split``): a point of the
@@ -1033,7 +1101,15 @@ def _split_far_run(pts: np.ndarray, lines: list[int], a: int, b: int, tol: float
     if not length > tol:  # the two end rows are one row
         raise AirfoilImportError("ambiguous_order", f"{where} whose ends coincide; the trailing "
                                  f"edge cannot be told apart. {reorder}", diagnostics=diags)
+    seg = np.hypot(*np.diff(run, axis=0).T)
+    order = np.argsort(seg)
+    near_dup = bool(seg[order[-2]] <= LE_LOOP_NEAR_DUP_REL * seg[order[-1]])
     if length <= LE_LOOP_RESOLVED * tol_s:
+        # a repeated row that folds back (lies beyond an end row) leaves the gap undecided at
+        # this size: the same rows arise from repeating either TE row
+        forward = bool(np.all(np.diff((run - run[0]) @ (span / length)) > 0))
+        if near_dup and forward:
+            return _near_duplicate_split(pts, lines, a, int(order[-1]), b, diags)
         if single is not None:
             return pts[:single], pts[single:], lines[:single], lines[single:]
         raise AirfoilImportError("ambiguous_order", f"{where} only {length:.3g} long, at the "
@@ -1059,16 +1135,8 @@ def _split_far_run(pts: np.ndarray, lines: list[int], a: int, b: int, tol: float
             f"{b - a} segments; the trailing-edge gap is taken as the segment holding its "
             f"midpoint (lines {lines[g - 1]}–{lines[g]})", line=lines[g]))
         return pts[:g], pts[g:], lines[:g], lines[g:]
-    seg = np.hypot(*np.diff(run, axis=0).T)
-    order = np.argsort(seg)
-    if seg[order[-2]] <= LE_LOOP_NEAR_DUP_REL * seg[order[-1]]:
-        g = a + 1 + int(order[-1])  # the gap is the segment pts[g-1]→pts[g]
-        diags.append(Diagnostic(
-            "le_start_near_duplicate_row", "info", f"the far end is a trailing-edge gap (lines "
-            f"{lines[g - 1]}–{lines[g]}) next to {b - a - 1} segment(s) at most "
-            f"{LE_LOOP_NEAR_DUP_REL:g} × its length, read as a trailing-edge row repeated near "
-            "itself; the gap is the long segment", line=lines[g]))
-        return pts[:g], pts[g:], lines[:g], lines[g:]
+    if near_dup:
+        return _near_duplicate_split(pts, lines, a, int(order[-1]), b, diags)
     if single is not None and dev > LE_LOOP_BASE_CURVED * length:
         # a round end where one segment at the far point is clearly the more across-chord one
         # (the round nose of a backwards file): split there; the backwards-section check
@@ -1077,6 +1145,20 @@ def _split_far_run(pts: np.ndarray, lines: list[int], a: int, b: int, tol: float
     raise AirfoilImportError(
         "ambiguous_order", f"{where} that is not a straight cut (a round trailing edge?), so the "
         f"trailing-edge point cannot be told apart. {reorder}", diagnostics=diags)
+
+
+def _near_duplicate_split(pts: np.ndarray, lines: list[int], a: int, longest: int, b: int,
+                          diags: list[Diagnostic]
+                          ) -> tuple[np.ndarray, np.ndarray, list[int], list[int]]:
+    """The run pts[a..b] is a gap next to TE rows repeated near themselves: the longest segment
+    (index ``longest`` in the run) is the gap."""
+    g = a + 1 + longest  # the gap is the segment pts[g-1]→pts[g]
+    diags.append(Diagnostic(
+        "le_start_near_duplicate_row", "info", f"the far end is a trailing-edge gap (lines "
+        f"{lines[g - 1]}–{lines[g]}) next to {b - a - 1} segment(s) at most "
+        f"{LE_LOOP_NEAR_DUP_REL:g} × its length, read as a trailing-edge row repeated near "
+        "itself; the gap is the long segment", line=lines[g]))
+    return pts[:g], pts[g:], lines[:g], lines[g:]
 
 
 def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
