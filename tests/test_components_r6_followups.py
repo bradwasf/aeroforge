@@ -8,7 +8,7 @@
   the link's output (``out_sha256=``); the shipped binary is tied to that hash, so a binary
   overwritten after its checked link is refused.
 * **Pinned recipe commits** (#89): the definitions name the commits their fragments record
-  (AVL/XFOIL e649fd1, benchmarks 404d5b7), and a builder refuses a definition whose ref is
+  (AVL/XFOIL e649fd1, benchmarks 9732251), and a builder refuses a definition whose ref is
   not a full commit id.
 * **O5** (#54): a ``$ORIGIN/…`` audit module that names a bundled file passes (real ld.so expands
   ``$ORIGIN`` in audit lists, round-4 verification A4.2); an all-empty list loads nothing.
@@ -40,7 +40,7 @@ from linkcheck import check_static_links  # noqa: E402
 
 WRAP = str(SC / "ccwrap")
 AVL_XFOIL_COMMIT = "e649fd1d9a608d879274c9e4d69fbdd44fd49c02"
-BENCHMARKS_COMMIT = "404d5b7c385d6aec1a735d23d8b829747ea7b513"
+BENCHMARKS_COMMIT = "973225167b1d45da21efa911be285ea7820a3df0"
 needs_ld64 = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("cc") is None,
                                 reason="real ld64 links need macOS with cc")
 DECL = [{"name": "decl", "archive": r"(^|/)libdecl\.a$"}]
@@ -237,6 +237,29 @@ def test_definitions_pin_the_commits_their_fragments_record() -> None:
             assert _frag_commit(f"{cid}-{plat}.json") == AVL_XFOIL_COMMIT
     assert _defn("aeroforge-benchmarks")["build"]["source_ref"] == BENCHMARKS_COMMIT
     assert _frag_commit("aeroforge-benchmarks-any.json") == BENCHMARKS_COMMIT
+
+
+def test_benchmarks_dataset_0_2_0_ships_the_tp1538_case() -> None:
+    """Issue #95: the dataset revision built at BENCHMARKS_COMMIT ships the NASA TP 1538 Table III
+    case (reference-only aircraft data) with its transcription records, and the component's
+    licence evidence names TP 1538 for that version."""
+    d = _defn("aeroforge-benchmarks")
+    assert (d["version"], d["revision"]) == ("0.2.0", 1)
+    assert d["licence"]["override"]["version"] == "0.2.0"
+    frag = json.loads((ROOT / "packaging/components/built/aeroforge-benchmarks-any.json").read_text())
+    assert (frag["version"], frag["revision"]) == ("0.2.0", 1)
+    assert frag["provenance"]["facts"]["cases"] == 15
+    paths = {f["path"] for f in frag["provenance"]["recipe"]["files"]}
+    for rel in ("cases/nguyen1979.f16.tp1538-table3.json", "transcription/tp1538-table3.first-read.txt",
+                "transcription/tp1538-table3.second-read.json"):
+        assert f"validation/benchmarks/{rel}" in paths, rel
+    assert "NASA TP 1538" in frag["licence"]["reasons"][0]
+    assert "licence candidate" not in frag["licence"]["reasons"][0]
+    case = subprocess.run(["git", "show", f"{BENCHMARKS_COMMIT}:validation/benchmarks/cases/"
+                           "nguyen1979.f16.tp1538-table3.json"], cwd=ROOT, check=True,
+                          capture_output=True, text=True).stdout  # fmt: skip
+    lic = json.loads(case)["source"]["licence"]
+    assert d["build"]["required_licence_marker"] in lic["evidence"]
 
 
 @pytest.mark.parametrize("commit", [AVL_XFOIL_COMMIT, BENCHMARKS_COMMIT])

@@ -1,22 +1,22 @@
 {
  "id": "aeroforge-benchmarks",
- "version": "0.1.0",
+ "version": "0.2.0",
  "revision": 1,
  "kind": "dataset",
  "name": "AeroForge experimental benchmark database",
- "summary": "Transcribed NACA/NASA wind-tunnel and flight-test results (14 cases) with provenance, schema and transcription checks",
+ "summary": "Transcribed NACA/NASA wind-tunnel and flight-test results (15 cases: 14 scored, 1 reference-only aircraft data set) with provenance, schema and transcription checks",
  "validation_status": "implemented",
- "validation_evidence": "tests/verify_bench_mc_data.py; tests/verify_bench_mc_scores.py; tests/test_verify_benchmarks_data.py; tests/verify_benchmarks_recheck_data.py",
+ "validation_evidence": "tests/verify_bench_mc_data.py; tests/verify_bench_mc_scores.py; tests/test_verify_benchmarks_data.py; tests/verify_benchmarks_recheck_data.py; tests/test_f16_tp1538.py; tests/verify_f16_reference.py",
  "licence": {
-  "override": {"ecosystem": "component", "name": "aeroforge-benchmarks", "version": "0.1.0"},
+  "override": {"ecosystem": "component", "name": "aeroforge-benchmarks", "version": "0.2.0"},
   "redistribution": "redistributable",
   "requires_acceptance": false,
   "evidence": "per-case source.licence (NTRS GOV_PUBLIC_USE_PERMITTED) checked by build_dataset.py; compilation licence: licenses/policy.toml [[override]] ecosystem=component name=aeroforge-benchmarks"
  },
- "upstream": {"name": "AeroForge benchmarks (feat/benchmarks)", "version": "0.1.0"},
+ "upstream": {"name": "AeroForge benchmarks (validation/benchmarks on main)", "version": "0.2.0"},
  "entry_points": {"data_root": "benchmarks"},
  "build": {
-  "source_ref": "404d5b7c385d6aec1a735d23d8b829747ea7b513",
+  "source_ref": "973225167b1d45da21efa911be285ea7820a3df0",
   "include": [
    "validation/benchmarks/README.md",
    "validation/benchmarks/cases",

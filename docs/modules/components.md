@@ -57,7 +57,7 @@ manager has no source configured, `update` says so and exits 0, and components a
 | xfoil 6.99.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); release-eligible | 403 232 / 478 316 | pass |
 | avl 3.52.0 r1 | macos-aarch64 (≥ 26.0), linux-aarch64 (glibc ≥ 2.38); release-eligible | 408 028 / 482 024 | pass |
 | neuralfoil 0.3.3 r1 | macos-aarch64 cp313 | 97 771 520 | needs-review (casadi, matplotlib) — not installable |
-| aeroforge-benchmarks 0.1.0 r1 | any | 33 316 | pass |
+| aeroforge-benchmarks 0.2.0 r1 | any | 169 120 | pass |
 
 SU2 and JSBSim are not available yet. SU2 (serial, OpenMP and MPI variants, with Open MPI as a
 dependency component) and Construct2D are planned from the T22-05 builds (design §3.1, §11.1).
