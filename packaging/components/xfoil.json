@@ -6,8 +6,8 @@
  "name": "XFOIL",
  "summary": "Subsonic airfoil analysis (panel method with viscous boundary layer), headless build",
  "homepage": "https://web.mit.edu/drela/Public/web/xfoil/",
- "validation_status": "implemented",
- "validation_evidence": "validation/reports/components.md",
+ "validation_status": "numerically verified",
+ "validation_evidence": "tests/verify_avl_xfoil_e387.py; tests/verify_avl_xfoil_xfoil.py; tests/test_solvers_xfoil_model_form.py; tests/test_solvers_xfoil.py",
  "licence": {
   "override": {
    "ecosystem": "component",

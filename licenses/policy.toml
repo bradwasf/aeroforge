@@ -582,10 +582,10 @@ evidence = """
 cadquery_ocp-8.0.1.1.0 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: Apache-2.0',
 classifier 'Apache Software License'; the only licence file is cadquery_ocp/LICENSE (Apache
 License 2.0 text), which covers the OCP bindings. OCP/.dylibs bundles 78 shared libraries with
-no licence or notice files in the wheel. Independent verification (validation/reports/
-geometry-verification.md §4, 2026-12-10; otool -L, strings for versions, upstream licence texts
-[FT-LICENSE] [OCCT-EXC], conda-forge recipes [CF-RECIPES], GPL compatibility per
-[FSF-LICENSES]): OpenCASCADE 8.0.1 libTK* (57 libs) LGPL-2.1-only + Open CASCADE exception 1.0;
+no licence or notice files in the wheel. Bundled libraries and their licences (checked
+2026-12-10 with otool -L, strings for versions, upstream licence texts [FT-LICENSE] [OCCT-EXC],
+conda-forge recipes [CF-RECIPES], GPL compatibility per [FSF-LICENSES]; file-by-file record in
+packaging/components/cad/notices/inventory.json): OpenCASCADE 8.0.1 libTK* (57 libs) LGPL-2.1-only + Open CASCADE exception 1.0;
 FreeImage 3.18.0 GPL-2.0-or-later OR GPL-3.0-or-later OR FreeImage Public License; LibRaw
 LGPL-2.1 OR CDDL-1.0; FreeType FTL OR GPL-2.0-or-later ('any later version can be used also');
 libjpeg-turbo 3.2.0 IJG AND BSD-3-Clause AND Zlib; libtiff (HPND-style); libpng 1.6.59
@@ -594,7 +594,7 @@ BSD-3-Clause; zstd 1.5.7 BSD-3-Clause (GPL-2.0 dual); OpenJPEG 2.5.4, OpenJPH 0.
 BSD-2-Clause; xz/liblzma 0BSD; Lerc 4 Apache-2.0; lcms2, libdeflate, fmt 12.2 MIT; libc++
 Apache-2.0 WITH LLVM-exception. Loaded into the AeroForge process by write_step: all 78 OCP
 libraries and 57 vtk libraries (OCP links vtk). No GPL-incompatible or non-free component when
-the elections below are made. Caveat recorded by the verifier: libraries were identified from
+the elections below are made. Caveat of that 2026-12-10 check: libraries were identified from
 upstream sources and recipes at feedstock main (versions matched from strings), not from
 per-version licence files.
 File-by-file inventory (2026-12-11, issue #60; packaging/components/cad/notices/inventory.json,
@@ -666,7 +666,7 @@ conditions = [
 notes = """
 Optional: the `cad` extra and the on-demand component `cad` (aeroforge.geometry.cad STEP export,
 aeroforge.io.reference STEP/IGES import); never a dependency of the base runtime.
-Verifier recommendation: allow-with-conditions (validation/reports/geometry-verification.md §4).
+Accepted with the conditions listed in `conditions`.
 """
 
 [[override]]
@@ -688,8 +688,9 @@ vtk-9.6.2 (macOS arm64 wheel, read 2026-12-10): METADATA 'License: BSD', classif
 License'; the only licence file is licenses/LICENSE, the VTK Copyright.txt three-clause BSD text
 ('Neither name of Ken Martin, Will Schroeder, or Bill Lorensen nor the names of any contributors
 may be used to endorse or promote ...') = BSD-3-Clause. vtkmodules/.dylibs also bundles VTK's
-third-party libraries with no notices in the wheel. Independent verification
-(validation/reports/geometry-verification.md §4, VTK v9.6.2 ThirdParty/ files, gl2ps headers):
+third-party libraries with no notices in the wheel. Bundled libraries and their licences
+(checked against the VTK v9.6.2 ThirdParty/ files and gl2ps headers; file-by-file record in
+packaging/components/cad/notices/inventory.json):
 loaded by the STEP export path (57 libs, via OCP) — expat, fmt, pugixml, x11 shim MIT; kissfft,
 kwsys, token, verdict, DICOMParser BSD-3-Clause; lz4 BSD-2-Clause; metaio, scn Apache-2.0; glad
 MIT/Apache-2.0-style generated code; loguru public domain/Unlicense; lzma 0BSD/public domain;
@@ -1224,12 +1225,12 @@ aggregate = true
 evidence = """
 Program and plotlib licences as established for ecosystem "external" xfoil 6.99 on
 feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064…be40: 49 GPL-2.0-or-later headers, plotlib
-LGPL-2.0-or-later with plotlib/GPL-library; validation/reports/avl-xfoil-verification.md D6).
+LGPL-2.0-or-later with plotlib/GPL-library; see the ecosystem "external" xfoil entry).
 The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked
 statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose §1 permits distributing the
 resulting Target Code under terms of our choice. The macOS build also links libquadmath
-(LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py,
-validation/reports/components.md); the Linux aarch64 toolchain has no libquadmath. The GCC
+(LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py and recorded in the
+packaging/components/built/xfoil-*.json fragments); the Linux aarch64 toolchain has no libquadmath. The GCC
 release tarball of the toolchain used (GNU-signature checked) is published next to each binary
 as a toolchain source artifact and exported with it. Redistribution follows
 GPL-2.0 §3(a): every payload is published with a source artifact (upstream tarball verified
@@ -1257,7 +1258,7 @@ evidence = """
 Program and plotlib licences as established for ecosystem "external" avl 3.52 on
 feat/avl-xfoil (avl3.52.tgz sha256 0b588ece…849b: 83 GPL-2.0-or-later headers, plotlib
 LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause;
-validation/reports/avl-xfoil-verification.md D6). Under the published-licence rule (XFOIL's
+see the ecosystem "external" avl entry). Under the published-licence rule (XFOIL's
 and AVL's published licences are the guide, not their source code): everything AVL's authors
 ship inside AVL, including the EISPACK routines and routines whose comments cite Numerical
 Recipes, is covered by AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE),
@@ -1265,7 +1266,7 @@ because AVL's distribution names it and an accurate extra notice never conflicts
 component binary additionally contains the GCC runtime (libgfortran, libgcc) linked
 statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath
 (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary
-(validation/reports/components.md). Redistribution follows GPL-2.0 §3(a): every
+(scripts/components/build_solver.py). Redistribution follows GPL-2.0 §3(a): every
 payload is published with its source artifact, and export-bundle always includes it.
 Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at
 your option) any later version' of the GNU Library GPL; AeroForge distributes them under
