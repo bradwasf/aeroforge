@@ -256,6 +256,96 @@ def test_opencode_password_only_in_env_and_tools_wildcarded_off(svc, fakes):
     assert not [x for x in serve["argv"] if "password" in x.lower()]
 
 
+# OpenCode 1.x: the message POST can return before its last text deltas (#260). Three text
+# parts around a tool call; the streamed text must equal the message's text, once.
+OC_STEPS = [{"call": "get_model", "args": {"project": "demo"}, "save": "m"},
+            {"text": "Pilot mass: "},
+            {"text_from": "m", "path": ["model", "mass", "items", "pilot", "mass"]},
+            {"text": " kg."}]
+
+
+def _oc_text(svc):
+    pilot = svc.get_model("demo")["model"]["mass"]["items"]["pilot"]["mass"]
+    return ["Pilot mass: ", json.dumps(pilot), " kg."]
+
+
+def _deltas(ev):
+    return [e["delta"] for e in ev if e["type"] == "text"]
+
+
+def test_opencode_1x_all_deltas_stream_as_they_arrive(svc, fakes):
+    a = agent(svc, fakes, "opencode", OC_STEPS)
+    ev = run_chat(a, project="demo")
+    assert done(ev)["ok"], ev
+    assert _deltas(ev) == _oc_text(svc)  # nothing added after the response
+    assert done(ev)["text"] == "".join(_oc_text(svc))
+
+
+@pytest.mark.parametrize("release", ["never", "on_delete"])
+def test_opencode_1x_text_the_response_overtakes_is_streamed_once(svc, fakes, monkeypatch,
+                                                                    release):
+    """The last two deltas come after the response: never, or only when the session is
+    deleted (after the turn stopped reading text). The turn waits ``V1_STREAM_DRAIN_S`` for
+    them, then streams the rest of the message's text itself; the late deltas are not sent
+    again."""
+    from aeroforge.ai.providers import opencode as OC
+
+    monkeypatch.setattr(OC, "V1_STREAM_DRAIN_S", 0.5, raising=False)
+    a = agent(svc, fakes, "opencode", OC_STEPS, hold_last=2, release=release)
+    ev = run_chat(a, project="demo")
+    end = done(ev)
+    assert end["ok"], ev
+    text = "".join(_oc_text(svc))
+    assert "".join(_deltas(ev)) == text and end["text"] == text
+    assert _deltas(ev)[0] == "Pilot mass: "
+    assert fakes.wait_log("holding")["holding"] == 2
+    if release == "on_delete":  # they did reach the stream, and were dropped there
+        assert fakes.wait_log("released")["released"] == 2
+
+
+def test_opencode_1x_late_deltas_inside_the_wait_stream_as_deltas(svc, fakes, monkeypatch):
+    """Deltas that arrive within the wait stream as they come, and the turn ends on the idle
+    event that follows them."""
+    from aeroforge.ai.providers import opencode as OC
+
+    monkeypatch.setattr(OC, "V1_STREAM_DRAIN_S", 30.0, raising=False)
+    a = agent(svc, fakes, "opencode", OC_STEPS, hold_last=2, release="after_response",
+              release_delay=0.2)
+    t0 = time.monotonic()
+    ev = run_chat(a, project="demo")
+    assert done(ev)["ok"], ev
+    assert _deltas(ev) == _oc_text(svc)
+    assert time.monotonic() - t0 < 25  # ended by the stream, not by the 30 s bound
+
+
+def test_opencode_1x_without_deltas_streams_the_response_text(svc, fakes, monkeypatch):
+    from aeroforge.ai.providers import opencode as OC
+
+    monkeypatch.setattr(OC, "V1_STREAM_DRAIN_S", 30.0, raising=False)
+    a = agent(svc, fakes, "opencode", OC_STEPS, stream_text=False)
+    t0 = time.monotonic()
+    ev = run_chat(a, project="demo")
+    assert done(ev)["ok"], ev
+    assert _deltas(ev) == ["".join(_oc_text(svc))]
+    assert time.monotonic() - t0 < 25  # the idle event ends the wait
+
+
+def test_opencode_1x_missing_text_is_the_unstreamed_tail():
+    from aeroforge.ai.providers.opencode import _v1_missing
+
+    final = [("a", "Pilot mass: "), ("b", "80.0"), ("c", " kg.")]
+    assert _v1_missing(final, {}, []) == "Pilot mass: 80.0 kg."
+    assert _v1_missing(final, {"a": "Pilot mass: ", "b": "8"}, ["Pilot mass: ", "8"]) == "0.0 kg."
+    full = {"a": "Pilot mass: ", "b": "80.0", "c": " kg."}
+    assert _v1_missing(final, full, list(full.values())) == ""
+    # a part whose streamed text is not a prefix of its final text gets nothing more
+    assert _v1_missing(final, {"a": "Pilot weight"}, ["Pilot weight"]) == "80.0 kg."
+    # without part ids: the rest of the joined text, if the stream is a prefix of it
+    no_ids = [(None, "Pilot mass: "), (None, "80.0")]
+    assert _v1_missing(no_ids, {}, ["Pilot ", "mass: 8"]) == "0.0"
+    assert _v1_missing(no_ids, {}, ["Pilot weight"]) == ""
+
+
 def test_antigravity_offers_no_fs_or_terminal_and_never_grants(svc, fakes):
     a = agent(svc, fakes, "antigravity", [{"call": "list_projects", "args": {}}],
               ask_permission=True)
