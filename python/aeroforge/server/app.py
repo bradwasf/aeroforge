@@ -380,7 +380,8 @@ def create_app(
         code = {400: "invalid_request", 403: "permission_denied", 404: "not_found",
                 409: "conflict", 503: "unavailable"}.get(exc.status_code, "error")
         return JSONResponse(status_code=exc.status_code, content={"error": {
-            "code": code, "message": str(exc.detail), "details": None}})
+            "code": code, "message": str(exc.detail), "details": None}},
+            headers=exc.headers)  # e.g. Allow on a 405 (RFC 9110 15.5.6)
 
     from fastapi.exception_handlers import request_validation_exception_handler
 
