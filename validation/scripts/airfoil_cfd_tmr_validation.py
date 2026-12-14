@@ -30,7 +30,7 @@ history (null when the tail does not contract).
 ``--histories DIR`` writes each case's merged Inner_Iter/CL/CD history (gzip, as SU2 printed it)
 with a PROVENANCE.json of sha256 hashes.
 
-Usage (heavy: run one case at a time, inside the shared CPU-slot wrapper)::
+Usage (heavy: run one case at a time)::
 
     uv run python validation/scripts/airfoil_cfd_tmr_validation.py \
         --grids DIR --work DIR --out validation/results/airfoil-cfd-tmr.json \
@@ -719,7 +719,7 @@ def main() -> None:
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--case", action="append", required=True, help="LEVEL:ALPHA")
-    ap.add_argument("--ranks", type=int, default=int(os.environ.get("CPU_SLOTS_HELD", "4")))
+    ap.add_argument("--ranks", type=int, default=4)
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument(
         "--histories",
