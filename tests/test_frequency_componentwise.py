@@ -37,6 +37,22 @@ its estimate of the exact ``G = 3.638e-292``.
 
 Cost: ordinary loops (``evaluate`` of an ``n = 24`` realisation, 2000 points) within 10 % of
 main; measured, not asserted (timing).
+
+Outcome (recorded after the change, the criteria above unchanged):
+
+* CW1, CW3, CW4: pass.
+* CW2: the first clause holds; the second ("none is recomputed") is false. Main's own
+  results fail the componentwise check on some small ordinary systems whose right-hand
+  sides span ``2^+-60``: 832 of 26 001 columns at ``n = 2``, 731 at ``n = 3``, 258 at ``n =
+  4``, 47 at ``n = 5``, 26 at ``n = 6``, 1 of 14 001 at ``n = 8`` and none at ``n >= 12`` or on
+  the pencils (macOS build). These are genuine failures of partial pivoting, not of the
+  check: e.g. ``M = [[0.0625, 0], [-0.0911, 2.125]]``, ``b = (-1.197, -3.39e17)`` gave ``x_1 =
+  -301.2`` for an exact ``-19.16`` (exact componentwise backward error about 1). The C5 tests
+  now assert main's bits on the columns whose result passes the check, the correctly rounded
+  exact solution on the others, and that main's exact backward error there is above a
+  quarter of the threshold (``assert_main_or_exact``); the pencils assert none recomputed.
+* Cost: ``evaluate`` 16.4 ms against 15.7 ms of main, ``evaluate_with_error`` 59.5 ms
+  against 57.3 ms (``n = 24``, 2000 points, one macOS run; about +4 %).
 """
 
 from __future__ import annotations

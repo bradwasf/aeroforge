@@ -435,7 +435,9 @@ def test_c5a_ordinary_systems_bit_identical_to_main(n: int) -> None:
     w = np.geomspace(1e-3, 1e3, 2001)
     P = 1j * w[:, None, None] * np.eye(n) - A
     Rp = np.broadcast_to(B.astype(complex), (w.size, n, 1))
-    assert_main_bits_where_accepted(P, Rp, fr._csolve(P, Rp), _csolve_main(P, Rp))
+    # pencils of this kind pass the componentwise test with main's solve (worst omega about
+    # 2.5 n u measured, against 32 n u): none is recomputed
+    assert assert_main_bits_where_accepted(P, Rp, fr._csolve(P, Rp), _csolve_main(P, Rp))[2] == 0
 
 
 def _exact_backward_error(M: np.ndarray, r: np.ndarray, x: np.ndarray) -> float:
@@ -479,22 +481,84 @@ def _rejection_floor(n: int) -> float:
     return (fr._RESID_FACTOR * n / 4 - n - 4) * U * (1 - 2.0**-20)
 
 
+def _round_exact(q: Fraction) -> float:
+    try:
+        return float(q)
+    except OverflowError:
+        return math.inf if q > 0 else -math.inf
+
+
+def _exact_cw_omega(M: np.ndarray, r: np.ndarray, x: np.ndarray) -> Fraction:
+    """Exact Oettli-Prager backward error ``max_i |r - M x|_i / (|r| + |M| |x|)_i`` of one
+    column, box moduli, ``0/0 = 0`` (the quantity :func:`fr._componentwise_accepted` tests)."""
+    n = M.shape[0]
+    worst = Fraction(0)
+    for i in range(n):
+        re, im = _fr(r[i])
+        den = _box((re, im))
+        for j in range(n):
+            (a, b), (c, d) = _fr(M[i, j]), _fr(x[j])
+            re, im = re - (a * c - b * d), im - (a * d + b * c)
+            den += _box((a, b)) * _box((c, d))
+        num = _box((re, im))
+        if num:
+            worst = max(worst, num / den) if den else Fraction(math.inf)
+    return worst
+
+
+def assert_main_or_exact(M: np.ndarray, R: np.ndarray, out: np.ndarray, ref: np.ndarray,
+                         keep: np.ndarray) -> int:
+    """#124: among the columns ``keep`` (``(k, m)`` bool) of main's result ``ref``, those that
+    pass the componentwise test (:func:`fr._componentwise_accepted`) are bit-identical to main
+    (signed zeros included); the others are the exact solution, each part correctly rounded
+    (independent rational Gauss-Jordan, :func:`_exact_solve`). Main's result is not sent there
+    wrongly: where it is finite, its exact componentwise backward error is above
+    ``_CW_FACTOR n u / 4``. The test compares a computed residual (at most ``n + 2`` rounded
+    complex box terms, each within ``2 u`` of its box modulus) with the computed denominator,
+    so a computed ratio exceeds the exact one by at most about ``2 (n + 3) u``; with the exact
+    one at most ``8 n u`` the computed one is below ``32 n u`` for every ``n >= 1``. Returns the
+    number of columns recomputed."""
+    M = np.asarray(M, complex)
+    R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
+    n = M.shape[-1]
+    mag = np.maximum(np.abs(M.real), np.abs(M.imag))
+    with np.errstate(all="ignore"):
+        e = np.frexp(np.where(mag > 0, mag, 1.0))[1]
+    m_ok = ~np.any((mag > 0) & (np.abs(e) > fr._SOLVE_SAFE_EXP), axis=(1, 2))
+    finite = np.isfinite(R).all(axis=1) & np.isfinite(mag).all(axis=(1, 2))[:, None]
+    cw = fr._componentwise_accepted(M, R, ref, mag, m_ok) | ~finite
+    same = keep & cw
+    sel = np.broadcast_to(same[None, :, None, :], (2, *ref.shape))
+    assert np.array_equal(_bits(out)[sel], _bits(ref)[sel])
+    redo = keep & ~cw
+    floor = Fraction(fr._CW_FACTOR * n, 4) * Fraction(U)
+    for i, c in zip(*np.nonzero(redo), strict=True):
+        Mq = [[_fr(M[i, a, b]) for b in range(n)] for a in range(n)]
+        x = _exact_solve(Mq, [[_fr(R[i, a, c])] for a in range(n)])
+        want = np.array([complex(_round_exact(v[0][0]), _round_exact(v[0][1])) for v in x])
+        assert np.array_equal(_bits(out[i][:, c]), _bits(want)), (i, c)
+        if np.isfinite(ref[i][:, c]).all():
+            assert _exact_cw_omega(M[i], R[i][:, c], ref[i][:, c]) > floor, (i, c)
+    return int(redo.sum())
+
+
 def assert_main_bits_where_accepted(M: np.ndarray, R: np.ndarray, out: np.ndarray,
-                                    ref: np.ndarray) -> tuple[int, int]:
+                                    ref: np.ndarray) -> tuple[int, int, int]:
     """Every column of an unscaled-path system that main's result passes the residual test
-    with is bit-identical to main (signed zeros included). A column that fails it was not
-    rejected wrongly (its exact backward error is above :func:`_rejection_floor`) and meets
-    C1 where C1 applies (``tau <= 1/4``). Returns ``(rejected, asserted)``: the number of
-    rejected columns and of those C1 was asserted on."""
+    with is main's (:func:`assert_main_or_exact`: bit-identical where main's result also
+    passes the componentwise test of #124, the correctly rounded exact solution otherwise). A
+    column that fails the residual test was not rejected wrongly (its exact backward error is
+    above :func:`_rejection_floor`) and meets C1 where C1 applies (``tau <= 1/4``). Returns
+    ``(rejected, asserted, recomputed)``: the number of rejected columns, of those C1 was
+    asserted on, and of kept columns replaced by the exact solution."""
     M = np.asarray(M, complex)
     R = np.broadcast_to(np.asarray(R, complex), (M.shape[0], *np.shape(R)[1:]))
     mag = np.maximum(np.abs(M.real), np.abs(M.imag))
     with np.errstate(all="ignore"):
         e = np.frexp(np.where(mag > 0, mag, 1.0))[1]
     assert not np.any((mag > 0) & (np.abs(e) > fr._SOLVE_SAFE_EXP))  # unscaled path only
-    kept = fr._unscaled_accepted(M, R, ref, mag)
-    keep_bits = np.broadcast_to(kept[None, :, None, :], (2, *ref.shape))
-    assert np.array_equal(_bits(out)[keep_bits], _bits(ref)[keep_bits])
+    kept = fr._unscaled_accepted(M, R, ref, mag)[0]
+    recomputed = assert_main_or_exact(M, R, out, ref, kept)
     n = M.shape[-1]
     asserted = 0
     for i, c in zip(*np.nonzero(~kept), strict=True):
@@ -505,7 +569,7 @@ def assert_main_bits_where_accepted(M: np.ndarray, R: np.ndarray, out: np.ndarra
         if tau <= 0.25:
             asserted += 1
             assert err <= tau, (i, c, err, tau)
-    return int((~kept).sum()), asserted
+    return int((~kept).sum()), asserted, recomputed
 
 
 def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
@@ -525,7 +589,8 @@ def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
     with np.errstate(all="ignore"):
         ref = _csolve_main(M, R)
         out = fr._csolve(M, R)
-    assert np.array_equal(_bits(out), _bits(ref))
+    # #124: main's bits where its result passes the componentwise test, else the exact solution
+    assert_main_or_exact(M, R, out, ref, np.ones(ref.shape[::2], bool))
 
 
 # ------------------------------------------------------------------------------------------

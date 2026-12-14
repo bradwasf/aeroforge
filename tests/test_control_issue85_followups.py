@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from test_frequency_extreme_range import assert_main_bits_where_accepted
+from test_frequency_extreme_range import assert_main_bits_where_accepted, assert_main_or_exact
 
 from aeroforge.control import frequency as fr
 
@@ -193,7 +193,7 @@ def test_csolve_in_range_systems_bit_identical_to_pre_f1() -> None:
     assert scaled.sum() > 1500
     ref = _csolve_pre_f1(M, R)
     # a few ill-conditioned draws have solutions beyond binary64 (9 of 3000 with this seed);
-    # they are compared too: the same bits, NaN payloads included
+    # they are compared too: since #124 with the correctly rounded exact solution
     assert np.isfinite(ref).all(axis=(1, 2)).sum() >= 2950
     out = fr._csolve(M, R)
     # Issue #121 (restriction pre-registered in tests/test_frequency_extreme_range.py, C5):
@@ -208,12 +208,12 @@ def test_csolve_in_range_systems_bit_identical_to_pre_f1() -> None:
     # which the residual test provably accepts (``_rejection_floor``), and meets the #121
     # accuracy criterion C1 where it applies (tau <= 1/4).
     kept = np.ones((N, m), bool)
-    kept[~scaled] = fr._unscaled_accepted(M[~scaled], R[~scaled], ref[~scaled], mag[~scaled])
+    kept[~scaled] = fr._unscaled_accepted(M[~scaled], R[~scaled], ref[~scaled], mag[~scaled])[0]
     assert kept[:300].all() and kept[scaled].all()  # unscaled-unscaled and scaled draws
-    keep_bits = np.broadcast_to(kept[None, :, None, :], (2, N, n, m))
-    assert np.array_equal(_bits(out)[keep_bits], _bits(ref)[keep_bits])
-    rejected, asserted = assert_main_bits_where_accepted(M[~scaled], R[~scaled], out[~scaled],
-                                                         ref[~scaled])
+    # #124: a kept column whose result fails the componentwise test is the exact solution
+    assert_main_or_exact(M, R, out, ref, kept)
+    rejected, asserted, _ = assert_main_bits_where_accepted(M[~scaled], R[~scaled],
+                                                            out[~scaled], ref[~scaled])
     assert rejected == (~kept).sum()
     # the left-out branch is exercised (row-scale spreads of hundreds of binary orders make
     # partial pivoting on the unscaled rows lose the residual test on every build seen)

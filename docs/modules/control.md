@@ -207,10 +207,21 @@ power-of-two shifts, so it does not under- or overflow.
 
 The estimate is **not a bound**.
 
-**Remaining limit.** The computed adjoint and the correction are accurate in equilibrated
-units, not componentwise. A point where both are wrong componentwise (for example, `M` ill
-conditioned in those units) can still be missed, and `G` itself can be wrong there. The fix is
-componentwise refinement, a follow-up.
+**Componentwise check (issue #124).** Every solve of `M x = b` with finite data is checked
+for a componentwise (Oettli–Prager) backward error of at most `32 n u`, that is
+`|b − M x̂|ᵢ ≤ 32 n u (|b| + |M||x̂|)ᵢ` in box moduli. A column that fails it is replaced by the
+exact solution of the binary64 data, correctly rounded (fraction-free Gauss–Jordan elimination
+over the Gaussian integers, Bareiss 1968 [BAREISS1968]), for `n ≤ 64` and within a 5 s budget
+per call. This matters for ordinary data too: partial pivoting on `[[0.0625, 0], [−0.0911,
+2.125]]` with `b = (−1.197, −3.39e17)` gave `x₁ = −301.2` for an exact `−19.16`. In the seeded
+ordinary-system corpora of tests/test_frequency_extreme_range.py, 832 of 26 001 columns at
+`n = 2` were replaced, 1 of 14 001 at `n = 8`, none at `n ≥ 12` and none on the pencils
+`jωI − A` (macOS build; which columns fail depends on the LAPACK build's rounding).
+
+**Remaining limit.** Where the check applies, `x`, the adjoint and the correction are as
+accurate as the componentwise condition of `M` allows. A point where `M` is ill conditioned
+componentwise, or beyond `n = 64` or the budget, can still be missed, and `G` itself can be
+wrong there.
 
 The grid search of this path can miss a crossing, and the H∞ `upper` is a floating-point pencil
 result, so a sharp resonance can be missed. Every result of this path therefore carries the flag `unverified` (severity `error`, so
