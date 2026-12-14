@@ -1,0 +1,131 @@
+{
+ "SOURCE": {
+  "key": "KOLBE-BOLTZ-RMA51G31",
+  "citation": "C. D. Kolbe, F. W. Boltz, The Forces and Pressure Distribution at Subsonic Speeds on a Plane Wing Having 45 deg of Sweepback, an Aspect Ratio of 3, and a Taper Ratio of 0.5, NACA RM A51G31, Ames Aeronautical Laboratory, 1951",
+  "ntrs_id": "19930086688",
+  "url": "https://ntrs.nasa.gov/citations/19930086688",
+  "pdf_url": "https://ntrs.nasa.gov/api/citations/19930086688/downloads/19930086688.pdf",
+  "pdf_sha256": "d1f1ca463d0977ea4c40d5835904b511c277c6f5a36329297a79cf2fdacb842f",
+  "pdf_pages": 161,
+  "accessed": "2026-12-14",
+  "licence": "US Government work (NACA). NTRS API record: copyright.determinationType = GOV_PUBLIC_USE_PERMITTED, containsThirdPartyMaterial = false, distribution = PUBLIC (checked 2026-12-14)"
+ },
+ "test": {
+  "facility": "Ames 12-foot pressure wind tunnel; semispan model on a turntable in the test-section floor (reflection plane); forces from the balance (pp. 5-6)",
+  "conditions": "R = 4 000 000 (on c-bar), M = 0.25 (Fig. 5)",
+  "corrections": "tunnel-wall interference: delta-alpha = 0.769 CL deg and delta-CD = 0.0109 CL^2 added; constriction corrections to M and q (p. 7); no correction to Cm (p. 6). Turntable tare drag subtracted. Floor boundary-layer displacement thickness 1/2 in at the model, not corrected (p. 7).",
+  "reference": "Cm about the quarter point of the mean aerodynamic chord c-bar (notation p. 3); c-bar computed with the theoretical tip chord"
+ },
+ "geometry_in": {
+  "note": "Fig. 1 (printed p. 123, PDF p. 124) and text p. 5. Dimensions in inches unless noted. The tip is a half body of revolution beyond the theoretical tip (not modelled). Sections NACA 64A010 normal to the 45 deg line, i.e. symmetric (zero camber).",
+  "semispan": 46.67,
+  "root_chord": 41.47,
+  "tip_chord": 20.74,
+  "le_sweep_deg": 48.54,
+  "te_sweep_deg": 34.5,
+  "sweep_line_deg": 45.0,
+  "sweep_line_at_root_from_le": 12.29,
+  "sweep_line_fraction_of_streamwise_chord": 0.2963,
+  "aspect_ratio": 3.0,
+  "taper_ratio": 0.5,
+  "area_semispan_ft2": 10.083,
+  "mac_ft": 2.688,
+  "mac_station": 20.74,
+  "twist_deg": 0.0
+ },
+ "digitisation": {
+  "digitised": true,
+  "figures": {
+   "cl_alpha": "Fig. 5(a) C_L vs alpha, R = 4 000 000 curve (circles), printed p. 127, PDF p. 128",
+   "cm_cl": "Fig. 5(b) C_L vs C_m, R = 4 000 000 curve (circles; C_m axis as labelled 'for R = 4,000,000'), printed p. 128, PDF p. 129"
+  },
+  "method": "Pages rendered at 4x (288 dpi) with PyMuPDF. Axis calibration: least-squares line through the pixel positions of the printed grid lines (column/row dark-pixel profiles; Fig. 5(a): 11 alpha lines -4..16 deg, 13 CL lines -0.2..1.0; Fig. 5(b): 7 Cm lines 0.04..-0.08, 13 CL lines -0.1..1.1). Symbol centre: centroid of the white interior of the circle symbol (flood fill), cross-checked against the centroid of the centre dot where present (agreement <= 0.031 deg, 0.0018 CL).",
+  "calibration_residual_max": {
+   "fig5a_alpha_deg": 0.023,
+   "fig5a_CL": 0.0011,
+   "fig5b_Cm": 0.00025,
+   "fig5b_CL": 0.0013
+  },
+  "estimated_error_per_point": {
+   "alpha_deg": 0.03,
+   "CL": 0.002,
+   "Cm": 0.0003,
+   "basis": "calibration residual plus symbol-centre disagreement, rounded up; line width of the scan ~2 px = 0.06 deg / 0.003 CL"
+  },
+  "date": "2026-12-14"
+ },
+ "data": {
+  "cl_alpha": [
+   {
+    "alpha_deg": -2.052,
+    "CL": -0.106
+   },
+   {
+    "alpha_deg": -0.972,
+    "CL": -0.0527
+   },
+   {
+    "alpha_deg": 0.013,
+    "CL": -0.0038
+   },
+   {
+    "alpha_deg": 1.035,
+    "CL": 0.0494
+   },
+   {
+    "alpha_deg": 2.034,
+    "CL": 0.1038
+   },
+   {
+    "alpha_deg": 3.08,
+    "CL": 0.1559
+   },
+   {
+    "alpha_deg": 4.104,
+    "CL": 0.2065
+   },
+   {
+    "alpha_deg": 6.156,
+    "CL": 0.3094
+   },
+   {
+    "alpha_deg": 8.178,
+    "CL": 0.4144
+   }
+  ],
+  "cm_cl": [
+   {
+    "CL": -0.1056,
+    "Cm": -0.00092
+   },
+   {
+    "CL": -0.053,
+    "Cm": -6e-05
+   },
+   {
+    "CL": -0.0022,
+    "Cm": -0.00095
+   },
+   {
+    "CL": 0.0508,
+    "Cm": -0.00111
+   },
+   {
+    "CL": 0.104,
+    "Cm": -0.00263
+   },
+   {
+    "CL": 0.1579,
+    "Cm": -0.00211
+   },
+   {
+    "CL": 0.2058,
+    "Cm": -0.00426
+   },
+   {
+    "CL": 0.3119,
+    "Cm": -0.00782
+   }
+  ]
+ }
+}

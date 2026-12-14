@@ -1,0 +1,214 @@
+"""XFOIL adapter against the Eppler 387 low-Reynolds-number experiment of NASA TM-4062.
+
+Reference: McGhee, Walker, Millard, NASA TM-4062 (1988), Langley Low-Turbulence Pressure Tunnel,
+Table B1 (15 psi runs, increasing α) at R = 100 000, 200 000, 300 000 and 460 000; airfoil from
+the design coordinates of Table I. Transcribed in ``validation/reference/eppler387_tm4062.json``
+(provenance and transcription method in the file).
+
+The oracle is the measurement only. XFOIL runs with the adapter defaults (160 panel nodes, n_crit
+9, free transition), at the block's Reynolds and Mach numbers, at the measured angles of attack;
+nothing is tuned. Metrics and tolerances were fixed before the first run:
+
+- X1 cl_α, least-squares slope over the measured points with −2° ≤ α ≤ 4°: within 10 %.
+- X2 cl at α = 0 (mean of the measured points with |α| ≤ 0.02°): within 0.05.
+- X3 cm about c/4, mean over −2° ≤ α ≤ 4°: within 0.010.
+- X4 cd at every measured point with −2° ≤ α ≤ 4°: within 20 % (R ≥ 200 000), 30 % (R = 100 000).
+- X5 cl_max (tabulated maximum; XFOIL maximum over 0…16° in 0.25° steps): within 10 %.
+
+A point that XFOIL does not converge inside a window fails that metric (it is not dropped); a
+cl_max sweep that does not return within STALL_TIMEOUT_S fails X5. Results outside a tolerance
+are strict xfails with the measured value in the reason.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from functools import cache
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from aeroforge.solvers.aero.xfoil import XfoilAdapter, polar
+from aeroforge.solvers.base import SolverTimeoutError
+from aeroforge.solvers.execution import RunLimits
+from aeroforge.solvers.registry import execute
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "validation" / "reference" / "eppler387_tm4062.json"
+HAVE_XFOIL = XfoilAdapter().detect().available
+pytestmark = pytest.mark.skipif(not HAVE_XFOIL, reason="XFOIL binary not built: run "
+                                "scripts/build_xfoil.sh (installs .tools/bin/xfoil)")
+
+WINDOW = (-2.0, 4.0)
+TOL = {"cl_alpha": 0.10, "cl0": 0.05, "cm": 0.010, "cl_max": 0.10}
+TOL_CD = {100000: 0.30, 200000: 0.20, 300000: 0.20, 460000: 0.20}
+REYNOLDS = (100000, 200000, 300000, 460000)
+SWEEP = np.arange(0.0, 16.0 + 1e-9, 0.25)
+#: The 0…16° sweep takes a few seconds; a run past this budget has hung (issue #200).
+STALL_TIMEOUT_S = 60.0
+
+# Pre-registered metrics that exceed their tolerance: (metric, Re) -> measured value. Filled from
+# the first run of this file and never used to change a tolerance.
+OUTSIDE: dict[tuple[str, int], str] = {
+    ("X1", 100000): "XFOIL 0.1072 vs exp 0.0963 /deg (+11.4 %, tol 10 %); +4.9 … +5.5 % at "
+                    "R ≥ 200 000",
+    ("X4", 300000): "XFOIL −21.0 % at α = −1.00° (tol 20 %); −7 … −16 % at the other points. XFOIL "
+                    "under-predicts cd at every compared point of every block",
+    ("X4", 460000): "XFOIL −20.7 % at α = −0.50° (tol 20 %); −5 … −17 % at the other points",
+    ("X5", 100000): "XFOIL 1.333 at 11° vs exp 1.207 at 9.02° (+10.4 %, tol 10 %)",
+    ("X5", 460000): "the sweep does not return: XFOIL hangs at α = 16° (boundary layer diverges, "
+                    "CD = Infinity) and the run is killed, so no polar is returned (issue #200)",
+}
+
+
+def _num(s: str) -> float:
+    return math.nan if s.startswith("*") else float(s)
+
+
+@cache
+def reference() -> dict:
+    return json.loads(DATA.read_text())
+
+
+def coordinates() -> np.ndarray:
+    """Selig order (TE → upper → LE → lower → TE) from the printed design ordinates."""
+    af = reference()["airfoil"]
+    up = np.array([[float(x), float(z)] for x, z in af["upper_as_printed"]])
+    lo = np.array([[float(x), float(z)] for x, z in af["lower_as_printed"]])
+    return np.vstack([up[::-1], lo[1:]])
+
+
+def block(re: int) -> dict:
+    (b,) = [b for b in reference()["blocks"] if b["reynolds"] == re]
+    rows = np.array([[_num(v) for v in r] for r in b["rows_as_printed"]])
+    return {"re": re, "mach": b["mach"], "a": rows[:, 0], "cl": rows[:, 1], "cd": rows[:, 2],
+            "cm": rows[:, 3]}
+
+
+def _run(alpha_deg: np.ndarray, re: int, mach: float) -> dict[float, tuple]:
+    ua = np.unique(np.round(alpha_deg, 3))
+    o = polar({"coordinates": coordinates()}, np.radians(ua), reynolds=re, mach=mach)
+    conv = np.asarray(o["converged"], bool)
+    return {float(a): (float(cl), float(cd), float(cm), bool(c)) for a, cl, cd, cm, c in
+            zip(ua, o["cl"], o["cd"], o["cm"], conv, strict=True)}
+
+
+@cache
+def metrics(re: int) -> dict:
+    b = block(re)
+    a = b["a"]
+    win = (a >= WINDOW[0] - 1e-9) & (a <= WINDOW[1] + 1e-9)
+    pts = _run(a[win], re, b["mach"])
+    x = np.array([pts[float(round(v, 3))] for v in a[win]])
+    xcl, xcd, xcm, ok = x[:, 0], x[:, 1], x[:, 2], x[:, 3].astype(bool)
+    e_slope = np.polyfit(a[win], b["cl"][win], 1)[0]
+    x_slope = np.polyfit(a[win], xcl, 1)[0] if ok.all() else math.nan
+    z = np.abs(a[win]) <= 0.02 + 1e-9
+    e_cl0, x_cl0 = float(np.mean(b["cl"][win][z])), float(np.mean(xcl[z]))
+    e_cm, x_cm = float(np.mean(b["cm"][win])), float(np.mean(xcm)) if ok.all() else math.nan
+    cd_rel = xcd / b["cd"][win] - 1.0
+    return {
+        "re": re, "mach": b["mach"], "n_window": int(win.sum()), "n_converged": int(ok.sum()),
+        "cl_alpha_exp_per_deg": e_slope, "cl_alpha_xfoil_per_deg": x_slope,
+        "cl_alpha_rel": x_slope / e_slope - 1.0,
+        "cl0_exp": e_cl0, "cl0_xfoil": x_cl0,
+        "cm_exp": e_cm, "cm_xfoil": x_cm,
+        "cd_alpha": a[win].tolist(), "cd_exp": b["cd"][win].tolist(), "cd_xfoil": xcd.tolist(),
+        "cd_rel": cd_rel.tolist(),
+        "cd_rel_max_abs": float(np.max(np.abs(cd_rel))) if ok.all() else math.nan,
+    }
+
+
+@cache
+def stall(re: int) -> dict:
+    b = block(re)
+    i = int(np.nanargmax(b["cl"]))
+    out = {"cl_max_exp": float(b["cl"][i]), "alpha_cl_max_exp": float(b["a"][i])}
+    try:
+        hi = execute(XfoilAdapter(), {"coordinates": coordinates()},
+                     {"alpha": list(np.radians(SWEEP)), "reynolds": re, "mach": b["mach"]},
+                     limits=RunLimits(timeout_s=STALL_TIMEOUT_S))
+    except SolverTimeoutError:
+        return out | {"timeout": True, "cl_max_rel": math.nan}
+    ch = np.asarray(hi["cl"], float)
+    j = int(np.nanargmax(ch))
+    return out | {
+        "timeout": False, "cl_max_xfoil": float(ch[j]), "alpha_cl_max_xfoil": float(SWEEP[j]),
+        "cl_max_xfoil_resolved": bool(np.any(np.isfinite(ch[j + 1:]))),
+        "cl_max_rel": float(ch[j]) / out["cl_max_exp"] - 1.0,
+        "sweep_unconverged_deg": SWEEP[~np.asarray(hi["converged"], bool)].tolist(),
+    }
+
+
+def _check(metric: str, re: int, ok: bool, detail: str) -> None:
+    if (metric, re) in OUTSIDE:
+        assert not ok, f"{metric} at R = {re} now within tolerance ({detail})"
+        pytest.xfail(f"{metric} at R = {re} outside the pre-registered tolerance: "
+                     f"{OUTSIDE[(metric, re)]}")
+    assert ok, detail
+
+
+def test_transcription_is_consistent():
+    # Coordinates: unit chord, LE at the origin, upper above lower; rows complete.
+    xy = coordinates()
+    assert xy[0, 0] == 1.0 and xy[-1, 0] == 1.0 and xy[:, 0].min() == 0.0
+    assert xy.shape == (56, 2)
+    for re in REYNOLDS:
+        b = block(re)
+        assert np.all(np.diff(b["a"]) >= -1e-9), "increasing-α runs"
+        assert np.all(np.isfinite(b["cl"])) and np.all(np.isfinite(b["cm"]))
+
+
+@pytest.mark.parametrize("re", REYNOLDS)
+def test_x1_lift_curve_slope(re):
+    m = metrics(re)
+    _check("X1", re, abs(m["cl_alpha_rel"]) <= TOL["cl_alpha"],
+           f"cl_α XFOIL {m['cl_alpha_xfoil_per_deg']:.4f} vs exp {m['cl_alpha_exp_per_deg']:.4f}"
+           f" /deg ({m['cl_alpha_rel']:+.1%}), converged {m['n_converged']}/{m['n_window']}")
+
+
+@pytest.mark.parametrize("re", REYNOLDS)
+def test_x2_lift_at_zero_alpha(re):
+    m = metrics(re)
+    _check("X2", re, abs(m["cl0_xfoil"] - m["cl0_exp"]) <= TOL["cl0"],
+           f"cl(0) XFOIL {m['cl0_xfoil']:.3f} vs exp {m['cl0_exp']:.3f}")
+
+
+@pytest.mark.parametrize("re", REYNOLDS)
+def test_x3_pitching_moment(re):
+    m = metrics(re)
+    _check("X3", re, abs(m["cm_xfoil"] - m["cm_exp"]) <= TOL["cm"],
+           f"mean cm XFOIL {m['cm_xfoil']:.4f} vs exp {m['cm_exp']:.4f}")
+
+
+@pytest.mark.parametrize("re", REYNOLDS)
+def test_x4_drag(re):
+    m = metrics(re)
+    _check("X4", re, m["cd_rel_max_abs"] <= TOL_CD[re],
+           f"max |cd error| {m['cd_rel_max_abs']:.1%} (tol {TOL_CD[re]:.0%}); per point "
+           + ", ".join(f"{a:g}°: {r:+.0%}" for a, r in zip(m["cd_alpha"], m["cd_rel"],
+                                                           strict=True)))
+
+
+@pytest.mark.parametrize("re", REYNOLDS)
+def test_x5_maximum_lift(re):
+    m = stall(re)
+    if m["timeout"]:
+        detail = (f"the 0…16° sweep did not return within {STALL_TIMEOUT_S:g} s "
+                  f"(exp cl_max {m['cl_max_exp']:.3f} at {m['alpha_cl_max_exp']:g}°)")
+    else:
+        detail = (f"cl_max XFOIL {m['cl_max_xfoil']:.3f} at {m['alpha_cl_max_xfoil']:g}° vs exp "
+                  f"{m['cl_max_exp']:.3f} at {m['alpha_cl_max_exp']:g}° ({m['cl_max_rel']:+.1%})")
+    _check("X5", re, not m["timeout"] and abs(m["cl_max_rel"]) <= TOL["cl_max"], detail)
+
+
+def test_write_results(tmp_path):
+    """Writes every metric to $AEROFORGE_VERIFY_OUT (if set) for the record."""
+    out = os.environ.get("AEROFORGE_VERIFY_OUT")
+    res = {re: metrics(re) | stall(re) for re in REYNOLDS}
+    if out:
+        Path(out).write_text(json.dumps(res, indent=1))
+    assert len(res) == 4
