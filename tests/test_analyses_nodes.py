@@ -256,18 +256,34 @@ def test_nodes_do_not_mutate_model_or_inputs() -> None:
 
 
 # ------------------------------------------------------------------ issue #174: downwash flag
-def _stability_with_sweep_solver(solver: str, htail_role: str = "horizontal_tail"):
+def flying_wing_dict() -> dict:
+    """The fixture made tailless: main wing only (no tailplane, fin or fuselage), no pitch
+    control channel (it drove the tailplane's elevator)."""
+    d = example_aircraft_dict()
+    for k in ("htail", "vtail"):
+        del d["geometry"]["wings"][k]
+    d["geometry"]["bodies"] = {}
+    d.pop("control", None)
+    return d
+
+
+def _stability_with_sweep_solver(
+    solver: str, htail_role: str = "horizontal_tail", model: dict | None = None,
+    solver_warnings: list[str] | None = None,
+):
     """stability.static fed by the stub sweep relabelled as ``solver``; the fixture's tailplane
-    gets the role ``htail_role``."""
+    gets the role ``htail_role`` (unless ``model`` is given)."""
 
     class _Relabelled(stub.StubAeroSweep):
         type_id = "test.stub_aero_sweep_relabelled"
 
         def run(self, ctx):  # type: ignore[no-untyped-def]
-            return super().run(ctx).model_copy(update={"solver": solver})
+            return super().run(ctx).model_copy(
+                update={"solver": solver, "solver_warnings": list(solver_warnings or [])})
 
-    d = example_aircraft_dict()
-    d["geometry"]["wings"]["htail"]["role"] = htail_role
+    d = model if model is not None else example_aircraft_dict()
+    if model is None:
+        d["geometry"]["wings"]["htail"]["role"] = htail_role
     g = AnalysisGraph(
         [
             NodeSpec("aero", _Relabelled),
@@ -281,12 +297,14 @@ def _stability_with_sweep_solver(solver: str, htail_role: str = "horizontal_tail
     return rec
 
 
-def test_static_stability_flags_a_sweep_without_wing_tail_downwash() -> None:
-    """A sweep from AeroBuildup (each surface in isolation) on a model with a horizontal tail:
-    the neutral point and every static margin are outside the domain, with a named flag."""
-    rec = _stability_with_sweep_solver("asb.aerobuildup 4.2.10")
+@pytest.mark.parametrize("role", ["horizontal_tail", "v_tail", "canard"])
+def test_static_stability_flags_a_sweep_without_wing_tail_downwash(role) -> None:
+    """A sweep from AeroBuildup (each surface in isolation) on a model with a horizontal tail,
+    V-tail or canard: the neutral point and every static margin are outside the domain, with a
+    named flag."""
+    rec = _stability_with_sweep_solver("asb.aerobuildup 4.2.10", role)
     flags = [f for f in rec.validity if f.parameter == "wing_tail_downwash"]
-    assert len(flags) == 1 and "horizontal_tail" in (flags[0].message or "")
+    assert len(flags) == 1 and role in (flags[0].message or "")
     out = rec.outputs
     assert out["neutral_point"]["validity"] == "outside_domain"
     assert all(c["static_margin"]["validity"] == "outside_domain" for c in out["cases"])
@@ -303,3 +321,76 @@ def test_static_stability_downwash_flag_only_where_it_applies(solver, htail_role
     rec = _stability_with_sweep_solver(solver, htail_role)
     assert not [f for f in rec.validity if f.parameter == "wing_tail_downwash"]
     assert rec.outputs["neutral_point"]["validity"] == "unvalidated"
+
+
+def test_static_stability_tailless_model_is_not_flagged_for_downwash() -> None:
+    """A real tailless model (main wing only) fed by AeroBuildup: nothing sits in the wing's
+    downwash, so no flag, and the estimates stay ``unvalidated``."""
+    rec = _stability_with_sweep_solver("asb.aerobuildup 4.2.10", model=flying_wing_dict())
+    assert not [f for f in rec.validity if f.parameter in ("wing_tail_downwash",
+                                                           "bodies_not_modelled")]
+    assert rec.outputs["neutral_point"]["validity"] == "unvalidated"
+
+
+@pytest.mark.parametrize("solver", ["avl 3.52+sha256:0", "asb.vlm 4.2.10"])
+def test_static_stability_flags_a_lattice_sweep_without_the_bodies(solver) -> None:
+    """A lattice sweep (lifting surfaces only) on a model with a fuselage: flag
+    ``bodies_not_modelled`` and a warning naming the body; validity unchanged."""
+    rec = _stability_with_sweep_solver(solver)
+    flags = [f for f in rec.validity if f.parameter == "bodies_not_modelled"]
+    assert len(flags) == 1 and "fuselage" in (flags[0].message or "")
+    assert any("bodies ['fuselage']" in w for w in rec.warnings)
+    assert rec.outputs["neutral_point"]["validity"] == "unvalidated"
+
+
+@pytest.mark.parametrize(("solver", "model"), [
+    ("asb.aerobuildup 4.2.10", None),  # AeroBuildup models the fuselage
+    ("avl 3.52+sha256:0", "flying_wing"),  # no body to leave out
+])
+def test_static_stability_bodies_flag_only_where_it_applies(solver, model) -> None:
+    rec = _stability_with_sweep_solver(
+        solver, model=flying_wing_dict() if model == "flying_wing" else None)
+    assert not [f for f in rec.validity if f.parameter == "bodies_not_modelled"]
+
+
+def test_static_stability_passes_on_the_sweep_solver_warnings() -> None:
+    w = "avl [lattice_not_converged, warn]: Cm changes 3 % between lattices"
+    rec = _stability_with_sweep_solver("avl 3.52+sha256:0", solver_warnings=[w])
+    assert f"aero_sweep: {w}" in rec.warnings
+
+
+def test_template_tailless_model_keeps_the_aerobuildup_sweep() -> None:
+    """Issue #174 decision: the AVL lattice feeds the static stability only when a surface sits
+    in the wing's downwash. A tailless model's static stability reads the AeroBuildup sweep."""
+    from aeroforge.analyses.nodes.templates import fixed_wing_template
+
+    def canonical(d: dict) -> dict:  # SI numbers, as the service hands the model over
+        return Aircraft.model_validate(d).model_dump(mode="json")
+
+    nodes = {n["name"]: n for n in fixed_wing_template(canonical(flying_wing_dict()))}
+    assert "aero_lattice" not in nodes
+    assert nodes["static_stability"]["inputs"] == {"aero_sweep": "aero", "mass": "mass"}
+    tailed = {n["name"]: n for n in fixed_wing_template(canonical(example_aircraft_dict()))}
+    assert tailed["static_stability"]["inputs"]["aero_sweep"] == "aero_lattice"
+
+
+def test_template_tailless_static_stability_runs_without_avl(tmp_path, monkeypatch) -> None:
+    """With no AVL installed (empty tools directory) the tailless model's static stability is
+    computed (AeroBuildup), while the AVL derivatives are unavailable."""
+    pytest.importorskip("aerosandbox")
+    from aeroforge.service import AeroForgeService
+
+    tools = tmp_path / "tools"
+    (tools / "bin").mkdir(parents=True)
+    monkeypatch.setenv("AEROFORGE_TOOLS_DIR", str(tools))
+    svc = AeroForgeService(tmp_path / "home")
+    me = svc.local_session("alice")
+    proj = svc.create_project("tailless", model=flying_wing_dict(), template="auto", by=me)
+    run = svc.run_analyses(proj["id"], proj["head"], by=me, wait=True, timeout=1800,
+                           targets=["static_stability", "derivatives"])
+    outcomes = run["result"]["outcomes"]
+    assert outcomes["derivatives"] == "unavailable"
+    assert outcomes["static_stability"] == "executed", run
+    res = {r["node"]: r for r in svc.get_results(proj["id"], proj["head"])["results"]}
+    st = res["static_stability"]
+    assert not [f for f in st["validity"] if f["parameter"] == "wing_tail_downwash"]

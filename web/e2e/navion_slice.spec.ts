@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const NAVION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data/reference/navion/navion.aircraft.json');
 const CHORD = '/geometry/wings/htail/sections/0/chord';
-const PIPELINE = ['geometry', 'mass', 'propulsion', 'aero', 'polar', 'static_stability', 'derivatives', 'dynamics', 'simulation', 'envelope', 'mission'];
+const PIPELINE = ['geometry', 'mass', 'propulsion', 'aero', 'polar', 'aero_lattice', 'static_stability', 'derivatives', 'dynamics', 'simulation', 'envelope', 'mission'];
 
 async function getJson<T>(request: APIRequestContext, url: string): Promise<T> {
   const r = await request.get(url);
@@ -88,7 +88,7 @@ test('Navion slice: create → 3-D view → run → edit → incremental re-run 
 
   // step 10: only the analyses that depend on the edit are stale; mass and propulsion stay fresh
   await page.getByTestId('tab-graph').click();
-  for (const n of ['geometry', 'aero', 'derivatives', 'dynamics', 'simulation', 'mission'])
+  for (const n of ['geometry', 'aero', 'aero_lattice', 'static_stability', 'derivatives', 'dynamics', 'simulation', 'mission'])
     await expect(page.getByTestId(`node-${n}`)).toHaveAttribute('data-state', 'stale');
   for (const n of ['mass', 'propulsion']) await expect(page.getByTestId(`node-${n}`)).toHaveAttribute('data-state', 'fresh');
   await page.getByTestId('run-all').click();

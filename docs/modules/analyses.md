@@ -53,7 +53,7 @@ stability nodes mark per loading case, as stated in the table:
 | `performance.envelope` | at every reported speed of every row (V_min, V_max, V_y, V_x, V_min-power, V_max-L/D) and at V_y of each ceiling altitude: C_L inside the polar fit range [fit min, fit max], C_L ≤ C_Lmax, Mach and Re inside the polar's stated ranges; at V_stall, which does not use the polar, Mach and Re only. Each row lists its affected quantities in `outside_domain` (V_y also covers the maximum rate of climb, V_x the maximum climb gradient), and `ceilings_outside_domain` lists the affected ceilings. `T_avail/D ≤ 1` at `v_upper` (otherwise V_max is the search bound, a lower bound). The upstream polar's status (below) |
 | `performance.mission` | at both ends of every air segment of the flown mission and of each payload–range corner: C_L inside the polar fit range, C_L ≤ C_Lmax, Mach and Re inside the polar's stated ranges; the takeoff ground-roll C_L inside the fit range. The upstream polar's status (below) |
 | `sizing.constraints` | design point on the edge of the W/S search grid with the required loading still falling towards it (the optimum lies outside the searched range) |
-| `stability.static` | linear-fit residual ≤ `max_linear_residual` (default 0.01): neutral point and every static margin. A sweep from a solver that analyses each lifting surface in isolation (`asb.aerobuildup`) on a model with a horizontal tail, V-tail or canard (flag `wing_tail_downwash`; no dε/dα, so the neutral point lies aft, issue #174): neutral point and every static margin. An upstream mass case that is `outside_domain` (flag `upstream:mass/<case>`): that case's static margin |
+| `stability.static` | linear-fit residual ≤ `max_linear_residual` (default 0.01): neutral point and every static margin. A sweep from a solver that analyses each lifting surface in isolation (`asb.aerobuildup`) on a model with a horizontal tail, V-tail or canard (flag `wing_tail_downwash`; no dε/dα, so the neutral point lies aft, issue #174): neutral point and every static margin. A sweep from a solver that models lifting surfaces only (`avl`, `asb.vlm`) on a model with bodies: flag `bodies_not_modelled` and a warning (a fuselage's C_m,α is usually destabilising, so the neutral point tends to lie aft; not quantified, so the estimates keep their validity). The sweep's own solver warnings (`solver_warnings`, e.g. an unconverged lattice) are repeated as warnings. An upstream mass case that is `outside_domain` (flag `upstream:mass/<case>`): that case's static margin |
 | `mass.buildup` | case mass ≤ MTOM: that case's mass, CG and inertia estimates (other cases are unaffected) |
 | `propulsion.table` | none beyond the atmosphere's altitude domain, which raises an error |
 
@@ -369,8 +369,8 @@ point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM)
 | `sizing.constraints` | 3 | /requirements, /mass/max_takeoff_mass, reference geometry, engines, rotors | — | constraint curves, design point, feasibility per requirement id |
 | `performance.envelope` | 4 | MTOM, reference geometry, propulsion | `polar` | per-altitude speeds, ceilings, glide |
 | `performance.mission` | 4 | MTOM, /requirements, reference geometry, propulsion | `polar` | segment results, range/endurance, payload–range, requirement checks |
-| `stability.static` | 5 | /geometry/wings/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
-| `aero.sweep` | 2 | /meta, /geometry/reference, /geometry/wings/*, /geometry/bodies/*, /airfoils/*, /operating_conditions/{condition} | — | α-sweep in the `aero_sweep` contract, from the resolved `aero_coefficients` adapter (AeroBuildup for the template's `aero`, AVL for its `aero_lattice`); `options` passed through to the adapter (AVL lattice) |
+| `stability.static` | 6 | /geometry/wings/*, /geometry/bodies/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
+| `aero.sweep` | 2 | /meta, /geometry/reference, /geometry/wings/*, /geometry/bodies/*, /airfoils/*, /operating_conditions/{condition} | — | α-sweep in the `aero_sweep` contract, from the resolved `aero_coefficients` adapter (AeroBuildup for the template's `aero`, AVL for its `aero_lattice`); `options` passed through to the adapter (AVL lattice); the adapter's warnings and flags in `solver_warnings` |
 | `aero.derivatives` | 1 | as `aero.sweep` | `mass` | trim (α, δe) for L = W and Cm = 0 about the case CG, then body-axis stability and control derivatives at the trim from the resolved `aero_derivatives` adapter (AVL in the template), with `lattice_converged` from the adapter's discretisation study; numerical error left unquantified, because AVL's per-quantity values are indicators, not bounds (R3-3) |
 | `stability.dynamic` | 1 | /geometry/wings/*/control_surfaces/* | `derivatives`, `polar`, `propulsion`, `mass` | 6-DOF trim, linearisation and modes through `aeroforge.dynamics` (Rust core) |
 | `simulation.six_dof` | 1 | as `stability.dynamic` | as `stability.dynamic` | RK4 time history from the trim with one doublet input, and summaries |
@@ -403,10 +403,13 @@ the geometry nodes and this template, which `template="auto"` selects for
 docstring of `aeroforge/analyses/nodes/templates.py`. The fixed choices include:
 - C_Lmax = 1.4, an unsourced planning assumption;
 - the AVL lattice;
-- the static stability from an AVL α sweep (`aero_lattice`), which models the wing's downwash at
-  the tail, instead of the AeroBuildup sweep (issue #174: Navion neutral point 57.4 % MAC from
-  AeroBuildup, 49.1 % from the AVL sweep; published 42.8–44.9 %; the lattice has no fuselage).
-  Without AVL the static stability is blocked, as the derivatives are;
+- for a model with a horizontal tail, V-tail or canard, the static stability from an AVL α
+  sweep (`aero_lattice`), which models the wing's downwash at the tail, instead of the
+  AeroBuildup sweep (issue #174). Navion neutral point in the model's MAC frame: 57.4 % from
+  AeroBuildup, 49.0 % from the AVL sweep, against 42.8–44.9 % published; the lattice has no
+  fuselage (flag `bodies_not_modelled`), a likely contributor to the remaining gap. Without AVL
+  that static stability is blocked, as the derivatives are. A tailless model keeps the
+  AeroBuildup sweep and needs no AVL;
 - the envelope speed bound;
 - the 30 min reserve, per 14 CFR 91.151(a)(1).
 

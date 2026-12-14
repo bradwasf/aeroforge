@@ -257,6 +257,8 @@ class AeroSweepNode(AnalysisNode):
             solver=f"{out.adapter_id} {out.solver_version or ''}".strip(),
             mach=cond.mach,
             reynolds=cond.reynolds_per_m * chord,
+            solver_warnings=[f"{out.adapter_id}: {w}" for w in out.warnings]
+            + [f"{out.adapter_id} [{f.code}, {f.status}]: {f.message}" for f in out.flags],
         )
 
 

@@ -132,8 +132,9 @@ PROP_CONSUMERS = {"prop_table", "sizing", "envelope", "mission"}
         ("/meta/description", "changed", set()),
         ("/operating_conditions/cruise", None, set()),
         ("/constraints", {}, set()),
-        ("/geometry/bodies", {}, set()),
         # declared reads: exactly the declaring nodes and their downstream re-run
+        # (stability.static reads the bodies since v6, for its bodies_not_modelled flag)
+        ("/geometry/bodies", {}, {"stability"}),
         ("/requirements/REQ-RANGE/target", "900 km", {"sizing", "mission"}),
         ("/geometry/rotors/prop/radius", "1.0 m", PROP_CONSUMERS),
         ("/propulsion/engines/engine/bsfc", "0.5 lb/(hp*h)", PROP_CONSUMERS),
@@ -175,8 +176,7 @@ def test_unread_fields_do_not_change_any_output() -> None:
     d2 = copy.deepcopy(d)
     d2["meta"]["description"] = "perturbed"
     d2["operating_conditions"] = {}
-    d2["geometry"]["bodies"] = {}
-    d2["constraints"] = {}
+    d2["constraints"] = {}  # (bodies: read by stability.static since v6)
     out2 = {k: v.outputs for k, v in run(d2).records.items()}
     assert json.dumps(out1, sort_keys=True, default=str) == json.dumps(
         out2, sort_keys=True, default=str

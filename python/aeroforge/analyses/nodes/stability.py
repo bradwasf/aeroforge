@@ -46,6 +46,10 @@ class StabilitySettings(Frozen):
 NO_DOWNWASH_SOLVERS = ("asb.aerobuildup",)
 #: Wing roles that sit in another surface's downwash (or put the main wing in their upwash).
 DOWNWASH_ROLES = ("horizontal_tail", "v_tail", "canard")
+#: Sweep solvers (adapter ids) that model lifting surfaces only: a fuselage or other body in the
+#: model is left out, and its (usually destabilising) C_m,α with it, so the neutral point tends
+#: to lie aft of the true one and the static margin is overstated by an unquantified amount.
+NO_BODY_SOLVERS = ("avl", "asb.vlm")
 
 EstM = estimate_type("m")
 EstOne = estimate_type("1")
@@ -74,9 +78,9 @@ class StabilityOutput(Frozen):
 
 class StaticStabilityNode(AnalysisNode):
     type_id = "stability.static"
-    version = "5"
+    version = "6"
     needs = ("aero_sweep", "mass")
-    reads = ("/geometry/wings/*", "/geometry/reference")
+    reads = ("/geometry/wings/*", "/geometry/bodies/*", "/geometry/reference")
     produces = StabilityOutput
     fidelity = "low"
     provenance = "solver_output"
@@ -136,6 +140,19 @@ class StaticStabilityNode(AnalysisNode):
                 "aft of the true one and the static margin is too large. Feed the node from a "
                 "sweep that models the wake (e.g. aero.sweep with solver 'avl')",
             )
+        bodies = sorted(p.rsplit("/", 1)[-1] for p in ctx.match("/geometry/bodies/*"))
+        if solver_id in NO_BODY_SOLVERS and bodies:
+            msg = (
+                f"the aero_sweep solver {solver_id!r} models lifting surfaces only: the "
+                f"bodies {bodies} are not in the sweep. A fuselage's C_m,α is usually "
+                "destabilising, so the neutral point tends to lie aft of the true one and the "
+                "static margin to be overstated (by an unquantified amount)"
+            )
+            ctx.flag_domain("bodies_not_modelled", None, message=msg)
+            ctx.warn(msg)
+            basis += f"; bodies {bodies} not modelled by {solver_id}"
+        for w in getattr(ctx.input("aero_sweep"), "solver_warnings", None) or ():
+            ctx.warn(f"aero_sweep: {w}")
         validity: Validity = "unvalidated" if linear and downwash_ok else "outside_domain"
         margins = []
         for row, mc in zip(rows, mass_cases, strict=True):
