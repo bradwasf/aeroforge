@@ -164,12 +164,40 @@ def test_w1_the_right_token_is_accepted_and_a_job_runs(token_file, tmp_path):
 
 
 # --- token files -------------------------------------------------------------------
+def _windows_acl(path):
+    """``(owner, DACL entries, the user's SIDs)`` of ``path`` (Windows)."""
+    from aeroforge.portable import winacl
+
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        owner, aces = winacl.file_security(fd)
+    finally:
+        os.close(fd)
+    return owner, aces, winacl.user_sids()
+
+
+def _icacls_grant(path, sid: str, rights: str) -> None:
+    r = subprocess.run(["icacls", str(path), "/grant", f"*{sid}:({rights})"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_w1b_init_token_is_owner_only_and_256_bits(tmp_path):
     p = tmp_path / "fresh" / "tok"
     r = subprocess.run([sys.executable, "-m", "aeroforge.worker", "init-token", "--token-file",
                         str(p)], capture_output=True, text=True, env=ENV, timeout=60)
     assert r.returncode == 0, r.stderr
-    if os.name != "nt":  # Windows: no mode bits; the file relies on its directory's ACL
+    if os.name == "nt":  # an owner-only DACL, nothing inherited (#215; docs/execution/worker.md)
+        from aeroforge.portable.winacl import FILE_READ_DATA
+
+        owner, aces, me = _windows_acl(p)
+        assert owner in me, (owner, me)
+        assert aces is not None and len(aces) == 1, aces
+        (a,) = aces
+        assert a.type == 0 and a.sid in me and a.mask & FILE_READ_DATA, a
+        _owner, dir_aces, _ = _windows_acl(p.parent)  # the directory it created, too
+        assert dir_aces is not None and [x.sid for x in dir_aces] == [a.sid], dir_aces
+    else:
         assert stat.S_IMODE(p.stat().st_mode) == 0o600  # (docs/execution/worker.md)
     tok = p.read_text().strip()
     assert tok not in r.stdout + r.stderr  # never printed
@@ -177,18 +205,25 @@ def test_w1b_init_token_is_owner_only_and_256_bits(tmp_path):
     assert len(raw) == 32  # 256 bits
 
 
+#: Windows counterparts of the POSIX modes below: group bits -> BUILTIN\Users (S-1-5-32-545),
+#: other bits -> Everyone (S-1-1-0); r -> R, rw -> R,W
+_WIN_GRANTS = {0o640: [("S-1-5-32-545", "R")], 0o604: [("S-1-1-0", "R")],
+               0o660: [("S-1-5-32-545", "R,W")],
+               0o644: [("S-1-5-32-545", "R"), ("S-1-1-0", "R")]}
+
+
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o660, 0o644])
 def test_w1b_the_client_refuses_a_token_file_others_can_read(tmp_path, mode):
-    """POSIX: refused. Windows has no group/other mode bits (``chmod`` sets only the
-    read-only flag), so the documented check is POSIX-only and the file is read
-    (docs/execution/worker.md, docs/platforms.md)."""
+    """POSIX: by its mode bits. Windows (#215): by its DACL, the same grants made with
+    ``icacls`` to Users (group) and Everyone (other)."""
     p = tmp_path / "tok"
     tok = new_token()
     p.write_text(tok + "\n")
     p.chmod(mode)
     if os.name == "nt":
-        assert read_token_file(p) == tok
-        return
+        assert read_token_file(p) == tok  # the temp folder's DACL: the user, SYSTEM, admins
+        for sid, rights in _WIN_GRANTS[mode]:
+            _icacls_grant(p, sid, rights)
     with pytest.raises(PermissionError):
         read_token_file(p)
 

@@ -517,6 +517,74 @@ def test_ui_dir_pinning_runs(tmp_path):
     pinned.check(pinned.path / "index.html")
 
 
+# --- owner-only token files: DACLs (#215) -------------------------------------------------------
+def _grant(path, sid: str, rights: str = "R") -> None:
+    r = subprocess.run(["icacls", str(path), "/grant", f"*{sid}:({rights})"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def _security(path):
+    from aeroforge.portable import winacl
+
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        return winacl.file_security(fd)
+    finally:
+        os.close(fd)
+
+
+def test_token_file_is_created_owner_only_and_read_token_checks_its_dacl(tmp_path):
+    from aeroforge.portable import winacl
+    from aeroforge.server.security import read_token, token_file, write_token_file
+
+    path = token_file(47123, tmp_path / "state")
+    write_token_file(path, "t" * 43)
+    me = winacl.user_sids()
+    for p in (path, path.parent):  # the file, and the directory the call created
+        owner, aces = _security(p)
+        assert owner in me and aces is not None, (owner, aces)
+        assert [a.sid for a in aces] == [next(iter(aces)).sid] and aces[0].sid in me, aces
+    assert read_token(47123, tmp_path / "state") == "t" * 43
+    _grant(path, "S-1-5-32-545")  # BUILTIN\Users may read it
+    with pytest.raises(PermissionError, match="other accounts"):
+        read_token(47123, tmp_path / "state")
+
+
+def test_bridge_and_worker_token_files_are_refused_when_everyone_may_read_them(tmp_path):
+    import json
+
+    from aeroforge.ai.bridge import read_bridge_file
+    from aeroforge.worker.client import read_token_file
+
+    bridge = tmp_path / "bridge.json"
+    bridge.write_text(json.dumps({"url": "http://127.0.0.1:1/", "token": "x"}))
+    tok = tmp_path / "tok"
+    tok.write_text("y" * 43)
+    assert read_bridge_file(str(bridge)) == ("http://127.0.0.1:1/", "x")
+    assert read_token_file(tok) == "y" * 43
+    for p in (bridge, tok):
+        _grant(p, "S-1-1-0")  # Everyone
+    with pytest.raises(SystemExit, match="readable by others"):
+        read_bridge_file(str(bridge))
+    with pytest.raises(PermissionError, match="S-1-1-0"):
+        read_token_file(tok)
+
+
+def test_a_file_in_a_mkdtemp_folder_is_private(tmp_path):
+    """CPython restricts ``os.mkdir(path, 0o700)`` (so ``tempfile.mkdtemp``) to the user,
+    SYSTEM and Administrators (OWNER RIGHTS for the user): a file made in it passes."""
+    import tempfile
+
+    from aeroforge.worker.client import read_token_file
+
+    d = tempfile.mkdtemp(dir=tmp_path)
+    p = os.path.join(d, "tok")
+    with open(p, "w") as fh:
+        fh.write("z" * 43)
+    assert read_token_file(p) == "z" * 43
+
+
 # --- component store: files in use (#160, #161) -------------------------------------------------
 def test_replace_waits_for_a_reader_to_close_the_file(tmp_path):
     """``os.replace`` onto a file another handle has open fails on Windows (no

@@ -235,11 +235,26 @@ class BridgeGateway:
 
 
 def read_bridge_file(path: str) -> tuple[str, str]:
-    st = os.stat(path)
-    if os.name != "nt" and (st.st_mode & (stat.S_IRWXG | stat.S_IRWXO)):
-        raise SystemExit("aeroforge-mcp: bridge file must not be readable by others")
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
+    """The bridge's URL and token from the bridge file, which must be private to the user:
+    no group or other mode bits on POSIX; on Windows a DACL that lets no account but the
+    user, the file's owner, SYSTEM and Administrators access it (#215)."""
+    if os.name == "nt":
+        from aeroforge.portable.winacl import check_private_fd
+
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        try:
+            check_private_fd(fd, "the bridge file")
+        except PermissionError:
+            os.close(fd)
+            raise SystemExit("aeroforge-mcp: bridge file must not be readable by others") from None
+        with os.fdopen(fd, encoding="utf-8") as f:
+            doc = json.load(f)
+    else:
+        st = os.stat(path)
+        if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+            raise SystemExit("aeroforge-mcp: bridge file must not be readable by others")
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
     url, token = doc.get("url"), doc.get("token")
     if not (isinstance(url, str) and url.startswith("http://127.0.0.1:") and isinstance(token, str)):
         raise SystemExit("aeroforge-mcp: invalid bridge file")

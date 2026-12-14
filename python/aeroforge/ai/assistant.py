@@ -51,6 +51,7 @@ from aeroforge.ai.providers import (
 )
 from aeroforge.ai.providers.custom import CustomDriver
 from aeroforge.ai.session import AgentSession, InvalidAgentConfigError, SessionRegistry
+from aeroforge.portable.winacl import create_private_file
 from aeroforge.project.authority import AGENT_CONTEXT_ENV
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.tools import PREAMBLE
@@ -458,7 +459,9 @@ class Assistant:
                 os.chmod(private, 0o700)
                 token, revoke = self.bridge.register(sess.gateway)
                 bridge_file = private / "bridge.json"
-                fd = os.open(bridge_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                # owner-only: mode 0600, or on Windows an owner-only DACL (#215), which
+                # read_bridge_file checks in the MCP server process
+                fd = create_private_file(bridge_file)
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     json.dump({"url": self.bridge.url, "token": token}, fh)
                 turn = TurnContext(
