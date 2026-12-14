@@ -212,7 +212,7 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
-    version = "2"
+    version = "3"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -381,7 +381,7 @@ class AeroDerivativesNode(AnalysisNode):
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
-    version = "1"
+    version = "2"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput

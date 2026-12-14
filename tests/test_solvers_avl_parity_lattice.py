@@ -174,8 +174,10 @@ def test_negative_sigma_surfaces_are_written_reversed():
     left = _wing([((0, 0, 0), 1.2), ((0.3, -5, 0), 0.6)], sym=False, twist=[0.0, -3.0])
     g = aircraft_to_avl(_aircraft({"l": left}))
     secs = g.surfaces[0].sections
-    assert [s.le[1] for s in secs] == [-5.0, 0.0]  # tip → root: AVL ŝ along +y
-    assert [round(s.ainc_deg, 12) for s in secs] == [-3.0, 0.0]
+    model = [s for s in secs if not s.inserted]  # sections inserted for AVL's interpolation
+    assert [s.le[1] for s in model] == [-5.0, 0.0]  # tip → root: AVL ŝ along +y
+    assert [round(s.ainc_deg, 12) for s in model] == [-3.0, 0.0]
+    assert np.all(np.diff([s.le[1] for s in secs]) > 0)  # inserted ones keep AVL's order
 
 
 @needs_avl

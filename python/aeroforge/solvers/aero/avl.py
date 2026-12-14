@@ -77,6 +77,7 @@ from aeroforge.solvers.base import (
     DomainBound,
     Fidelity,
     Manifest,
+    ModelFormUncertainty,
     Quantity,
     RawOutput,
     ResultFlag,
@@ -113,8 +114,12 @@ SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 #: AeroSandbox translation version (``translate.TRANSLATION_VERSION``, added by PR #20), so
 #: that a change to one translation never invalidates, or silently reuses, tables of the other.
 #: History: ``"1"`` = PR #34; ``"2"`` = a section inserted at a control-surface break between two
-#: different airfoils carries their blended mean line instead of the nearer airfoil (#173).
-TRANSLATION_VERSION = "2"
+#: different airfoils carries their blended mean line instead of the nearer airfoil (#173);
+#: ``"3"`` = sections inserted where AVL's chord-weighted interpolation departs from the model's
+#: linear-η incidence and camber by more than :data:`SECTION_INTERP_TOL_DEG` (#176, #204),
+#: blended mean lines formed from AVL's own reading of the end airfoils (GETCAM), and one
+#: ``AFILE`` per airfoil key even when keys shorten to the same file name (#208).
+TRANSLATION_VERSION = "3"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -145,8 +150,14 @@ DEFAULT_OPTIONS: dict[str, Any] = {
 }
 
 #: What ``<q>_num_err`` is: an indicator of the discretisation error, not a
-#: bound. Reported in ``settings["lattice_study"]["num_err_kind"]``. See :func:`lattice_error`.
+#: bound. Reported in ``settings["lattice_study"]["num_err_kind"]``. See
+#: :func:`lattice_error_2d`.
 NUM_ERR_KIND = "indicator"
+
+#: Study lattices as (nchord divisor, nspan divisor) of the reported lattice: the coupled
+#: sequence (/4, /2) of :func:`lattice_error`, then nchord alone and nspan alone halved
+#: (:func:`lattice_error_2d`, #39).
+STUDY_LEVELS: tuple[tuple[int, int], ...] = ((4, 4), (2, 2), (2, 1), (1, 2))
 
 #: Lattice-refinement study run with every AVL case (numerical error estimate), unless
 #: ``settings["convergence"] = False``. The case is also solved on the lattice halved once and
@@ -189,6 +200,9 @@ class AvlSection:
     ainc_deg: float
     airfoil: tuple[str, str]  # ("naca", "2412") or ("afile", "<file name>")
     controls: list[AvlControl] = field(default_factory=list)
+    #: Written by :func:`aircraft_to_avl` only to make AVL's spanwise interpolation follow the
+    #: model (:data:`SECTION_INTERP_TOL_DEG`); not a model section or a control break.
+    inserted: bool = False
 
 
 @dataclass
@@ -234,6 +248,12 @@ class AvlGeometry:
     #: Identity of the program that generated airfoil ordinates (XFOIL for NACA 5-digit
     #: sections), or None.
     ordinate_generator: dict[str, Any] | None = None
+    #: Bodies of the model the deck leaves out (AVL models lifting surfaces only).
+    ignored_bodies: list[str] = field(default_factory=list)
+    #: Per surface: sections inserted for AVL's spanwise interpolation and the largest
+    #: remaining deviation from the model (:func:`interpolation_deviation`), see
+    #: :data:`SECTION_INTERP_TOL_DEG`.
+    section_interp: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def n_vortex(self) -> int:
@@ -284,9 +304,152 @@ class AvlGeometry:
         return p
 
 
-#: Cosine intervals per surface of the blended AFILE written for a section inserted between two
-#: different airfoils (2·100 + 1 points, below AVL's 300-point AFILE limit).
-_BLEND_INTERVALS = 100
+#: Points AVL reads from one airfoil file (ainput.f ``IBX``); airutil.f READBL keeps
+#: overwriting the last point beyond it without a message.
+AVL_AFILE_MAX_POINTS = 300
+
+#: Camber stations of AVL's GETCAM (airutil.f, ``NIN = 50`` in ainput.f).
+_GETCAM_N = 50
+
+
+def _avl_spline(x: np.ndarray, s: np.ndarray) -> np.ndarray:
+    """spline.f SEGSPL: dX/dS of a cubic spline with zero third derivative at both ends of
+    every segment (segments split at repeated S, SPLIND with XS1 = XS2 = −999)."""
+    xs = np.empty_like(x)
+    breaks = [0, *(i + 1 for i in range(1, len(s) - 2) if s[i] == s[i + 1]), len(s)]
+    for i0, i1 in itertools.pairwise(breaks):
+        xx, ss = x[i0:i1], s[i0:i1]
+        n = len(xx)
+        a, b, c, d = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros(n)
+        dsm, dsp = ss[1:-1] - ss[:-2], ss[2:] - ss[1:-1]
+        b[1:-1], a[1:-1], c[1:-1] = dsp, 2.0 * (dsm + dsp), dsm
+        d[1:-1] = 3.0 * ((xx[2:] - xx[1:-1]) * dsm / dsp + (xx[1:-1] - xx[:-2]) * dsp / dsm)
+        a[0], c[0], d[0] = 1.0, 1.0, 2.0 * (xx[1] - xx[0]) / (ss[1] - ss[0])
+        b[-1], a[-1], d[-1] = 1.0, 1.0, 2.0 * (xx[-1] - xx[-2]) / (ss[-1] - ss[-2])
+        if n == 2:
+            a[-1], d[-1] = 2.0, 3.0 * (xx[-1] - xx[-2]) / (ss[-1] - ss[-2])
+        for k in range(1, n):  # TRISOL
+            c[k - 1] /= a[k - 1]
+            d[k - 1] /= a[k - 1]
+            a[k] -= b[k] * c[k - 1]
+            d[k] -= b[k] * d[k - 1]
+        d[-1] /= a[-1]
+        for k in range(n - 2, -1, -1):
+            d[k] -= c[k] * d[k + 1]
+        xs[i0:i1] = d
+    return xs
+
+
+def _avl_spline_eval(ss: float, x: np.ndarray, xs: np.ndarray, s: np.ndarray
+                     ) -> tuple[float, float, float]:
+    """spline.f SEVAL, DEVAL, D2VAL at ``ss``: (X, dX/dS, d²X/dS²)."""
+    i = min(max(int(np.searchsorted(s, ss, side="right")), 1), len(s) - 1)
+    ds = s[i] - s[i - 1]
+    t = (ss - s[i - 1]) / ds
+    cx1 = ds * xs[i - 1] - x[i] + x[i - 1]
+    cx2 = ds * xs[i] - x[i] + x[i - 1]
+    val = t * x[i] + (1.0 - t) * x[i - 1] + (t - t * t) * ((1.0 - t) * cx1 - t * cx2)
+    der = (x[i] - x[i - 1] + (1.0 - 4.0 * t + 3.0 * t * t) * cx1 + t * (3.0 * t - 2.0) * cx2) / ds
+    dd = ((6.0 * t - 4.0) * cx1 + (6.0 * t - 2.0) * cx2) / ds**2
+    return float(val), float(der), float(dd)
+
+
+def avl_camber(xy: np.ndarray, nc: int = _GETCAM_N) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The camber line AVL 3.52 takes from airfoil coordinates (airutil.f GETCAM with NORMIT).
+
+    ``xy``: (N, 2) coordinates in the file's order (TE → upper → LE → lower → TE). The contour
+    is splined in arc length, the leading edge is the spline's leftmost point (LEFIND), the
+    shape is scaled to unit chord from that point to the trailing-edge midpoint without
+    rotation (NORMIT), and the camber is the mean of the upper and lower surfaces at ``nc``
+    cosine-spaced x (SINVRT, each station started from the previous one). Returns (x, camber,
+    thickness) in chord units, x from 0 to 1. The blended sections of :func:`aircraft_to_avl`
+    are formed from this, so that a deck blends the camber AVL actually reads.
+    """
+    x, y = (np.asarray(xy, dtype=float)[:, k].copy() for k in (0, 1))
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+    xp, yp = _avl_spline(x, s), _avl_spline(y, s)
+    i0 = next((i for i in range(1, len(x)) if x[i] > x[i - 1]), len(x))
+    sle, sref = s[i0 - 1], s[-1] - s[0]
+    for _ in range(20):  # LEFIND: dX/dS = 0
+        _, d1, d2 = _avl_spline_eval(sle, x, xp, s)
+        dsle = -d1 / d2
+        sle += dsle
+        if abs(dsle) / sref < 1e-5:
+            break
+    else:
+        sle = s[i0 - 1]
+    xle = _avl_spline_eval(sle, x, xp, s)[0]
+    dn = 1.0 / (0.5 * (x[0] + x[-1]) - xle)
+    x, y, s, sle = (x - xle) * dn, y * dn, s * dn, sle * dn
+    xle, yle = _avl_spline_eval(sle, x, xp, s)[0], _avl_spline_eval(sle, y, yp, s)[0]
+    xte = 0.5 * (x[0] + x[-1])
+    xc, yc, tc = np.empty(nc), np.empty(nc), np.empty(nc)
+    xc[0], yc[0], tc[0] = xle, yle, 0.0
+    su, sl = sle - 0.01, sle + 0.01
+    sref = s[-1] - s[0]
+
+    def sinvrt(si: float, xi: float) -> float:
+        for _ in range(10):
+            v, d1, _ = _avl_spline_eval(si, x, xp, s)
+            dsi = -(v - xi) / d1
+            si += dsi
+            if abs(dsi / sref) < 1e-5:
+                break
+        return si
+
+    for i in range(1, nc):
+        xout = xle + (xte - xle) * 0.5 * (1.0 - math.cos(math.pi * i / (nc - 1)))
+        su, sl = sinvrt(su, xout), sinvrt(sl, xout)
+        yu, yl = _avl_spline_eval(su, y, yp, s)[0], _avl_spline_eval(sl, y, yp, s)[0]
+        xc[i], yc[i], tc[i] = xout, 0.5 * (yu + yl), yu - yl
+    return xc, yc, tc
+
+
+#: Largest deviation [deg] allowed between AVL's spanwise interpolation of a deck and the
+#: model's (issues #176, #204).
+#:
+#: The model interpolates incidence (twist) and the mean line linearly in the y–z arc length
+#: η between its sections (docs/modules/geometry.md, "Lofting"). Between two deck sections
+#: L, R AVL interpolates chord-weighted (amake.f 3.52): a strip at fraction F gets incidence
+#: atan2((1−F) c_L sin a_L + F c_R sin a_R, (1−F) c_L cos a_L + F c_R cos a_R) and camber-line
+#: slope ((1−F) c_L s_L + F c_R s_R)/c(F), with c(F) linear. Against linear interpolation the
+#: slope differs by exactly F(1−F)(c_L − c_R)(s_L − s_R)/c(F), and for small angles the
+#: incidence by the same expression in a_L − a_R. Splitting an interval into n reduces both
+#: by 1/n² (each factor (c_L − c_R) and (a_L − a_R) by 1/n).
+#: :func:`aircraft_to_avl` therefore inserts sections carrying the model's values wherever
+#: :func:`interpolation_deviation` (|incidence difference| + max over x/c of |slope
+#: difference|, exact for the incidence) exceeds this tolerance.
+#:
+#: Basis of 0.01°: a local change δ of incidence shifts the zero-lift angle by a
+#: positively weighted average of δ (lifting-line theory), and a camber-slope change of at most
+#: δ everywhere shifts the thin-airfoil zero-lift angle by at most δ (α₀ = −(1/π)∫ z′(cos θ − 1)
+#: dθ, with ∫₀^π (1 − cos θ) dθ = π) and c_m,c/4 by at most 1.3 δ (½∫₀^π |cos 2θ − cos θ| dθ
+#: = 3√3/4). Within this tolerance the deck's α_L0 is within 0.01° of the model's, 2 % of the
+#: 0.5° benchmark acceptance tolerance on α_L0 (docs/modules/benchmarks.md).
+SECTION_INTERP_TOL_DEG = 0.01
+
+#: Structured warning: the reported lattice has too few spanwise vortices between two deck
+#: sections to bring AVL's interpolation within :data:`SECTION_INTERP_TOL_DEG` of the model.
+FLAG_SECTION_INTERP = "avl.section_interpolation_above_tolerance"
+
+
+def interpolation_deviation(c0: float, c1: float, a0: float, a1: float, slope_gap: float,
+                            n: int = 257) -> float:
+    """Largest deviation [rad] over a section interval between AVL's chord-weighted
+    interpolation (amake.f) and the model's linear one.
+
+    ``c0``, ``c1`` chords and ``a0``, ``a1`` incidences [rad] of the two sections; ``slope_gap``
+    = max over x/c of |s_0 − s_1|, the difference of their camber-line slopes. Returns the
+    maximum over the interval of |incidence difference| + |slope difference| (both in radians;
+    see :data:`SECTION_INTERP_TOL_DEG`).
+    """
+    f = np.linspace(0.0, 1.0, n)
+    c = (1.0 - f) * c0 + f * c1
+    inc = np.arctan2((1.0 - f) * c0 * math.sin(a0) + f * c1 * math.sin(a1),
+                     (1.0 - f) * c0 * math.cos(a0) + f * c1 * math.cos(a1))
+    lin = (1.0 - f) * a0 + f * a1
+    cam = np.abs(f * (1.0 - f) * (c0 - c1) / c) * slope_gap
+    return float(np.max(np.abs(inc - lin) + cam))
 
 
 def _safe_name(s: str) -> str:
@@ -1267,10 +1430,8 @@ def aircraft_to_avl(
     """
     from aeroforge.geometry.airfoil import (
         AirfoilError,
-        cosine_stations,
         naca4_camber,
         naca_thickness,
-        sample_coordinates,
     )
     from aeroforge.model import derived
 
@@ -1299,6 +1460,20 @@ def aircraft_to_avl(
     ref = Reference(S=float(S), b=float(b), cbar=float(c), moment_ref_struct=mref)  # type: ignore[arg-type]
 
     afiles: dict[str, np.ndarray] = {}
+    #: logical airfoil (("af", key) or ("blend", key_a, key_b, t)) -> AFILE name. Names are
+    #: allocated uniquely: _safe_name truncates to 16 characters, so two keys can clean up to
+    #: the same stem, and AVL would then read one airfoil for both (#208).
+    afile_names: dict[tuple[Any, ...], str] = {}
+
+    def afile_name(ident: tuple[Any, ...], stem: str) -> str:
+        if ident not in afile_names:
+            used = set(afile_names.values())
+            name, k = f"{stem}.dat", 1
+            while name in used:
+                k += 1
+                name = f"{stem}_{k}.dat"
+            afile_names[ident] = name
+        return afile_names[ident]
 
     gen_used: list[Any] = []
 
@@ -1308,7 +1483,7 @@ def aircraft_to_avl(
             raise SolverInputError(f"airfoil {key!r} not defined")
         if af.naca is not None and len(af.naca) == 4:
             return ("naca", af.naca)
-        fname = f"af_{_safe_name(key)}.dat"
+        fname = afile_name(("af", key), f"af_{_safe_name(key)}")
         if fname not in afiles:
             if af.naca is not None:
                 if xfoil_naca5 is None:
@@ -1322,38 +1497,62 @@ def aircraft_to_avl(
                 afiles[fname] = np.asarray(af.coordinates, dtype=float)
         return ("afile", fname)
 
+    # GETCAM's stations (unit chord, LE at 0): AVL's camber of every AFILE is defined there
+    x_cam = 0.5 * (1.0 - np.cos(np.pi * np.arange(_GETCAM_N) / (_GETCAM_N - 1)))
+
+    def mean_line(ref: tuple[str, str]) -> tuple[np.ndarray, np.ndarray]:
+        # The camber AVL uses for a deck airfoil at x_cam, and its thickness: the analytic mean
+        # line for the NACA keyword (ainput.f), AVL's own GETCAM reading of an AFILE
+        # (avl_camber). Returns (camber, thickness).
+        kind, name = ref
+        if kind == "naca":
+            m, p, th = int(name[0]) / 100, int(name[1]) / 10, int(name[2:]) / 100
+            if m > 0.0 and p == 0.0:
+                raise AirfoilError(f"NACA {name}: camber without a camber position")
+            return naca4_camber(x_cam, m, p)[0], 2.0 * naca_thickness(x_cam, th)
+        _, yc, tc = avl_camber(afiles[name])
+        return yc, tc
+
     def blended_airfoil(key_a: str, key_b: str, t: float) -> tuple[str, str]:
-        # The camber AVL uses at each neighbour, on common cosine stations: the analytic mean
-        # line for the NACA keyword, the upper/lower average at equal x for an AFILE (airutil.f
-        # GETCAM). It is blended linearly at the section's span fraction t (the loft's rule) and
-        # written with the blended half-thickness added vertically, so the AFILE's GETCAM camber
-        # is that blend.
-        x = cosine_stations(_BLEND_INTERVALS)
-        cam, half = [], []
+        # The neighbours' mean lines as AVL reads them (mean_line) are blended linearly at the
+        # section's span fraction t (the loft's rule) and written at GETCAM's own stations with
+        # the blended thickness added vertically, so that AVL's GETCAM of the AFILE returns the
+        # blend at those stations.
+        cam, thk = [], []
         for key in (key_a, key_b):
-            kind, name = airfoil_of(key)
-            if kind == "naca":
-                m, p, th = int(name[0]) / 100, int(name[1]) / 10, int(name[2:]) / 100
-                if m > 0.0 and p == 0.0:
-                    raise AirfoilError(f"NACA {name}: camber without a camber position")
-                cam.append(naca4_camber(x, m, p)[0])
-                half.append(naca_thickness(x, th))
-            else:
-                # AVL's normalisation (airutil.f NORMIT): LE to x = 0, TE midpoint to x = 1,
-                # no rotation
-                xy = afiles[name]
-                i = int(np.argmin(xy[:, 0]))
-                sec = sample_coordinates((xy - xy[i]) / (0.5 * (xy[0, 0] + xy[-1, 0]) - xy[i, 0]),
-                                         x, name=key, normalize=False)
-                cam.append(0.5 * (sec.upper[:, 1] + sec.lower[:, 1]))
-                half.append(0.5 * (sec.upper[:, 1] - sec.lower[:, 1]))
+            c_, t_ = mean_line(airfoil_of(key))
+            cam.append(c_)
+            thk.append(t_)
         yc = (1 - t) * cam[0] + t * cam[1]
-        yt = (1 - t) * half[0] + t * half[1]
-        up, lo = np.column_stack([x, yc + yt]), np.column_stack([x, yc - yt])
-        fname = f"af_{_safe_name(key_a)}__{_safe_name(key_b)}__{round(t * 1e6):07d}.dat"
+        yt = 0.5 * ((1 - t) * thk[0] + t * thk[1])
+        up, lo = np.column_stack([x_cam, yc + yt]), np.column_stack([x_cam, yc - yt])
+        fname = afile_name(("blend", key_a, key_b, float(t)),
+                           f"af_{_safe_name(key_a)}__{_safe_name(key_b)}__{round(t * 1e6):07d}")
         afiles[fname] = np.vstack([up[::-1], lo[1:]])
         return ("afile", fname)
 
+    slopes: dict[tuple[str, str], np.ndarray | None] = {}
+
+    def slope_gap(r0: tuple[str, str], r1: tuple[str, str]) -> float:
+        """max over x/c of |difference of the camber-line slopes AVL reads| (0 if unknown)."""
+        if r0 == r1:
+            return 0.0
+        for r in (r0, r1):
+            if r not in slopes:
+                try:
+                    slopes[r] = np.gradient(mean_line(r)[0], x_cam)
+                except AirfoilError:
+                    slopes[r] = None
+        s0, s1 = slopes[r0], slopes[r1]
+        return 0.0 if s0 is None or s1 is None else float(np.max(np.abs(s0 - s1)))
+
+    def deviation(s0: AvlSection, s1: AvlSection) -> float:
+        return interpolation_deviation(s0.chord, s1.chord, math.radians(s0.ainc_deg),
+                                       math.radians(s1.ainc_deg),
+                                       slope_gap(s0.airfoil, s1.airfoil))
+
+    tol_rad = math.radians(SECTION_INTERP_TOL_DEG)
+    interp: dict[str, dict[str, Any]] = {}
     surfaces: list[AvlSurface] = []
     control_names: list[str] = []
     control_roles: dict[str, str] = {}
@@ -1372,8 +1571,10 @@ def aircraft_to_avl(
         for cs in wing.control_surfaces.values():
             cuts.update([float(cs.eta_start), float(cs.eta_end)])
         cuts_sorted = sorted(cuts)
-        out_secs: list[AvlSection] = []
-        for e in cuts_sorted:
+
+        def section_at(e: float, secs=secs, eta=eta, wid=wid) -> AvlSection:
+            """The deck section at span fraction e: LE, chord and twist linear in η between
+            the model sections, the blended mean line between two different airfoils."""
             j = int(np.searchsorted(eta, e, side="right") - 1)
             j = min(max(j, 0), len(secs) - 2)
             e0, e1 = eta[j], eta[j + 1]
@@ -1393,8 +1594,9 @@ def aircraft_to_avl(
                     warnings.append(f"{wid}: section inserted at eta={e:.4f} between "
                                     f"{a.airfoil!r} and {bb.airfoil!r} uses {near!r}: the "
                                     f"blended mean line could not be formed ({exc})")
-            out_secs.append(AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
-                                       ainc_deg=math.degrees(twist), airfoil=af))
+            return AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
+                              ainc_deg=math.degrees(twist), airfoil=af)
+
         # Section order: AVL's strip
         # normal is x̂ × ŝ with ŝ from one section to the next (amake.f ENSY/ENSZ), and it
         # defines the camber side and the positive-incidence sense (avl_doc "SECTION": "the
@@ -1404,9 +1606,31 @@ def aircraft_to_avl(
         # toward −y, ventral fins, surfaces defined tip → root) the sections are written in
         # reverse order so that AVL's normal is û₀.
         sigma = section_orientation(les)
-        order = list(range(len(out_secs)))[::-1] if sigma < 0 else list(range(len(out_secs)))
-        avl_secs = [out_secs[i] for i in order]
-        pos = {i_canon: k for k, i_canon in enumerate(order)}
+        base_eta = cuts_sorted[::-1] if sigma < 0 else cuts_sorted
+        base = [section_at(e) for e in base_eta]
+        # Sections inserted for AVL's interpolation (SECTION_INTERP_TOL_DEG), at AVL's own
+        # spanwise vortex nodes as SPACER places them before it moves nodes onto sections
+        # (amake.f MAKESURF): each inserted section is then the exact nearest node of its own,
+        # between the nodes of its interval's ends, so AVL can always place it and the
+        # lattice keeps its strips. Positions u are arc fractions in AVL's section order.
+        nvs = int(by_surface.get(wid, opts["nspan"]))
+        nodes = _avl_spacer(2 * nvs + 1, float(f"{float(opts['sspace']):.6g}"))[0::2]
+        u = [e if sigma >= 0 else 1.0 - e for e in base_eta]
+        loc = [0, *(int(np.argmin(np.abs(nodes - v))) for v in u[1:-1]), nvs]
+        avl_secs: list[AvlSection] = []
+        sec_eta: list[float] = []
+        for k, s0 in enumerate(base):
+            avl_secs.append(s0)
+            sec_eta.append(base_eta[k])
+            if k + 1 < len(base) and deviation(s0, base[k + 1]) > tol_rad:
+                for jn in range(loc[k] + 1, loc[k + 1]):
+                    e = float(nodes[jn]) if sigma >= 0 else 1.0 - float(nodes[jn])
+                    avl_secs.append(replace(section_at(e), inserted=True))
+                    sec_eta.append(e)
+        worst = max(deviation(a_, b_) for a_, b_ in itertools.pairwise(avl_secs))
+        interp[wid] = {"inserted": sum(s.inserted for s in avl_secs), "nspan": nvs,
+                       "max_deviation_deg": math.degrees(worst),
+                       "tol_deg": SECTION_INTERP_TOL_DEG}
         # controls: declared on every section whose eta lies in [eta_start, eta_end], one AVL
         # control variable per channel, each with its own parity (ruddervator = elevator +
         # rudder, elevon = elevator + aileron)
@@ -1416,11 +1640,10 @@ def aircraft_to_avl(
                 warnings.append(f"{wid}.{cid}: control kind {cs.kind!r} has no aero-table role "
                                 "(contract roles: elevator, aileron, rudder, flap); not declared")
                 continue
-            idx_canon = [i for i, e in enumerate(cuts_sorted)
-                         if cs.eta_start - 1e-12 <= e <= cs.eta_end + 1e-12]
-            if len(idx_canon) < 2:  # pragma: no cover - cuts include both ends by construction
+            idx = [i for i, e in enumerate(sec_eta)
+                   if cs.eta_start - 1e-12 <= e <= cs.eta_end + 1e-12]
+            if len(idx) < 2:  # pragma: no cover - cuts include both ends by construction
                 raise SolverInputError(f"{wid}.{cid}: control spans fewer than two sections")
-            idx = sorted(pos[i] for i in idx_canon)
             xh = 1.0 - float(cs.chord_fraction)
             for ch in channels:
                 sgn_dup = _channel_parity(wid, cid, cs, ch, len(channels), mir, warnings)
@@ -1466,8 +1689,18 @@ def aircraft_to_avl(
         surfaces.append(AvlSurface(
             name=_safe_name(wid), sections=avl_secs, duplicate=mir,
             nchord=int(opts["nchord"]), cspace=float(opts["cspace"]),
-            nspan=int(by_surface.get(wid, opts["nspan"])), sspace=float(opts["sspace"]),
-            component=comp))
+            nspan=nvs, sspace=float(opts["sspace"]), component=comp))
+    over = {w: r for w, r in interp.items() if r["max_deviation_deg"] > SECTION_INTERP_TOL_DEG}
+    if over:
+        msg = ("AVL's chord-weighted spanwise interpolation (amake.f) departs from the model's "
+               "linear-in-span incidence and mean line by more than "
+               f"{SECTION_INTERP_TOL_DEG:g}° on " + ", ".join(
+                   f"{w!r} ({r['max_deviation_deg']:.3g}° with nspan {r['nspan']})"
+                   for w, r in over.items())
+               + ": too few spanwise vortices to insert sections between the deck's sections; "
+               "raise nspan (settings['options'])")
+        warnings.append(msg)
+        flags.append(ResultFlag(FLAG_SECTION_INTERP, msg, (), status="warning"))
     uncored: list[dict[str, Any]] = []
     by_id = dict(zip(geo.wings, surfaces, strict=True))
     for ov in surface_overlaps(list(by_id.items()), warnings, flags, comps):
@@ -1498,7 +1731,8 @@ def aircraft_to_avl(
                        control_roles=control_roles, control_gain_sign=gain_sign,
                        control_ids=control_ids, warnings=warnings, flags=flags,
                        vortex_core=core, uncored_overlaps=uncored,
-                       ordinate_generator=_generator_identity(gen_used[0]) if gen_used else None)
+                       ordinate_generator=_generator_identity(gen_used[0]) if gen_used else None,
+                       section_interp=interp, ignored_bodies=sorted(geo.bodies))
 
 
 def _generator_identity(gen: Any) -> dict[str, Any] | None:
@@ -1831,6 +2065,140 @@ _DOMAIN = (
 )
 
 
+# ---- model-form uncertainty (#184) ------------------------------------------------------------
+_TN1270 = ("Neely, Bollech, Westrick, Graham, NACA TN 1270 (1947) Table II, smooth leading edge; "
+           "benchmark cases neely1947.wing-* (validation/benchmarks/cases); comparison: "
+           "tests/verify_avl_xfoil_wings.py (A1)")
+_A51G31 = ("Kolbe, Boltz, NACA RM A51G31 (1951) Fig. 5, digitised "
+           "(validation/reference/kolbe_boltz_rma51g31.json); comparison: "
+           "tests/verify_avl_xfoil_wings.py (A2)")
+_ISOLATED = ("one mirrored, planar, straight-tapered wing (two sections; no other surface, no "
+             "body)", "β = 0, p = q = r = 0, no control deflection")
+_COND_TN1270 = (*_ISOLATED, "NACA 44-series sections, 12-24 % thick, linear washout 2.4-4.5°")
+_COND_A51G31 = (*_ISOLATED, "NACA 64A010 normal to the 45° line, no twist")
+_MACH_NOTE = ("compared at M {m}; below it Prandtl-Glauert changes AVL's slopes by ≤ "
+              "{pg:.1%}, as it does the measured ones")
+_REG_TN1270 = (
+    DomainBound("aspect_ratio", 8.0, 12.1, "1", "TN 1270 wings: AR 8.03-12.06"),
+    DomainBound("taper", 0.285, 0.401, "1", "TN 1270 taper ratios 2.5:1 and 3.5:1"),
+    DomainBound("sweep_c4", -0.1 * DEG, 0.1 * DEG, "rad",
+                "TN 1270 quarter-chord line straight and unswept (±0.1° for rounding)"),
+    DomainBound("mach", 0.0, 0.15, "1", _MACH_NOTE.format(m=0.15, pg=1 / math.sqrt(1 - 0.15**2) - 1)),
+    DomainBound("alpha", -4 * DEG, 6 * DEG, "rad", "compared α window (linear range)"))
+_REG_A51G31 = (
+    DomainBound("aspect_ratio", 2.95, 3.05, "1", "RM A51G31: AR 3"),
+    DomainBound("taper", 0.49, 0.51, "1", "RM A51G31: taper 0.5"),
+    DomainBound("sweep_c4", 45.5 * DEG, 45.7 * DEG, "rad",
+                "RM A51G31: 45° at 29.6 % chord (Fig. 1), quarter-chord sweep 45.59°"),
+    DomainBound("mach", 0.0, 0.25, "1", _MACH_NOTE.format(m=0.25, pg=1 / math.sqrt(1 - 0.25**2) - 1)),
+    DomainBound("alpha", -2 * DEG, 6 * DEG, "rad",
+                "AVL α points; measured slope fitted over C_L −0.1…0.3 (no leading-edge "
+                "separation)"))
+_LAT = "AVL lattice 16 × 48 (A1) and 20 × 40 (A2), converged to < 1 % of each tolerance"
+
+#: Model-form uncertainty of AVL 3.52 against wind-tunnel data for isolated wings (measured
+#: 2026-12-14, translation 3, envelopes rounded outward to 0.1 % or 0.001). Per wing, TN 1270
+#: 2.5-10-44.20 / 2.5-12-44.24 / 2.5-8-44.16 / 2.5-8-44.24 / 3.5-10-44.18.4 / 3.5-12-44.22.1 /
+#: 3.5-8-44.14.7: C_Lα +2.14/+4.73/+1.53/+4.64/+3.17/+4.88/+2.51 %; dC_m/dC_L +0.0054/−0.0168/
+#: −0.0047/−0.0137/−0.0144/−0.0106/−0.0034; α_L0 +0.317/+0.064/+0.467/−0.231/+0.402/+0.365/
+#: +0.326°; C_m(L=0) −0.0088/−0.0066/−0.0046/−0.0190/−0.0058/−0.0154/−0.0065. RM A51G31: C_Lα
+#: −2.09 %, dC_m/dC_L +0.0065. dC_m/dC_L is about the benchmark's reference point in units of
+#: its reference chord (TN 1270: MAC), so the neutral point's error is −Δ(dC_m/dC_L) c̄.
+MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
+    ModelFormUncertainty("CL_alpha", 0.015, 0.049, _REG_TN1270, (*_COND_TN1270, _LAT), _TN1270,
+                         7, "AVL over-predicts the lift-curve slope (inviscid, no thickness)"),
+    ModelFormUncertainty("dCm_dCL", -0.017, 0.006, _REG_TN1270, (*_COND_TN1270, _LAT), _TN1270,
+                         7, "aerodynamic centre within 1.7 % c̄ (AVL aft of the measured "
+                         "one on 6 of 7 wings)", error_kind="absolute"),
+    ModelFormUncertainty("alpha_L0_deg", -0.231, 0.468, _REG_TN1270, (*_COND_TN1270, _LAT),
+                         _TN1270, 7, "zero-lift angle, degrees; depends on the sections' camber "
+                         "and the washout", error_kind="absolute"),
+    ModelFormUncertainty("Cm_L0", -0.020, -0.004, _REG_TN1270, (*_COND_TN1270, _LAT), _TN1270,
+                         7, "zero-lift moment about the quarter-chord line; AVL more nose-down "
+                         "on all seven", error_kind="absolute"),
+    ModelFormUncertainty("CL_alpha", -0.021, -0.020, _REG_A51G31, (*_COND_A51G31, _LAT),
+                         _A51G31, 1, "one wing; digitised curves"),
+    ModelFormUncertainty("dCm_dCL", 0.006, 0.007, _REG_A51G31, (*_COND_A51G31, _LAT), _A51G31,
+                         1, "one wing; digitised curves", error_kind="absolute"),
+)
+
+#: Outputs with a stated model-form error inside a compared regime, and the metric stating it.
+#: C_L and C_m themselves are not cleared: their zero-lift values were compared on NACA
+#: 44-series sections only, and the sections of a run are not checked against that family.
+BENCHMARKED = {"CL_alpha": "CL_alpha", "x_np_struct": "dCm_dCL", "x_np_avl_struct": "dCm_dCL"}
+
+_ECHO = ("velocity", "altitude", "alpha", "beta", "p", "q", "r", "mach", "q_dyn")
+
+
+def benchmark_point(case: AvlCase) -> tuple[dict[str, np.ndarray] | None, str]:
+    """Planform and flight values of ``case`` named in the regimes of :data:`MODEL_FORM`, or
+    None and the reason the case is not an isolated straight-tapered wing (:data:`_ISOLATED`)."""
+    g = case.geometry
+    if g.ignored_bodies:
+        return None, f"bodies {g.ignored_bodies} are not modelled"
+    if len(g.surfaces) != 1:
+        return None, f"{len(g.surfaces)} lifting surfaces (compared: one wing)"
+    srf = g.surfaces[0]
+    base = sorted((s for s in srf.sections if not s.inserted), key=lambda s: s.le[1])
+    if not srf.duplicate or len(base) != 2:
+        return None, (f"surface {srf.name!r} is not a mirrored wing of two sections "
+                      f"({len(base)} sections, mirrored: {srf.duplicate})")
+    r, t = base
+    semi = t.le[1] - r.le[1]
+    if abs(r.le[1]) > 1e-6 * semi or abs(t.le[2] - r.le[2]) > 1e-6 * semi:
+        return None, f"surface {srf.name!r} is not planar with its root on the plane of symmetry"
+    if any(abs(v) > 0.0 for fc in case.conditions for v in (fc.beta, fc.p, fc.q, fc.r)):
+        return None, "β, p, q or r is not zero"
+    if any(abs(v) > 0.0 for v in case.controls.values()):
+        return None, "a control surface is deflected"
+    x_c4 = (t.le[0] + t.chord / 4) - (r.le[0] + r.chord / 4)
+    one = np.ones(len(case.conditions))
+    # b = 2 semi, S = semi (c_r + c_t): AR = b² / S
+    return {"aspect_ratio": one * 4 * semi / (r.chord + t.chord),
+            "taper": one * t.chord / r.chord,
+            "sweep_c4": one * math.atan2(x_c4, semi),
+            "mach": np.asarray(case.mach, dtype=float) * one,
+            "alpha": np.array([fc.alpha for fc in case.conditions])}, ""
+
+
+def model_form_flags(case: AvlCase, vals: Mapping[str, Any]
+                     ) -> tuple[list[ResultFlag], list[ModelFormUncertainty]]:
+    """``avl.no_experimental_benchmark`` on the outputs without a stated model-form error.
+
+    Inside one of the regimes of :data:`MODEL_FORM` (every condition of the run in it) the
+    outputs of :data:`BENCHMARKED` are left unflagged and the applicable entries returned;
+    every other output, and every output of a run outside all the regimes, is flagged."""
+    outs = tuple(k for k in vals if k not in _ECHO)
+    point, why = benchmark_point(case)
+    applicable: list[ModelFormUncertainty] = []
+    if point is not None:
+        n = len(case.conditions)
+        applicable = [m for m in MODEL_FORM
+                      if all(m.applies({k: float(v[i]) for k, v in point.items()})
+                             for i in range(n))]
+        if not applicable:
+            why = ("AR {:.3g}, taper {:.3g}, quarter-chord sweep {:.3g}°, M {:.3g}, α {:.3g}…"
+                   "{:.3g}°".format(point["aspect_ratio"][0], point["taper"][0],
+                                    math.degrees(point["sweep_c4"][0]),
+                                    float(np.max(point["mach"])),
+                                    math.degrees(float(np.min(point["alpha"]))),
+                                    math.degrees(float(np.max(point["alpha"])))))
+    metrics = {m.metric for m in applicable}
+    cleared = {k for k, m in BENCHMARKED.items() if m in metrics and k in vals}
+    if not cleared:
+        return [ResultFlag(
+            code="avl.no_experimental_benchmark", quantities=outs,
+            message=f"AVL result outside the regimes compared with experiment ({why}); "
+                    "model-form uncertainty unknown (compared regimes: "
+                    "Manifest.model_form_uncertainty)")], applicable
+    rest = tuple(k for k in outs if k not in cleared)
+    return [ResultFlag(
+        code="avl.no_experimental_benchmark", quantities=rest,
+        message=f"only {', '.join(sorted(cleared))} have been compared with experiment in "
+                "this regime (Manifest.model_form_uncertainty); the model-form uncertainty "
+                "of the other outputs is unknown")], applicable
+
+
 #: Static array limits of the AVL 3.52 build (``src/ADIMEN.INC``): vortices, strips,
 #: surfaces, control variables. Exceeding them makes AVL stop with an error, so they are
 #: checked before running.
@@ -1843,11 +2211,16 @@ AVL_LIMITS = {"NVMAX": 5000, "NSMAX": 500, "NFMAX": 100, "NDMAX": 30}
 FLAG_LATTICE_ADJUSTED = "avl.lattice_adjusted"
 
 
-def _placeable(srf: AvlSurface, nspan: int) -> bool:
+def _placeable(srf: AvlSurface, nspan: int, *, base_only: bool = True) -> bool:
     """Can AVL place every section of ``srf`` with ``nspan`` strips per half (:func:`avl_lattice`
-    reproduces AVL's own refusal exactly)?"""
+    reproduces AVL's own refusal exactly)?
+
+    With ``base_only`` only the model and control-break sections count: the sections
+    :func:`aircraft_to_avl` inserts for the interpolation are chosen per lattice, at its own
+    nodes, and are placeable by construction."""
+    secs = [s for s in srf.sections if not s.inserted] if base_only else srf.sections
     try:
-        avl_lattice(replace(srf, nspan=int(nspan)))
+        avl_lattice(replace(srf, nspan=int(nspan), sections=secs))
     except SolverInputError:
         return False
     return True
@@ -1858,8 +2231,11 @@ def _check_placeable(geom: AvlGeometry, wids: Sequence[str]) -> None:
     surface and the smallest ``nspan`` that works (AVL itself only stops, and the adapter used to
     report a missing force file)."""
     for wid, srf in zip(wids, geom.surfaces, strict=True):
-        if _placeable(srf, srf.nspan):
+        if _placeable(srf, srf.nspan, base_only=False):
             continue
+        if _placeable(srf, srf.nspan):  # pragma: no cover - inserted sections sit on nodes
+            raise SolverError(f"internal: the sections inserted on surface {wid!r} for AVL's "
+                              "interpolation cannot be placed on its lattice")
         n = next((k for k in range(srf.nspan + 1, AVL_LIMITS["NSMAX"] + 1)
                   if _placeable(srf, k)), None)
         hint = (f"set options['nspan_by_surface'] = {{{wid!r}: {n}}} (or nspan ≥ {n})"
@@ -1892,8 +2268,10 @@ def _study_nspan(geom: AvlGeometry, wids: Sequence[str]) -> dict[str, int | None
 def _check_array_limits(geom: AvlGeometry) -> None:
     n_strip = sum(s.nspan * (2 if s.duplicate else 1) for s in geom.surfaces)
     n_surf = sum(2 if s.duplicate else 1 for s in geom.surfaces)
+    n_sec = max((len(s.sections) for s in geom.surfaces), default=0)
     for label, n, lim in (("vortices", geom.n_vortex, AVL_LIMITS["NVMAX"]),
                           ("strips", n_strip, AVL_LIMITS["NSMAX"]),
+                          ("sections on one surface (ainput.f NWRK)", n_sec, AVL_LIMITS["NSMAX"]),
                           ("surfaces", n_surf, AVL_LIMITS["NFMAX"]),
                           ("control variables", len(geom.control_names), AVL_LIMITS["NDMAX"])):
         if n > lim:
@@ -1957,6 +2335,7 @@ class AvlAdapter:
         ),
         homepage="https://web.mit.edu/drela/Public/web/avl/",
         version_source="banner of the executable ('Version 3.52')",
+        model_form_uncertainty=MODEL_FORM,
     )
 
     def detect(self) -> Availability:
@@ -2041,8 +2420,8 @@ class AvlAdapter:
                         geom.warnings.append(msg)
                         geom.flags.append(ResultFlag(FLAG_LATTICE_ADJUSTED, msg, (),
                                                      status="warning"))
-                    study = [aircraft_to_avl(aircraft, mref, _coarsened(options, f),
-                                             xfoil_naca5=n5) for f in (4, 2)]
+                    study = [aircraft_to_avl(aircraft, mref, _coarsened(options, fc, fs),
+                                             xfoil_naca5=n5) for fc, fs in STUDY_LEVELS]
         _check_placeable(geom, wids)
         _check_array_limits(geom)
         for g in study:
@@ -2153,6 +2532,7 @@ class AvlAdapter:
                      ) -> tuple[list[dict[str, Any]], str]:
         ctx.check_deadline()
         case.geometry.write(wd)
+        check_airfoil_files(case.geometry, wd)
         script = self.command_script(case)
         (wd / "commands.txt").write_text(script)
         limits = ctx.limits
@@ -2215,10 +2595,7 @@ class AvlAdapter:
                     units.pop(k, None)
         warnings = list(case.warnings)
         warnings.append("AVL CD is inviscid near-field induced drag only")
-        flags = [ResultFlag(
-            code="avl.no_experimental_benchmark",
-            message="the AVL manifest states no model-form uncertainty or compared regime, so "
-                    "this result's model-form uncertainty is unknown")]
+        flags, model_form = model_form_flags(case, vals)
         flags += list(g.flags)
         xnp = [k for k in ("x_np_struct", "x_np_avl_struct")
                if k in vals and not np.all(np.isfinite(vals[k]))]
@@ -2272,6 +2649,8 @@ class AvlAdapter:
                               "moment_ref_struct": list(ref.moment_ref_struct)},
                 "derivative_vars": list(case.derivative_vars),
                 "n_vortex": g.n_vortex,
+                "section_interpolation": g.section_interp,
+                "model_form_uncertainty": [m.to_json_dict() for m in model_form],
             },
         )
 
@@ -2343,15 +2722,14 @@ class AvlAdapter:
             f4 = np.asarray(vals[k], dtype=float)
             if f4.shape != (n,):
                 continue
-            f1 = np.array([lv[k] for lv in levels[0]], dtype=float)
-            f2 = np.array([lv[k] for lv in levels[1]], dtype=float)
+            f1, f2, fc, fs = (np.array([lv[k] for lv in lev], dtype=float) for lev in levels)
             if k.startswith("x_np"):  # lengths [m]: reference scale c̄
                 tol = np.full(n, cfg["xnp_tol_cbar"] * ref.cbar)
                 scale = ref.cbar
             else:  # coefficients and derivatives (normalised): reference scale 1
                 tol = np.maximum(cfg["rel_tol"] * np.abs(f4), cfg["abs_floor"])
                 scale = 1.0
-            err, p, ok = lattice_error(f1, f2, f4, tol, scale)
+            err, p, ok = lattice_error_2d(f1, f2, f4, fc, fs, tol, scale)
             vals[f"{k}_num_err"], units[f"{k}_num_err"] = err, units.get(k, "1")
             vals[f"{k}_num_order"], units[f"{k}_num_order"] = p, "1"
             conv_all &= ok
@@ -2359,13 +2737,15 @@ class AvlAdapter:
                 j = int(np.argmin(ok))
                 bad.append((k, float(err[j]), float(abs(f2[j] - f4[j])), float(p[j])))
         vals["lattice_converged"], units["lattice_converged"] = conv_all, "-"
-        lat = [_lattice_label(g) for g in (*case.study, case.geometry)]
+        lat = [_lattice_label(g) for g in (*case.study[:2], case.geometry)]
+        directional = [_lattice_label(g) for g in case.study[2:]]
         if bad:
             listed = "; ".join(f"{k} (error {e:.3g}, last change {d:.3g}, order {p:.2f})"
                                for k, e, d, p in bad[:8])
             more = f" and {len(bad) - 8} more" if len(bad) > 8 else ""
             msg = (f"AVL lattice not converged for {len(bad)} quantities at the reported "
-                   f"lattice ({' → '.join(lat)}; refinement ratio 2): {listed}{more}. See "
+                   f"lattice ({' → '.join(lat)}, and {' and '.join(directional)} with one "
+                   f"direction halved; refinement ratio 2): {listed}{more}. See "
                    "<q>_num_err, an error indicator, not a bound (NaN where the observed order "
                    "is below 0.5 or the sequence does not converge, i.e. no indicator can be "
                    "formed). A slowly converging x_np, CL_alpha or Cm_q on a wing "
@@ -2375,7 +2755,8 @@ class AvlAdapter:
             warnings.append(msg)
             flags.append(ResultFlag(code="avl.lattice_unconverged", message=msg,
                                     quantities=tuple(b[0] for b in bad), status="unconverged"))
-        return {"enabled": True, "lattices": lat, "ratio": 2.0, **cfg,
+        return {"enabled": True, "lattices": lat, "directional_lattices": directional,
+                "ratio": 2.0, **cfg,
                 "num_err_kind": NUM_ERR_KIND, "unconverged": [b[0] for b in bad]}
 
 
@@ -2392,13 +2773,15 @@ def _study_blockers(options: Mapping[str, Any]) -> list[str]:
     return [f"{k} = {v}" for k, v in counts.items() if int(v) % 4 != 0]
 
 
-def _coarsened(options: Mapping[str, Any], f: int) -> dict[str, Any]:
-    """Lattice options with ``nchord``, ``nspan`` and ``nspan_by_surface`` divided by ``f``
-    (callers check :func:`_study_blockers` first)."""
+def _coarsened(options: Mapping[str, Any], fc: int, fs: int | None = None) -> dict[str, Any]:
+    """Lattice options with ``nchord`` divided by ``fc`` and ``nspan`` and
+    ``nspan_by_surface`` by ``fs`` (default ``fc``; callers check :func:`_study_blockers`
+    first)."""
+    fs = fc if fs is None else fs
     out = dict(options)
-    out["nchord"] = int(options["nchord"]) // f
-    out["nspan"] = int(options["nspan"]) // f
-    out["nspan_by_surface"] = {k: int(v) // f
+    out["nchord"] = int(options["nchord"]) // fc
+    out["nspan"] = int(options["nspan"]) // fs
+    out["nspan_by_surface"] = {k: int(v) // fs
                                for k, v in dict(options.get("nspan_by_surface") or {}).items()}
     return out
 
@@ -2423,12 +2806,10 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
     error, **not a bound**: AVL's chordwise and spanwise errors can have
     opposite signs and partly cancel between the study lattices, so no estimate from one
     sequence refined in both directions at once bounds the error. Measured on the tapered-swept
-    wing (3x6/6x12/12x24 against 24x96): the indicator still under-estimates CDi_trefftz,
-    CY_r and Cl_r by about 5×. On seven held-out TN 1270 wings it under-estimates CL_alpha by
-    up to 70× (true error 5.7e-4 /rad, 1.1e-4 relative, wing 2.5-12-44.24) and CD by up
-    to 19×. No per-direction, signed or envelope alternative met the
-    pre-registered selection rule (#39, docs/modules/avl-xfoil.md,
-    validation/reports/aero62r2-d9-eval.json).
+    wing (3x6/6x12/12x24 against 24x96): this coupled indicator alone under-estimates
+    CDi_trefftz, CY_r and Cl_r by about 5×, and on seven TN 1270 wings CL_alpha by up to 70×.
+    The adapter therefore reports :func:`lattice_error_2d`, which adds one halving per
+    direction (#39).
 
     * round-off: if both changes d1 = f1 − f2 and d2 = f2 − f4 are at most
       :data:`ROUND_OFF_REL` × S, with S = max(``scale``, |f1|, |f2|, |f4|), the quantity is
@@ -2469,6 +2850,46 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
     return err, p, ok
 
 
+def lattice_error_2d(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, fc: np.ndarray,
+                     fs: np.ndarray, tol: np.ndarray, scale: np.ndarray | float = 1.0
+                     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Discretisation-error indicator of ``f4`` from the coupled sequence and one halving per
+    direction (#39).
+
+    ``f1``, ``f2``, ``f4``: both lattice counts divided by 4, by 2 and the reported lattice;
+    ``fc``: only ``nchord`` halved; ``fs``: only ``nspan`` halved. Returns ``(error, observed
+    order, converged)`` elementwise, the order being the coupled one of :func:`lattice_error`.
+
+    The error is max(E_coupled, |fc − f4| + |fs − f4|), NaN wherever :func:`lattice_error` is
+    NaN (the coupled sequence is not converging, or not in its asymptotic range).
+
+    Basis: to leading order the lattice error separates into a chordwise and a spanwise part,
+    f(h_c, h_s) = f* + a h_c^p + b h_s^q. Halving one direction changes f by
+    (2^p − 1) a (h_c/2)^p, so for an order of at least 1 in that direction its share of the
+    error of ``f4`` is at most the change |fc − f4| (or |fs − f4|): the same "never better than
+    first order" rule as :func:`lattice_error`. The sum of the two magnitudes bounds the total
+    whatever the signs, so the two parts can no longer cancel as they do in the coupled step.
+    The coupled indicator is kept as a floor, and its NaN for a sequence that is not
+    converging.
+
+    Measured at the default 12 × 24 lattice against AVL on 24 × 96 (2× chordwise, 4×
+    spanwise; validation/scripts/avl_lattice_estimator.py, record
+    validation/reports/avl-lattice-estimator.json), on the tapered-swept verifier wing and the
+    seven TN 1270 wings: the smallest ratio indicator / error is 0.66 (Cn_beta), against 0.08
+    for the coupled indicator alone, and 1 quantity instead of 25 is below 1×; no quantity is
+    reported converged with an error above its tolerance; 83 instead of 77 are reported
+    unconverged within it. Tolerance held by tests/verify_avl_xfoil_lattice_2d.py: ratio ≥ 0.5
+    on tapered wings. It is still an indicator, not a bound: on the rectangular wing Cl_r is at
+    0.47× (AVL's order there is below 1).
+    """
+    err, p, _ = lattice_error(f1, f2, f4, tol, scale)
+    fc, fs, f4 = (np.asarray(v, dtype=float) for v in (fc, fs, f4))
+    dir_err = np.abs(fc - f4) + np.abs(fs - f4)
+    err = np.where(np.isfinite(err), np.maximum(err, dir_err), np.nan)
+    ok = np.isfinite(err) & (err <= np.asarray(tol, dtype=float))
+    return err, p, ok
+
+
 def raise_for_subprocess(res: SubprocessResult, program: str, limits: RunLimits) -> None:
     """Map an abnormal end of a solver subprocess to a structured error naming the cause."""
     if res.cancelled:
@@ -2492,8 +2913,55 @@ def raise_for_subprocess(res: SubprocessResult, program: str, limits: RunLimits)
                           f"{res.stderr[-2000:]}")
 
 
+class AvlAirfoilFileError(SolverError):
+    """An ``AFILE`` named in the deck is missing or unreadable (#208).
+
+    AVL 3.52 does not stop on such a file: it prints "Airfoil file not found" and gives the
+    section a flat, zero-camber airfoil (ainput.f), so the run would describe another wing."""
+
+
+#: AVL's message for an ``AFILE`` it could not read (ainput.f 3.52, after ``READBL`` returns no
+#: points: a missing file or one without coordinates).
+AVL_AFILE_NOT_FOUND = "Airfoil file not found"
+
+
+def check_airfoil_files(geom: AvlGeometry, workdir: Path) -> None:
+    """Refuse to run AVL unless every ``AFILE`` of the deck is in ``workdir`` with 3 to
+    ``AVL_AFILE_MAX_POINTS`` coordinate lines.
+
+    Raises :class:`AvlAirfoilFileError` naming the surface and section. AVL itself would
+    substitute a zero-camber airfoil for a missing file, and replace the last point again and
+    again beyond its limit (airutil.f READBL), both without stopping."""
+    for srf in geom.surfaces:
+        for i, sec in enumerate(srf.sections):
+            kind, name = sec.airfoil
+            if kind != "afile":
+                continue
+            p = workdir / name
+            why = None
+            try:
+                rows = [ln.split() for ln in p.read_text().splitlines()[1:] if ln.strip()]
+                n = sum(1 for r in rows if len(r) >= 2 and _is_num(r[0]) and _is_num(r[1]))
+                if n < 3:
+                    why = f"{n} coordinate lines"
+                elif n > AVL_AFILE_MAX_POINTS:  # READBL would overwrite its last point
+                    why = f"{n} coordinate lines, AVL reads at most {AVL_AFILE_MAX_POINTS}"
+            except OSError as e:
+                why = f"{type(e).__name__}: {e}"
+            if why is not None:
+                raise AvlAirfoilFileError(
+                    f"AFILE {name!r} of surface {srf.name!r}, section {i + 1}, is missing or "
+                    f"unreadable in {workdir} ({why}); AVL would not read the airfoil it "
+                    "describes")
+
+
 def _check_avl_log(log: str) -> None:
     """Fail loudly on AVL input errors that would otherwise produce stale or empty results."""
+    if AVL_AFILE_NOT_FOUND in log:  # backstop of check_airfoil_files
+        k = log.index(AVL_AFILE_NOT_FOUND)
+        raise AvlAirfoilFileError(
+            f"AVL reported {AVL_AFILE_NOT_FOUND!r} and used a zero-camber airfoil for that "
+            f"section: …{log[max(k - 200, 0):k + 300]}")
     bad = ("** Open error", "File not processed", "Configuration not defined",
            "* Option not recognized", "command not recognized")
     for b in bad:

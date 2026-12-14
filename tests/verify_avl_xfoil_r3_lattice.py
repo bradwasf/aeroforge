@@ -88,7 +88,7 @@ def test_reference_scale_is_cbar_for_neutral_points_and_one_otherwise():
     body = src[src.index("def _lattice_study"):src.index("def _lattice_label")]
     assert re.search(r'if k\.startswith\("x_np"\):.*\n.*\n\s+scale = ref\.cbar', body)
     assert re.search(r"else:.*\n.*\n\s+scale = 1\.0", body)
-    assert "lattice_error(f1, f2, f4, tol, scale)" in body
+    assert "lattice_error_2d(f1, f2, f4, fc, fs, tol, scale)" in body
 
 
 @needs_avl
@@ -113,12 +113,14 @@ def _run(ac, nc, ns):
 
 
 # implementer's table: (chord step, span step, coupled 6x12 → 12x24, true error).
-# Round 4 (R4-6): CY_r's coupled step follows the corrected value, 1.442e-6 (was the
-# 1.40e-6 transcription slip, nit D9-r); the 1 % tolerance is unchanged.
-CLAIMED = {"CL": (-8.68e-4, 1.43e-3, 3.39e-4, -5.92e-4),
-           "CDi_trefftz": (-1.71e-5, 2.38e-5, 2.28e-6, -1.23e-5),
-           "CY_r": (-6.62e-5, 6.99e-5, 1.442e-6, -7.95e-6),
-           "Cl_r": (-1.59e-4, 2.14e-4, 3.20e-5, -1.21e-4)}
+# Re-measured with AVL translation 3 (#176/#204): this wing is tapered and twisted, so every
+# lattice's deck now carries sections at its own spanwise nodes, and the spanwise and coupled
+# steps changed (e.g. CY_r's coupled step from +1.442e-6 to −2.419e-5). The 1 % tolerance is
+# unchanged; the opposite signs of the chordwise and spanwise steps (#39) still hold.
+CLAIMED = {"CL": (-8.658e-4, 1.341e-3, 2.574e-4, -5.346e-4),
+           "CDi_trefftz": (-1.694e-5, 2.235e-5, 9.841e-7, -1.101e-5),
+           "CY_r": (-6.537e-5, 4.426e-5, -2.419e-5, -5.438e-6),
+           "Cl_r": (-1.585e-4, 1.321e-4, -4.831e-5, -1.074e-4)}
 
 
 @pytest.fixture(scope="module")
@@ -147,12 +149,12 @@ def test_directional_table_reproduces(tapered_levels, q):
 @needs_avl
 @pytest.mark.slow
 def test_cy_r_coupled_step_matches_the_claim(tapered_levels):
-    # Round 4 (R4-6): the claim is the corrected value, 1.442e-6 (round 3 hard-coded the
-    # slipped 1.40e-6 and was a strict xfail). Same 1 % tolerance; measured 1.44204e-6.
+    # The claim is the value re-measured with AVL translation 3 (before: 1.442e-6, round 4
+    # R4-6). Same 1 % tolerance.
     claim = CLAIMED["CY_r"][2]
-    assert claim == 1.442e-6
+    assert claim == -2.419e-5
     g = _measured(tapered_levels, "CY_r")[2]
-    assert abs(g - claim) <= 0.01 * claim, g
+    assert abs(g - claim) <= 0.01 * abs(claim), g
 
 
 @needs_avl

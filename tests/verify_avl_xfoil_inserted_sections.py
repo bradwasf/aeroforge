@@ -95,9 +95,13 @@ def test_inserted_sections_carry_the_blended_mean_line(kind: str) -> None:
     deck = aircraft_to_avl(aircraft(kind, [ROOT_SEC, TIP_SEC], aileron=True))
     (surf,) = deck.surfaces
     secs = sorted(surf.sections, key=lambda s: s.le[1])
-    assert len(secs) == 4
+    # the two aileron breaks, and (#204) the sections inserted for AVL's chord-weighted
+    # interpolation on this tapered, twisted panel: every one between root and tip is a blend
+    etas = [s.le[1] / TIP_SEC["y"] for s in secs]
+    assert len(secs) > 4
+    assert all(min(abs(e - a) for e in etas) < 1e-9 for a in AILERON)
     x = np.linspace(0.02, 0.98, 49)
-    for s in secs[1:3]:
+    for s in secs[1:-1]:
         eta = s.le[1] / TIP_SEC["y"]
         assert s.airfoil[0] == "afile", s.airfoil
         xy = deck.airfoil_files[s.airfoil[1]]

@@ -139,12 +139,22 @@ def test_geometry_sections_twist_dihedral_controls_and_reference():
     (s,) = _sections(text)
     assert s["dup"] and s["comp"] == 1
     secs = np.array(s["secs"])
-    np.testing.assert_allclose(secs[:, 0], [0.0, 0.48, 0.8], atol=1e-9)
-    np.testing.assert_allclose(secs[:, 1], [0.0, 3.0, 5.0], atol=1e-9)
-    np.testing.assert_allclose(secs[:, 2], [0.0, 0.21, 0.35], atol=1e-9)
-    np.testing.assert_allclose(secs[:, 3], [1.6, 1.12, 0.8], atol=1e-9)
-    np.testing.assert_allclose(secs[:, 4], [0.0, -1.8, -3.0], atol=1e-9)
-    assert [k for k, _ in s["ctrl"]] == [1, 2]
+    eta = secs[:, 1] / 5.0  # straight LE: the arc fraction is y / 5
+    # the sections at η = 0, 0.6, 1 (model sections and the aileron break)
+    main = [i for i, e in enumerate(eta) if min(abs(e - v) for v in (0.0, 0.6, 1.0)) < 1e-9]
+    sm = secs[main]
+    np.testing.assert_allclose(sm[:, 0], [0.0, 0.48, 0.8], atol=1e-9)
+    np.testing.assert_allclose(sm[:, 1], [0.0, 3.0, 5.0], atol=1e-9)
+    np.testing.assert_allclose(sm[:, 2], [0.0, 0.21, 0.35], atol=1e-9)
+    np.testing.assert_allclose(sm[:, 3], [1.6, 1.12, 0.8], atol=1e-9)
+    np.testing.assert_allclose(sm[:, 4], [0.0, -1.8, -3.0], atol=1e-9)
+    # #176: taper and twist together, so sections are inserted for AVL's chord-weighted
+    # interpolation; every one carries LE, chord and Ainc linear in η
+    assert len(secs) > 3 and np.all(np.diff(eta) > 0)
+    for col, (lo, hi) in enumerate(((0.0, 0.8), (0.0, 5.0), (0.0, 0.35), (1.6, 0.8),
+                                    (0.0, -3.0))):
+        np.testing.assert_allclose(secs[:, col], lo + eta * (hi - lo), atol=1e-9)
+    assert [k for k, _ in s["ctrl"]] == [i for i, e in enumerate(eta) if e >= 0.6 - 1e-9]
     for _, toks in s["ctrl"]:
         assert toks[0] == "ail" and float(toks[2]) == 0.75 and float(toks[-1]) == -1.0
 

@@ -87,15 +87,48 @@ test that needs it is skipped with that reason.
   (docs/modules/geometry.md). Surfaces with σ = −1 (single surfaces defined toward −y,
   ventral fins) are written tip → root, so AVL's normal is û₀.
 - Extra sections are inserted at control-surface η boundaries (y–z arc length), linearly
-  lofted. An inserted section between two different airfoils is written as an `AFILE` whose
-  mean line (AVL takes it as the average of the upper and lower surfaces at equal x,
-  `airutil.f` GETCAM) is the linear blend, at the section's span fraction, of the mean lines
-  AVL uses at the two neighbours (the analytic mean line for the `NACA` keyword, the same
-  average for an `AFILE`), with the blended half-thickness added vertically; 100 cosine
-  intervals per surface. If it cannot be formed, the nearer airfoil is used (warning).
-  Between defining sections AVL interpolates the camber slope weighted by chord (`amake.f`),
-  while the surface loft blends chord-normalised ordinates; the two coincide on untapered
-  panels or where the airfoil does not change.
+  lofted.
+- **Spanwise interpolation (#176, #204).** The model interpolates incidence and the mean line
+  linearly in η. Between two deck sections AVL interpolates chord-weighted (`amake.f`): the
+  strip incidence is atan2 of the interpolated c·sin a and c·cos a, and the camber slope is
+  weighted by chord. On a tapered panel whose twist or airfoil changes the two differ by
+  F(1 − F)(c_L − c_R)(a_L − a_R)/c(F) in incidence (small angles) and by the same
+  expression in the camber slope; on NACA TN 1270 wing 2.5-8-44.24 this moved AVL's α_L0 by
+  0.4°.
+  - `aircraft_to_avl` therefore inserts sections carrying the model's values. It inserts them
+    wherever `interpolation_deviation` (incidence difference plus the largest camber-slope
+    difference) exceeds `SECTION_INTERP_TOL_DEG` = 0.01°.
+  - Each inserted section goes on a spanwise node of AVL's own spacing, so AVL can place it
+    and the strip count is unchanged. The deviation falls as 1/n² with the strips per
+    interval.
+  - The tolerance bounds the change of the zero-lift angle to 0.01°: thin-airfoil theory
+    gives |Δα₀| ≤ max |Δ slope| and |Δc_m| ≤ 1.3 max |Δ slope|. That is 2 % of the 0.5° α_L0
+    acceptance tolerance.
+  - The largest remaining deviation per surface is in
+    `settings["section_interpolation"]`. A lattice too coarse to hold the tolerance gets the
+    warning flag `avl.section_interpolation_above_tolerance`.
+  - On the Navion slice the deck's trim α is within 0.0004° of a 25-section linear-η
+    refinement (tests/verify_analyses_campaign_navion.py, N-D6). The convergence test is
+    tests/test_solvers_avl_interpolation.py.
+- **Blended sections.** A section between two different airfoils is an `AFILE` whose mean
+  line is the linear blend, at the section's η, of the mean lines AVL reads from its
+  neighbours. Those are the analytic mean line for the `NACA` keyword, and for an `AFILE` the
+  camber that AVL's `GETCAM` (`airutil.f`) computes. `avl_camber` ports `GETCAM`: spline,
+  leading edge, chord normalisation and 50 cosine stations.
+  - The file is written at those stations, with the blended thickness split evenly above and
+    below. AVL therefore reads back the blended camber: to 5e-6 c for the NACA 4424 root of
+    TN 1270, where a blend at t = 0 changed AVL's C_L by 6e-6.
+  - Before #176 the blend averaged the coordinates at equal x. On a thick (24 %) root that
+    differed from AVL's reading: a blend at t = 0 of the 4424 root changed AVL's C_L by 3.4 %. If a blend cannot be formed,
+    the nearer airfoil is used (warning).
+- **Airfoil files (#208).** For a missing or unreadable `AFILE`, AVL prints "Airfoil file not
+  found", gives the section a flat zero-camber airfoil and goes on (`ainput.f`).
+  - Beyond 300 points (`IBX`) it overwrites the last point again and again without a message.
+  - Before AVL runs, the adapter checks every `AFILE` of the deck for 3 to 300 coordinate
+    lines, and AVL's log is checked for the message as a backstop. Either failure raises
+    `AvlAirfoilFileError` (a `SolverError`).
+  - Each airfoil key gets its own file name, even when two keys shorten to the same 16
+    characters.
 - 4-digit NACA sections use AVL's `NACA` keyword. 5-digit NACA sections and coordinate
   airfoils are written as `AFILE` files; 5-digit ordinates come from XFOIL's generator.
 - Bodies and rotors are not modelled (warning).
@@ -152,7 +185,12 @@ test that needs it is skipped with that reason.
   and `lattice_converged` per condition. `settings["lattice_study"]` lists the lattices, the
   tolerances and the unconverged quantities.
 - `flags` (`ResultFlag`):
-  - `avl.no_experimental_benchmark` (`unvalidated`): always set.
+  - `avl.no_experimental_benchmark` (`unvalidated`): the outputs without a stated model-form
+    error. Inside a regime of the manifest's `model_form_uncertainty` (below) only
+    `CL_alpha`, `x_np_struct` and `x_np_avl_struct` are left out. Outside every regime it
+    covers all outputs and gives the reason.
+  - `avl.section_interpolation_above_tolerance` (`warning`): the spanwise interpolation is
+    not within `SECTION_INTERP_TOL_DEG` (above).
   - `avl.lattice_unconverged` (`unconverged`): names the quantities whose error indicator
     exceeds the tolerance or cannot be estimated.
   - `avl.lattice_not_assessed` (`numerical_error_unknown`): study disabled, or lattice counts
@@ -369,9 +407,34 @@ number of `SURFACE` blocks, a strip header or row before the first `SURFACE` lin
 non-finite value in the totals, derivatives (SB, ST), hinge moments or strips raises
 `SolverError` naming the block and the quantity.
 
+### Model-form uncertainty (#184)
+`Manifest.model_form_uncertainty` (`MODEL_FORM`) states AVL's error against wind-tunnel data
+for isolated wings, compared in tests/verify_avl_xfoil_wings.py. The errors are envelopes over
+the compared wings (not confidence intervals), relative for C_Lα (AVL / experiment − 1) and
+absolute otherwise (`error_kind`).
+
+| Benchmark | Regime | C_Lα | dC_m/dC_L | α_L0 | C_m(L = 0) |
+|---|---|---|---|---|---|
+| NACA TN 1270, 7 wings | AR 8.0–12.1, taper 0.285–0.401, quarter-chord sweep 0 ± 0.1°, M ≤ 0.15, α −4…6° | +1.5…+4.9 % | −0.017…+0.006 | −0.23…+0.47° | −0.020…−0.004 |
+| NACA RM A51G31, 1 wing | AR 3, taper 0.5, quarter-chord sweep 45.6°, M ≤ 0.25, α −2…6° | −2.1 % | +0.006…+0.007 | — | — |
+
+- Every regime also requires:
+  - one mirrored, planar, straight-tapered wing, with no other surface and no body;
+  - β = p = q = r = 0;
+  - no control deflection.
+- The TN 1270 sections are NACA 44-series, 12–24 % thick, with 2.4–4.5° linear washout.
+  RM A51G31 uses NACA 64A010 with no twist.
+- dC_m/dC_L is about the benchmark's quarter-chord reference, in its reference chord, so the
+  neutral point's error is −Δ(dC_m/dC_L) c̄.
+- `settings["model_form_uncertainty"]` lists the entries whose regime contains every
+  condition of the run.
+- C_L and C_m stay flagged even inside a regime. Their zero-lift values were compared on NACA
+  44-series sections only, and the run's sections are not checked against that family.
+
 ### Lattice convergence study
 - Every run is also solved with `nchord`, `nspan` and `nspan_by_surface` divided by 2 and by 4
-  (refinement ratio 2). The counts must be divisible by 4; otherwise the study is skipped and
+  (refinement ratio 2), and with only `nchord` or only `nspan` halved (the directional
+  lattices of `settings["lattice_study"]["directional_lattices"]`, #39). The counts must be divisible by 4; otherwise the study is skipped and
   flagged.
 - AVL places a vortex strip edge on every section, so a surface with many or short section
   intervals needs a minimum nspan. At the default 24, a 6-section wing, a C-wing or a box wing
@@ -384,8 +447,9 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
   - Before AVL runs, a requested lattice that cannot be placed is refused with a
     `SolverInputError`. The error names the surface and the smallest working
     `nspan_by_surface`. AVL itself only stops with "Insufficient number of spanwise
-    vortices". The coarser lattices have N/4 and N/16 vortices, so with solve time ∝ N² to N³
-  they add at most ≈ 1/16 + 1/256 ≈ 7 % of the base solve, plus two process start-ups.
+    vortices". The coarser lattices have N/2 (twice), N/4 and N/16 vortices, so with solve
+  time ∝ N² to N³ they add at most ≈ 2/4 + 1/16 + 1/256 ≈ 57 % of the base solve, plus four
+  process start-ups.
 - `<q>_num_err` is an **error indicator, not an error bar**
   (`settings["lattice_study"]["num_err_kind"] = "indicator"`). AVL's chordwise and spanwise
   errors can have opposite signs and partly cancel between the study lattices: halving only
@@ -407,6 +471,23 @@ non-finite value in the totals, derivatives (SB, ST), hinge moments or strips ra
     error is at most |d2|/2). If |d2| ≥ |d1|, NaN.
   - Converged when the error ≤ max(`rel_tol`·|f₄|, `abs_floor`), or ≤ `xnp_tol_cbar`·c̄ for
     neutral points.
+- The reported indicator (`lattice_error_2d`, #39) is max(E, |f_c − f₄| + |f_s − f₄|). E is the
+  coupled indicator above. f_c and f_s are the values with only nchord or only nspan halved.
+  It is NaN wherever E is NaN.
+  - Why: to leading order the error separates into a chordwise part and a spanwise part. With
+    an order of at least 1 in each direction, each part is at most its one-direction change.
+    The sum of the two magnitudes cannot cancel, as the coupled step can on tapered wings.
+  - Measured at 12 × 24 against AVL on 24 × 96 (validation/scripts/avl_lattice_estimator.py,
+    validation/reports/avl-lattice-estimator.json; tapered-swept verifier wing and the seven
+    TN 1270 wings):
+    - the smallest ratio of indicator to true error is 0.66, against 0.08 for the coupled
+      indicator alone;
+    - no quantity is reported converged with an error above its tolerance;
+    - the cost is 83 instead of 77 quantities reported unconverged within it.
+  - The stated tolerance, held by tests/verify_avl_xfoil_lattice_2d.py, is a ratio of at
+    least 0.5 on tapered wings.
+  - It is still an indicator: on the rectangular wing Cl_r is at 0.47× (AVL's order there is
+    below 1).
 - On wing + tail configurations AVL's default vortex core (radius 2 × strip width) between the
   separate components makes x_np, CL_α and Cm_q depend on the lattice. The effect vanishes as
   the strips shrink (a discretisation effect, not a modelling difference), and a near-zero core
@@ -499,9 +580,11 @@ carries:
 - XFOIL is 2-D and steady. The manifest's model-form bands cover only NACA 0012 at M 0.15
   (above); other inputs are flagged `xfoil.outside_benchmark_regime`. Isolated convergence failures
   occur even in the attached range; they are reported, never filled in.
-- The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 7 % more solve time.
-  `<q>_num_err` is an indicator, not a bound: it can under-estimate where chordwise and
-  spanwise errors cancel.
+- The AVL lattice study needs lattice counts divisible by 4 and up to ≈ 57 % more solve time.
+  `<q>_num_err` is an indicator, not a bound (≥ 0.5× the true error on the measured tapered
+  wings, 0.47× for Cl_r on a rectangular wing).
+- AVL's model-form uncertainty is stated only for isolated straight-tapered wings in the
+  compared regimes (above). Everything else carries `avl.no_experimental_benchmark`.
 - Joined wings within 0.1 c at the joint, and hairpin-like folds beyond 0.1 c whose near area
   reaches 0.23 c², are flagged and rejected at run time even where AVL converges.
   Accept them with `options["allow_uncored_overlap"]`.

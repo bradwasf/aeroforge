@@ -117,9 +117,11 @@ class ModelFormUncertainty:
 
     Measured against the benchmark database (validation/benchmarks/).
 
-    ``rel_error_lo``/``rel_error_hi`` bound the observed relative error
-    ``solver / experiment − 1`` over the ``n_cases`` compared benchmark blocks (an empirical
-    envelope of what was measured, not a statistical confidence interval). ``regime`` lists the
+    ``rel_error_lo``/``rel_error_hi`` bound the observed error over the ``n_cases`` compared
+    benchmark blocks (an empirical envelope of what was measured, not a statistical confidence
+    interval): the relative error ``solver / experiment − 1`` when ``error_kind`` is
+    ``"relative"``, the difference ``solver − experiment`` in the metric's own unit when it is
+    ``"absolute"`` (for metrics near zero, such as a zero-lift moment). ``regime`` lists the
     bounds of the inputs that were compared; ``conditions`` names the non-numeric ones (airfoil,
     solver settings). Outside the regime the uncertainty is unknown and the result is
     ``unvalidated``.
@@ -133,6 +135,11 @@ class ModelFormUncertainty:
     benchmark: str
     n_cases: int
     note: str = ""
+    error_kind: str = "relative"
+
+    def __post_init__(self) -> None:
+        if self.error_kind not in ("relative", "absolute"):
+            raise ValueError(f"error_kind must be 'relative' or 'absolute', not {self.error_kind!r}")
 
     def applies(self, values: Mapping[str, float]) -> bool:
         """True if every regime bound named in ``values`` contains its value."""
@@ -141,6 +148,7 @@ class ModelFormUncertainty:
 
     def to_json_dict(self) -> dict[str, Any]:
         return {"metric": self.metric, "rel_error": [self.rel_error_lo, self.rel_error_hi],
+                "error_kind": self.error_kind,
                 "regime": {b.variable: [b.lo, b.hi, b.unit] for b in self.regime},
                 "conditions": list(self.conditions), "benchmark": self.benchmark,
                 "n_cases": self.n_cases, "note": self.note}
