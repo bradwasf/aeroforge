@@ -1500,7 +1500,6 @@ SHA-256 hashes are recorded in the JSON.
   These values were transcribed by hand from page images into
   `data/reference/rotor-naca-tn626/source-data.json` and are compared in
   `tests/verify_dynamics_rotor.py` (`validation/scripts/rotor_naca_tn626.py`).
-  Checks so far: the transcription matches the printed T_σ and Q_σ columns. The comparison is in
-  bradwasf/aeroforge#177.
+  — Verified: transcription cross-checked against the printed T_σ and Q_σ columns.
 - [JSBSIM-1.3.3] (above) is also the oracle for the round-2 cross-check,
   `validation/scripts/jsbsim_crossval_r2.py` and `tests/verify_dynamics_jsbsim_r2.py`.
