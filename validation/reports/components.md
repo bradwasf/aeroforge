@@ -158,7 +158,10 @@ catalog. Results:
   on `feat/airfoil-cfd`; not built, packaged or scanned here. The scanner and variant tests use
   synthetic binaries shaped like their failure modes (Homebrew `libmpi`, `libgomp`, `$ORIGIN`).
 - Windows: no Windows machine was used. Windows behaviour is covered only by simulated paths and
-  name rules; there are no Windows artifacts.
+  name rules; there are no Windows artifacts. (Update 2026-12-13: the component store's
+  Windows paths for files in use, #160 and #161, have since passed on Windows x64 and arm64 in
+  [run 49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476): the component-store-sharing gate and the component tests of
+  `tests/test_windows_only.py`. There are still no Windows artifacts.)
 - macOS x86_64, Linux x86_64: no artifacts built.
 - Production keys, hosting and T21 pre-seeding: open items (design §13).
 - JSBSim: not built or verified; not in the catalogue.

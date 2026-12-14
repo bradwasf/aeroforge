@@ -822,9 +822,10 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
 
 
 def _arm_job_cpu_backstop(job: Any, cpu_seconds: float, notes: list[str]) -> None:
-    """Windows counterpart of the node's ``RLIMIT_CPU`` backstop (issue #25; implemented,
-    untested on Windows): the job-wide user-time limit, set when ``start`` arrives, counts
-    from then (the system adds the time already used) and allows the same 1 s grace."""
+    """Windows counterpart of the node's ``RLIMIT_CPU`` backstop (issue #25; tested on Windows
+    x64 and arm64, ``test_job_cpu_backstop_when_sampling_is_too_slow``): the job-wide user-time
+    limit, set when ``start`` arrives, counts from then (the system adds the time already used)
+    and allows the same 1 s grace."""
     try:
         job.set_job_cpu_limit(cpu_seconds + 1.0)
     except OSError as e:
@@ -998,7 +999,8 @@ def _run_in_process(r: _Running) -> _Outcome:
         return RuntimeError(f"node process exited with code {proc.exitcode}")
 
     try:
-        # Windows (issues #25/#90/#120; implemented, untested on Windows): every node process
+        # Windows (issues #25/#90/#120; tested on Windows x64 and arm64, except the end of the
+        # tree when the service itself is killed, docs/platforms.md): every node process
         # runs in a kill-on-close Job Object. Closing it below ends the node's whole tree, and
         # so does the end of the service, however it ends: the system closes the service's
         # handles. With limits, its accounting also counts every descendant, short-lived ones

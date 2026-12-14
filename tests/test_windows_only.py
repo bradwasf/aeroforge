@@ -1,11 +1,12 @@
 """Windows-only checks of the Job Object, ``msvcrt`` lock and process-tree code (issue #25,
 #90 Windows items).
 
-**Not run yet**: there is no Windows host. These tests are the gate of the approved
-Windows VM session (``docs/platforms.md``, "Windows test plan"), run by
-``scripts/windows/run_tests.ps1``. That script fails if any test here is skipped there.
-Everywhere else every test is skipped, and the reason (shown by ``-ra``) names the plan. Until
-the VM run passes, every path tested here is labelled "implemented, untested on Windows".
+These tests are the Windows-only gate of ``scripts/windows/run_tests.ps1`` (``docs/platforms.md``,
+"Windows test plan"), which ``.github/workflows/windows-tests.yml`` runs on GitHub-hosted
+Windows x64 and arm64 runners. That script fails if any test here is skipped there. Everywhere
+else every test is skipped, and the reason (shown by ``-ra``) names the plan. A path is labelled
+"tested on Windows" only after its test here passed in such a run (all of them passed in run
+https://github.com/bradwasf/aeroforge/actions/runs/49197995476).
 
 No solver is needed (no AVL or XFOIL is bundled for Windows yet). Tolerances were fixed
 before any run.
@@ -28,8 +29,8 @@ WINDOWS = sys.platform == "win32"
 pytestmark = [
     pytest.mark.windows_only,
     pytest.mark.skipif(not WINDOWS, reason=(
-        "Windows-only: run in the approved Windows VM session by "
-        "scripts/windows/run_tests.ps1 (docs/platforms.md, 'Windows test plan')")),
+        "Windows-only: run on Windows by scripts/windows/run_tests.ps1 "
+        "(docs/platforms.md, 'Windows test plan')")),
 ]
 
 #: the interpreter itself, not the venv launcher, so the process a test assigns to a job is the

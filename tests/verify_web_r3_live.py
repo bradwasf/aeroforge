@@ -44,7 +44,8 @@ PORTS = worker_ports(47760, 47780)
 DEV = "http://127.0.0.1:47611"
 MARK = "R3PROJMARK"
 
-posix_only = pytest.mark.skipif(not POSIX, reason="POSIX-only mechanism (no Windows host here)")
+posix_only = pytest.mark.skipif(
+    not POSIX, reason="POSIX-only mechanism: file modes, pty terminals and SIGTERM/SIGKILL")
 
 
 def _free_port(exclude: tuple[int, ...] = ()) -> int:

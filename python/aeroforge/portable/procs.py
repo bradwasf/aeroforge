@@ -17,7 +17,8 @@ holder, :mod:`aeroforge.service.home_lock`), so no handle or ``waitpid`` is avai
   terminate the process.
 
 **The Windows fallback has not been run on Windows**; it is written to the documented Win32
-calls and is reached only when psutil cannot be imported.
+calls and is reached only when psutil cannot be imported. The Windows test runs install psutil,
+so they exercise only the psutil path (``docs/platforms.md``, "Windows test status").
 """
 
 from __future__ import annotations

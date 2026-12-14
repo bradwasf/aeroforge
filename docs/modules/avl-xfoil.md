@@ -832,6 +832,9 @@ sweep from 0° to 20° with the adapter's full retry ladder (0.25° and 0.1° co
 - Separate AVL surfaces closer than 0.1 c are flagged, not corrected: AVL's result for them is
   only as good as its core model (above). On configurations with separate components, the default core usually leaves the default
   lattice flagged unconverged.
-- Windows support is written and documented but not run on Windows. No CPU or memory rlimits
-  exist on Windows.
+- Windows support is written and documented but not run on Windows: there are no AVL or XFOIL
+  builds for Windows yet, so the Windows test runs have no solver
+  ([#169](https://github.com/bradwasf/aeroforge/issues/169)). The solver runner under the
+  adapters applies the CPU and committed-memory limits through a Job Object on Windows and is
+  tested there with Python child processes ([solvers.md](solvers.md)).
 - The AVL eigenmode and trim menus are not wrapped (the mass file is written for them).

@@ -34,8 +34,11 @@ Binding: on POSIX the socket gets ``SO_REUSEADDR`` (as uvicorn's own binding doe
 connections left in TIME_WAIT by a previous server do not block a restart, while a socket
 that is really listening still makes ``bind`` fail. ``SO_REUSEPORT`` is never used. On Windows
 ``SO_REUSEADDR`` would let another process steal the port, so the socket gets
-``SO_EXCLUSIVEADDRUSE`` instead; Windows may then refuse a restart until the previous
-server's connections have left TIME_WAIT (documented in docs/api.md; not tested on Windows).
+``SO_EXCLUSIVEADDRUSE`` instead. On Windows x64 and arm64 a listener bound again while the
+previous one's side of a connection was in TIME_WAIT, an immediate server restart on the same
+port succeeded, and a real listener was still refused
+(``test_bind_listener_survives_time_wait_and_refuses_a_real_listener``,
+``test_live_server_attacks_and_restart``; docs/api.md).
 
 Shutdown is bounded: uvicorn waits at most :data:`SHUTDOWN_GRACE_S` seconds for open
 connections and tasks (``timeout_graceful_shutdown``), then cancels them; the cleanup of the

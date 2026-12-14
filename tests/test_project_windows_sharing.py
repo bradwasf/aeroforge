@@ -1,9 +1,11 @@
 """#59 F1: Windows sharing conflicts between lock-free readers and ``os.replace``.
 
-**Untested on Windows until the VM run.** These are unit tests of the retry logic: the module
-flag ``fsutil._WINDOWS`` is set and the Windows errors are simulated (``PermissionError`` with
-the ``winerror`` attribute Windows sets), so they run on any OS. What they cannot show is that
-real Windows raises exactly these codes; that is for the Windows VM run (listed in the PR).
+These are unit tests of the retry logic: the module flag ``fsutil._WINDOWS`` is set and the
+Windows errors are simulated (``PermissionError`` with the ``winerror`` attribute Windows sets),
+so they run on any OS. That real Windows raises these codes and the retry waits them out is
+shown on Windows by ``test_replace_waits_for_a_reader_to_close_the_file``
+(``tests/test_windows_only.py``) and ``tests/test_result_store_sharing.py``, in the gates of
+``scripts/windows/run_tests.ps1``.
 
 The conflict (reasoned in validation/reports/web-store-merge-verification.md F1): readers hold
 ``log.head``/``log.jsonl``/``project.json`` open without ``FILE_SHARE_DELETE`` (Python's

@@ -76,13 +76,23 @@ them to structured failure records (`blocked` downstream).
   ID). Processes that leave the group themselves (`setsid`) are not tracked. It returns a
   `SubprocessResult` (return code, outputs, wall time, `timed_out`, `cancelled`,
   `rss_exceeded`, `limit_notes`); mapping to exceptions is the adapter's choice.
-* **Windows** (cross-platform target; **untested** — no Windows host was available): the child is
-  created with `CREATE_NEW_PROCESS_GROUP` and assigned to a Job Object with
-  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `TerminateJobObject` runs on every exit path, so the
-  tree is killed, and only processes started by the runner are in the job. A process the child
-  spawns in the instant before `AssignProcessToJobObject` would escape (documented, not closed).
-  `cpu_seconds`, `address_space_bytes` and the `ps` RSS watchdog are POSIX-only and are reported
-  in `limit_notes` when requested; timeout and cancel work.
+* **Windows** (**tested on Windows x64 and arm64** with Python child processes, run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476);
+  no real solver ran, see below): the child is created with `CREATE_NEW_PROCESS_GROUP` and
+  assigned to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `TerminateJobObject` runs
+  on every exit path, so the tree is killed, and only processes started by the runner are in
+  the job. `cpu_seconds` becomes the job's `PerProcessUserTimeLimit` (user time only),
+  `address_space_bytes` its `ProcessMemoryLimit` (committed memory), and `max_rss_bytes` uses
+  the psutil process-tree watchdog (working sets). On timeout or cancellation the process group
+  gets `CTRL_BREAK_EVENT` and `kill_grace_s` before the job is terminated. Tested there:
+  timeout with a grandchild (`test_runner_timeout_kills_the_grandchild`,
+  `test_run_subprocess_timeout_kills_process_group`), cancellation (`test_run_subprocess_cancel`),
+  the CPU limit (`test_runner_cpu_limit_via_the_job`), the committed-memory limit
+  (`test_run_subprocess_address_space_limit_platform_behaviour`), the resident-set watchdog
+  (`test_run_subprocess_rss_watchdog`), and no grandchild left after a normal exit
+  (`test_no_orphan_left_after_normal_exit`). Untested on Windows: the `tasklist` fallback
+  without psutil, whether a console child ends on `CTRL_BREAK_EVENT` within the grace period,
+  and a child that survives `TerminateJobObject`. A process the child spawns in the instant
+  before `AssignProcessToJobObject` would escape (documented, not closed).
 
 ### Resource limits — what actually works
 Measured on macOS 27.2 (arm64), Python 3.13; Linux behaviour per POSIX `setrlimit`.
@@ -91,7 +101,7 @@ Measured on macOS 27.2 (arm64), Python 3.13; Linux behaviour per POSIX `setrlimi
 |---|---|---|---|
 | `cpu_seconds` | `RLIMIT_CPU` in `preexec_fn` | **enforced** (`SIGXCPU`, test: busy loop with 1 s limit killed, exit −24) | enforced |
 | `address_space_bytes` | `RLIMIT_AS` in `preexec_fn` | **not available**: `setrlimit` raises `ValueError('current limit exceeds maximum limit')` for `RLIMIT_AS`, `RLIMIT_DATA` and `RLIMIT_RSS` (observed); the runner records `"RLIMIT_AS not applied: …"` in `limit_notes` | enforced (`MemoryError` in the child; asserted only on Linux in CI) |
-| `max_rss_bytes` | poll `ps -o rss=` of the child (POSIX only; a `tasklist` parser for Windows exists but the Windows runner does not poll it yet) every ≥ 0.1 s, kill group when exceeded | works (test: 400 MiB touch killed with 100 MiB limit) | works |
+| `max_rss_bytes` | poll `ps -o rss=` of the child (on Windows the psutil process-tree watchdog, `tasklist` without psutil) every ≥ 0.1 s, kill group when exceeded | works (test: 400 MiB touch killed with 100 MiB limit) | works |
 | `timeout_s` | parent wall clock, process-group kill | works (grandchild verified dead; also while stdin is blocked) | works |
 | tree cleanup on normal exit | `killpg(SIGKILL)` before reaping the leader | works (grandchild verified dead) | by POSIX semantics |
 
@@ -110,4 +120,6 @@ limit, the platform-specific RLIMIT_AS behaviour, the RSS watchdog, tools-dir di
 * No process pool yet: the graph engine (T04) decides parallelism; adapters are re-entrant
   (no global state besides the lazily-built default registry).
 * Real subprocess adapters: AVL and XFOIL ([avl-xfoil.md](avl-xfoil.md)).
-* Windows branch of `run_subprocess` untested on Windows; no Job-Object CPU/memory limits.
+* Windows branch of `run_subprocess`: tested on Windows x64 and arm64 with Python child
+  processes only. No AVL or XFOIL build for Windows exists yet, so no real solver has run there
+  ([#169](https://github.com/bradwasf/aeroforge/issues/169)).

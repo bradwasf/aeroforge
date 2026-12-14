@@ -6,8 +6,8 @@ with their measured results are in `validation/reports/execution.md`.
 
 | Part | Module | Status |
 |---|---|---|
-| Portable file locks | `aeroforge.portable.locks` | implemented (POSIX); **Windows branch untested on Windows until the VM run** (dispatch-tested with a POSIX stand-in) |
-| Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | implemented (POSIX); **Windows Job Object paths implemented, untested on Windows until the VM run** (dispatch, limit fields, every structure offset and the engine wiring tested; `docs/platforms.md`) |
+| Portable file locks | `aeroforge.portable.locks` | implemented; **Windows branch tested on Windows x64 and arm64** (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476): `test_msvcrt_lock_excludes_another_process_and_is_released`, `test_msvcrt_blocking_lock_waits_past_lk_lock_give_up`, `test_a_dead_holder_releases_the_lock`; also dispatch-tested on POSIX with a stand-in) |
+| Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | implemented; **Windows Job Object paths tested on Windows x64 and arm64** (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476): kill-on-close, job accounting, every limit field `WinJob` sets, `open_tree_job`, the solver runner and the engine's node jobs; `docs/platforms.md`, "Windows test status"). Untested on Windows: the end of node processes when the service itself is killed |
 | Per-node CPU/memory limits | `aeroforge.graph` (`NodeLimits`), service settings | implemented |
 | Run memory budget (per-node cap) | `aeroforge.graph` (`Engine(memory_budget_bytes=…)`), service settings | implemented |
 | Checkpointing | `aeroforge.graph.checkpoint` | implemented (framework; adoption by analysis nodes is a follow-up) |
@@ -64,8 +64,11 @@ On Windows every node process runs in a kill-on-close Job Object (`open_tree_job
 `TreeMonitor(job=...)` adds a third lower bound: the job's
 `TotalUserTime + TotalKernelTime`, which counts every process ever in the job, including one that
 started and exited between two samples (issue #90). The job's `PerJobUserTimeLimit`, set when
-`start` arrives to the limit + 1 s, is the Windows backstop. It ends the job with exit status 1816,
-reported as `Job Object PerJobUserTimeLimit`. Implemented, **untested on Windows**; see
+`start` arrives to the limit + 1 s, is the Windows backstop. It ends the job with exit status
+`STATUS_QUOTA_EXCEEDED` (0xC0000044, observed) or `ERROR_NOT_ENOUGH_QUOTA` (1816, documented),
+reported as `Job Object PerJobUserTimeLimit`. **Tested on Windows x64 and arm64** (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476):
+`test_short_lived_descendants_count_towards_a_node_cpu_limit`, 30 children of 0.1 s sampled every
+0.5 s under a 1.0 s limit; `test_job_cpu_backstop_when_sampling_is_too_slow`); see
 `docs/platforms.md` for where this differs from POSIX. Before this was fixed, psutil's zero children
 fields on macOS meant that 15 sequential 0.3 s subprocesses ran to completion under a 1.0 s
 limit, using 5.1 s of CPU. They are now stopped at 1.00–1.05 s
@@ -250,13 +253,21 @@ under "Gaps".
     * three reports for a process the service did not start: one read while the service
       lives, one still unread when it dies, and one whose end report was lost. None of the
       three is signalled.
-* **Windows** (implemented, **untested on Windows**; Job Object process control): every node process, with limits or
+* **Windows** (Job Object process control; the job parts are **tested on Windows x64 and arm64**, the service being killed is **untested on Windows**, see below): every node process, with limits or
   without, is in a kill-on-close Job Object. The engine closes it when the node ends,
   cancelled ones included, and the system closes it when the service ends, however it ends.
   If the job cannot be made or the process cannot be assigned, *every* process node records
   a note, not only one with limits: "...: the node's process tree is not ended by the system
   if the service is killed". Solver subprocesses are in their own kill-on-close jobs
-  (`run_subprocess`). Windows has no reaper.
+  (`run_subprocess`). Windows has no reaper. Tested on Windows x64 and arm64 (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476)):
+  closing a job ends the whole tree (`test_kill_on_close_ends_the_whole_tree`), a limited node
+  is cancelled promptly (`test_cancel_kills_a_limited_node_promptly`), and the solver runner's
+  job ends a grandchild on timeout and after a normal exit
+  (`test_runner_timeout_kills_the_grandchild`, `test_no_orphan_left_after_normal_exit`). The
+  engine's open-and-close of each node's job and its notes are tested with a stand-in job
+  (`tests/test_windows_portability.py`). Untested on Windows: that the system ends these trees
+  when the service itself is killed (`TerminateProcess`); no test kills the service with
+  nodes running.
 
 Gaps:
 
@@ -285,9 +296,10 @@ See `docs/execution/worker.md`. Status: experimental.
 
 ## Known limitations
 
-* Windows: every Job Object and `msvcrt` path is untested on Windows until the VM run
-  (`docs/platforms.md`, `scripts/windows/run_tests.ps1`). A process a node starts in the few
-  milliseconds before its process is assigned to the job is outside the job.
+* Windows: the Job Object and `msvcrt` paths are tested on Windows x64 and arm64 (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476);
+  `docs/platforms.md`, "Windows test status"); the end of node processes when the service is
+  killed is not. A process a node starts in the few milliseconds before its process is
+  assigned to the job is outside the job (a documented gap, not tested).
 * The engine's per-node limits sample every `Engine.limit_poll_s` (0.05 s by default), so the
   overshoot is bounded by what the node does in that time. The sampling is timed, not gated
   on a quiet result pipe: a node flooding the pipe with forged `start` and `reaped_cpu`
@@ -297,7 +309,8 @@ See `docs/execution/worker.md`. Status: experimental.
   sampling period. A descendant that starts and exits between two samples counts only
   through `RUSAGE_CHILDREN`, and only when the process that reaped it is live and reports
   it. That is the node process itself on POSIX, and any process on Linux. On Windows the
-  node's Job Object counts it (untested on Windows).
+  node's Job Object counts it (tested on Windows x64 and arm64,
+  `test_short_lived_descendants_count_towards_a_node_cpu_limit`).
 * A descendant re-parented before the first sample is not killed by `TreeMonitor.kill` (POSIX:
   solver subprocesses stay children of the node process while it lives).
 * The limits contain runaway nodes, not hostile ones. Node code runs as the user with no

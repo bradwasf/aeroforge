@@ -50,8 +50,10 @@ run executes ([execution.md](../modules/execution.md#run-memory-budget)).
 
 1. Portable limits (issue #25 items 1–2): one lock module for the three call sites;
    portable process limits (setrlimit on POSIX, Job Object CPU/memory limits on Windows,
-   psutil process-tree monitoring everywhere). Windows paths are dispatch-tested on macOS
-   and marked untested on Windows until the VM run.
+   psutil process-tree monitoring everywhere). Windows paths were dispatch-tested on macOS
+   when T19 was written; they have since passed on Windows x64 and arm64
+   (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476);
+   docs/platforms.md, "Windows test status").
 2. Budget enforcement: per-node CPU-time and memory limits enforced at run time (typed
    `ResourceLimitExceeded` failure records); nothing is downgraded. (A pre-run refusal
    from estimates was also added, and later removed with the estimator.)

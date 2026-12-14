@@ -221,7 +221,8 @@ def _checkout(tmp: Path) -> Path:
     return root
 
 
-posix_only = pytest.mark.skipif(not POSIX, reason="POSIX permission bits (no Windows host here)")
+posix_only = pytest.mark.skipif(
+    not POSIX, reason="POSIX permission bits and owners: the UI-directory checks run on POSIX only")
 
 
 @posix_only

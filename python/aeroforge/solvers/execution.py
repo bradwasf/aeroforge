@@ -26,14 +26,15 @@ by POSIX semantics on Linux):
 * Each child is reported to :func:`aeroforge.portable.limits.process_started` (and
   ``process_ended``): in the supervised server the reaper kills its tree if the server itself
   is killed while it runs (issue #120).
-* Windows (**untested on Windows until the VM run**; code path written to the Win32 API
-  documentation): the child joins a Job Object (:class:`aeroforge.portable.limits.WinJob`)
-  with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``cpu_seconds`` becomes the job's
-  ``PerProcessUserTimeLimit`` (user-mode time only, unlike ``RLIMIT_CPU``'s user + system)
-  and ``address_space_bytes`` its ``ProcessMemoryLimit`` (committed private memory, not
-  address space: allocations beyond it fail inside the solver). ``max_rss_bytes`` uses the
-  same psutil watchdog as POSIX (working sets). The job is terminated on every exit path,
-  after a ``CTRL_BREAK_EVENT`` grace period on timeout or cancellation.
+* Windows (tested on Windows x64 and arm64 with Python child processes, ``docs/platforms.md``;
+  no real solver has run there): the child joins a Job Object
+  (:class:`aeroforge.portable.limits.WinJob`) with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``;
+  ``cpu_seconds`` becomes the job's ``PerProcessUserTimeLimit`` (user-mode time only, unlike
+  ``RLIMIT_CPU``'s user + system) and ``address_space_bytes`` its ``ProcessMemoryLimit``
+  (committed private memory, not address space: allocations beyond it fail inside the
+  solver). ``max_rss_bytes`` uses the same psutil watchdog as POSIX (working sets). The job is
+  terminated on every exit path, after a ``CTRL_BREAK_EVENT`` grace period on timeout or
+  cancellation.
 * Executables are found with their ``PATHEXT`` suffix first on Windows (``avl.exe``), see
   :func:`find_executable`.
 
@@ -368,8 +369,8 @@ def _rss_bytes(pid: int) -> int | None:
 # Windows: the child is created with ``CREATE_NEW_PROCESS_GROUP`` and assigned to
 # a Job Object with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``; ``TerminateJobObject`` kills every
 # process in the job (children inherit job membership). Only processes started by this runner
-# are in that job. Not exercised by the test suite (no Windows host available); see
-# validation/reports/aero-adapters-fixes.md.
+# are in that job. Exercised on Windows by tests/test_windows_only.py and the solver-runner
+# tests of the suite (docs/platforms.md); see validation/reports/aero-adapters-fixes.md.
 
 
 def _leader_exited(pid: int) -> bool:
@@ -464,7 +465,7 @@ def run_subprocess(
     cancel = cancel or CancelToken()
     cwd = Path(cwd)
     argv = [os.fspath(a) for a in args]
-    if sys.platform == "win32":  # pragma: no cover - no Windows host in the test environment
+    if sys.platform == "win32":  # pragma: no cover - coverage is measured on POSIX only
         return _run_subprocess_windows(argv, cwd, limits, cancel, stdin_text, env,
                                        poll_interval_s, kill_grace_s)
     plan = plan_limits(sys.platform, cpu_seconds=limits.cpu_seconds,
@@ -554,19 +555,23 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     poll_interval_s: float,
     kill_grace_s: float,
 ) -> SubprocessResult:
-    """Windows variant (**untested on Windows until the VM run**): a Job Object kills the
-    tree and carries the CPU-time and committed-memory limits; the resident-set watchdog is
-    the psutil process-tree sampler (``tasklist`` for the direct child without psutil).
+    """Windows variant (tested on Windows x64 and arm64, ``docs/platforms.md``): a Job Object
+    kills the tree and carries the CPU-time and committed-memory limits; the resident-set
+    watchdog is the psutil process-tree sampler (``tasklist`` for the direct child without
+    psutil).
 
     On timeout or cancellation the child's process group first gets ``CTRL_BREAK_EVENT`` and
     ``kill_grace_s`` to exit (console processes only), then the job is terminated; a child that
     survives ``TerminateJobObject`` + ``TerminateProcess`` for the grace period is reported in
     ``limit_notes`` with ``returncode=None`` instead of raising ``TimeoutExpired``.
 
-    Known gap (inspection only, no Windows host): a process the child creates in the instant
-    between ``CreateProcess`` and ``AssignProcessToJobObject`` would not be in the job.
-    Closing it needs the child created suspended and resumed after assignment; ``Popen``
-    closes the primary-thread handle, so resuming would need a Toolhelp32 thread walk (or the
+    Not tested on Windows: the ``tasklist`` fallback, whether a console child ends on
+    ``CTRL_BREAK_EVENT`` within the grace period, and a child that survives the job.
+
+    Known gap (by inspection; not tested): a process the child creates in the instant between
+    ``CreateProcess`` and ``AssignProcessToJobObject`` would not be in the job. Closing it
+    needs the child created suspended and resumed after assignment; ``Popen`` closes the
+    primary-thread handle, so resuming would need a Toolhelp32 thread walk (or the
     undocumented ``NtResumeProcess``), and ``PROC_THREAD_ATTRIBUTE_JOB_LIST`` is not exposed by
     ``subprocess``. Untested resume code risks leaving a child suspended until the timeout, so
     the race is documented instead; solvers do not spawn children that early in practice.

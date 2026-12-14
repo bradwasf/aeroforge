@@ -88,7 +88,10 @@ desktop/
    GIL. No node process or solver subprocess outlives the service (issue #120). A graceful
    shutdown kills their trees through job cancellation. If the service itself is killed, the
    reaper kills the trees the service reported running. On Windows, kill-on-close Job Objects
-   do this (implemented, untested on Windows). See docs/modules/execution.md, "Node processes
+   do this: that closing a job ends its whole tree is tested on Windows x64 and arm64
+   (`test_kill_on_close_ends_the_whole_tree`); the service being killed, and the desktop shell
+   on Windows at all, are untested on Windows (no desktop build runs on the hosted runners;
+   docs/platforms.md, "Windows test status"). See docs/modules/execution.md, "Node processes
    and the service's lifetime".
 10. One app per data folder. A second launch of AeroForge on the same data folder brings the
    running window to the front and exits, logging "AeroForge is already running with this

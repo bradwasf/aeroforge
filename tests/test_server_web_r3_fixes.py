@@ -48,7 +48,9 @@ from aeroforge.server.uitree import UnsafeUiDirError, pin_ui_dir
 from aeroforge.service import AeroForgeService
 
 POSIX = os.name != "nt"
-posix_only = pytest.mark.skipif(not POSIX, reason="POSIX permission bits (no Windows host here)")
+posix_only = pytest.mark.skipif(not POSIX, reason=(
+    "POSIX-only: permission bits, owners and symlinks (the UI-directory checks run on POSIX "
+    "only) or SIGTERM"))
 TOK_A = "a" * 43
 TOK_B = "b" * 43
 PORT = 47741  # unit tests only name files with it; nothing binds it

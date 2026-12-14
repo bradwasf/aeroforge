@@ -3,7 +3,8 @@
 The POSIX branch runs for real. The Windows branch (``msvcrt.locking`` on byte 0) is run
 through a POSIX stand-in with the documented ``msvcrt`` semantics (lock ``n`` bytes from the
 current offset; ``LK_NBLCK`` fails at once with ``EACCES``; ``LK_LOCK`` gives up with
-``EDEADLOCK`` after its retries). It is untested on Windows itself until the VM run.
+``EDEADLOCK`` after its retries). On Windows the real branch is tested by
+``tests/test_windows_only.py``.
 """
 
 from __future__ import annotations

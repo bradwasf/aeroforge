@@ -1501,5 +1501,11 @@ SHA-256 hashes are recorded in the JSON.
   Windows 8 / Server 2012 with accounting aggregated into parent jobs (`docs/platforms.md`).
   — Verified: pages read 2026-12-12. The structure offsets in
   `tests/test_windows_portability.py` were worked out by hand from these field lists with
-  natural alignment and match the ctypes layouts. **Not verified on Windows**: no Windows host
-  has run this code.
+  natural alignment and match the ctypes layouts. **Run on Windows** x64 and arm64 (run
+  https://github.com/bradwasf/aeroforge/actions/runs/49197995476, `tests/test_windows_only.py`):
+  the limit flags, kill-on-close, the per-process and job-wide limits, the accounting of
+  terminated processes and the automatic membership of child processes behaved as documented,
+  except the end-of-job exit status, observed as `STATUS_QUOTA_EXCEEDED` (0xC0000044, first in
+  run 49051220216) where the page gives `ERROR_NOT_ENOUGH_QUOTA` (1816); both are accepted
+  (`docs/platforms.md`). Nested
+  jobs were not checked on their own.

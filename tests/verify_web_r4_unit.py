@@ -39,7 +39,8 @@ from aeroforge.service import AeroForgeService
 ROOT = Path(__file__).resolve().parents[1]
 POSIX = os.name != "nt"
 MACOS = sys.platform == "darwin"
-posix_only = pytest.mark.skipif(not POSIX, reason="POSIX permission bits (no Windows host here)")
+posix_only = pytest.mark.skipif(
+    not POSIX, reason="POSIX permission bits and owners: the UI-directory checks run on POSIX only")
 macos_only = pytest.mark.skipif(not MACOS, reason="macOS extended ACLs (chmod +a)")
 TOK_A = "r" * 43
 TOK_B = "s" * 43
