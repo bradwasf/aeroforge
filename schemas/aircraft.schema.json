@@ -17,15 +17,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -51,15 +53,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -106,15 +110,17 @@
                         "additionalProperties": false,
                         "properties": {
                           "unit": {
-                            "type": "string"
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "value": {
                             "type": "number"
                           }
                         },
                         "required": [
-                          "value",
-                          "unit"
+                          "value"
                         ],
                         "type": "object"
                       }
@@ -135,15 +141,17 @@
                         "additionalProperties": false,
                         "properties": {
                           "unit": {
-                            "type": "string"
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "value": {
                             "type": "number"
                           }
                         },
                         "required": [
-                          "value",
-                          "unit"
+                          "value"
                         ],
                         "type": "object"
                       }
@@ -210,7 +218,22 @@
                   "type": "string"
                 },
                 {
-                  "$ref": "#/$defs/Quantity"
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "value": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "type": "object"
                 }
               ]
             }
@@ -241,7 +264,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             },
             {
               "type": "null"
@@ -273,15 +311,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -307,15 +347,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -347,15 +389,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -385,15 +429,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -442,15 +488,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -474,15 +522,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -505,15 +555,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -613,15 +665,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -642,15 +696,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -671,15 +727,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -707,15 +765,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -745,15 +805,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -787,15 +849,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -830,15 +894,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -876,7 +942,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -981,15 +1062,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1012,15 +1095,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1043,15 +1128,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1076,15 +1163,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1109,15 +1198,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1201,15 +1292,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1233,15 +1326,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1265,15 +1360,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1301,15 +1398,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -1330,15 +1429,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -1359,15 +1460,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -1449,15 +1552,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1478,15 +1583,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1507,15 +1614,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1541,15 +1650,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1584,15 +1695,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1632,15 +1745,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1683,15 +1798,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1712,15 +1829,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1741,15 +1860,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1787,15 +1908,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -1913,15 +2036,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1943,15 +2068,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -1974,15 +2101,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2006,15 +2135,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2036,15 +2167,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2068,15 +2201,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2121,15 +2256,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2193,15 +2330,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2222,15 +2361,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2251,15 +2392,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2296,15 +2439,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2357,15 +2502,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2396,15 +2543,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2440,15 +2589,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2473,15 +2624,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2517,15 +2670,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2556,15 +2711,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2593,15 +2750,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2692,7 +2851,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             },
             {
               "type": "null"
@@ -2711,7 +2885,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         }
@@ -2739,15 +2928,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2786,15 +2977,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2819,15 +3012,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2851,15 +3046,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -2885,15 +3082,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2924,15 +3123,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -2965,15 +3166,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3004,15 +3207,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3053,15 +3258,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3099,15 +3306,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -3131,15 +3340,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -3168,15 +3379,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3197,15 +3410,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3226,15 +3441,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3310,26 +3527,6 @@
       "title": "Propulsion",
       "type": "object"
     },
-    "Quantity": {
-      "additionalProperties": false,
-      "description": "A value of any dimension, stored in SI with its canonical SI unit symbol.\n\nAccepts ``\"500 nmi\"``, ``{\"value\": 500, \"unit\": \"nmi\"}``, the stored form\n``{\"value\": 926000.0, \"unit\": \"m\"}``, or a bare number (dimensionless).",
-      "properties": {
-        "unit": {
-          "title": "Unit",
-          "type": "string"
-        },
-        "value": {
-          "title": "Value",
-          "type": "number"
-        }
-      },
-      "required": [
-        "value",
-        "unit"
-      ],
-      "title": "Quantity",
-      "type": "object"
-    },
     "ReferenceGeometry": {
       "additionalProperties": false,
       "description": "Imported CAD or mesh geometry attached as a **reference component** (Tier 2 reference geometry).\n\nIt is shown in the 3-D view, gives wetted area, volume and (closed solids, uniform density)\ninertia, and can be compared with the parametric model. It is never converted into\naerodynamic surfaces and no aerodynamic analysis reads it.",
@@ -3378,15 +3575,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3474,15 +3673,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3503,15 +3704,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3532,15 +3735,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3568,15 +3773,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3597,15 +3804,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3626,15 +3835,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3662,15 +3873,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3691,15 +3904,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3720,15 +3935,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -3766,15 +3983,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3795,15 +4014,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3824,15 +4045,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3866,15 +4089,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -3897,15 +4122,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -3933,15 +4160,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3962,15 +4191,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -3991,15 +4222,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4025,15 +4258,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -4114,7 +4349,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             },
             {
               "type": "null"
@@ -4182,15 +4432,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4211,15 +4463,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4240,15 +4494,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4286,15 +4542,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4324,15 +4582,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4376,15 +4636,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -4419,15 +4681,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -4462,15 +4726,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4501,15 +4767,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4541,15 +4809,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4582,15 +4852,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4611,15 +4883,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4640,15 +4914,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4716,15 +4992,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -4746,15 +5024,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -4780,15 +5060,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4809,15 +5091,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4838,15 +5122,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -4962,7 +5248,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -4982,7 +5283,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -4996,7 +5312,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         }
@@ -5029,15 +5360,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5074,15 +5407,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5110,15 +5445,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5139,15 +5476,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5168,15 +5507,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5211,15 +5552,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5240,15 +5583,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5269,15 +5614,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5305,15 +5652,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5369,15 +5718,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5406,15 +5757,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -5435,15 +5788,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -5464,15 +5819,17 @@
                       "additionalProperties": false,
                       "properties": {
                         "unit": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "value": {
                           "type": "number"
                         }
                       },
                       "required": [
-                        "value",
-                        "unit"
+                        "value"
                       ],
                       "type": "object"
                     }
@@ -5507,15 +5864,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5601,7 +5960,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -5621,7 +5995,22 @@
               "type": "string"
             },
             {
-              "$ref": "#/$defs/Quantity"
+              "additionalProperties": false,
+              "properties": {
+                "unit": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
             }
           ]
         }
@@ -5700,15 +6089,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5738,15 +6129,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5770,15 +6163,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5801,15 +6196,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5860,15 +6257,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }
@@ -5896,15 +6295,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5925,15 +6326,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5954,15 +6357,17 @@
                   "additionalProperties": false,
                   "properties": {
                     "unit": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "value": {
                       "type": "number"
                     }
                   },
                   "required": [
-                    "value",
-                    "unit"
+                    "value"
                   ],
                   "type": "object"
                 }
@@ -5987,15 +6392,17 @@
               "additionalProperties": false,
               "properties": {
                 "unit": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "value": {
                   "type": "number"
                 }
               },
               "required": [
-                "value",
-                "unit"
+                "value"
               ],
               "type": "object"
             }

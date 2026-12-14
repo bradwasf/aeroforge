@@ -23,7 +23,7 @@ Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic 
 ## Conventions
 - **SI storage**; angles in rad. Each numeric leaf's JSON Schema has `"unit"` (SI symbol) and
   `"x-dimension"`. Inputs may be `"36 ft"`, `{"value": 36, "unit": "ft"}` or a bare number
-  (already SI). Unknown units, wrong dimensions, NaN/Inf and affine temperatures (degC/degF)
+  (already SI); in the object form a `unit` that is omitted or `null` also means SI. Unknown units, wrong dimensions, NaN/Inf and affine temperatures (degC/degF)
   are rejected. A test walks the schema and fails if any numeric leaf lacks a unit.
 - **Positions** (`leading_edge`, `center`, `hub`, `cg`, `position`, `centroid`,
   `moment_reference`): structural frame — x aft, y right, z up, origin at `geometry.datum`

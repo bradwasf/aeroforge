@@ -9,6 +9,8 @@ JSON Schema implementation (``jsonschema``, Draft 2020-12), not with pydantic.
 * M4: structural mutations are rejected by both pydantic and the schema.
 * M5: semantic mutations (unit dimension, unknown unit, dangling reference, mirrored fin) are
   rejected by pydantic; what the schema says is only recorded (JSON Schema cannot express them).
+* M6: the object form ``{"value": x}`` (unit omitted or null: SI) is accepted by both, and
+  malformed object forms are rejected by both.
 """
 
 from __future__ import annotations
@@ -187,3 +189,58 @@ def test_m5_semantic_mutations_rejected_by_model(name):
         load_aircraft(copy.deepcopy(doc))
     SCHEMA_VERDICT[name] = not _errors(doc)
     print(f"M5 {name}: schema {'accepts' if SCHEMA_VERDICT[name] else 'rejects'}")
+
+
+# --- M6: object form of a quantity without a unit -------------------------------------------------
+def _put(d: dict[str, Any], where: str, value: Any) -> None:
+    if where == "chord":
+        d["geometry"]["wings"]["main_wing"]["sections"][0]["chord"] = value
+    elif where == "bound":
+        d["constraints"]["C-SM"]["bound"] = value
+    elif where == "range_target":
+        d["requirements"]["REQ-RANGE"]["target"] = value
+    elif where == "load_factor_target":
+        d["requirements"]["REQ-N"] = {"kind": "limit_load_factor", "title": "Limit load",
+                                      "comparator": ">=", "target": value}
+    else:
+        raise ValueError(where)
+
+
+def _verdicts(where: str, value: Any) -> tuple[bool, bool]:
+    d = example_aircraft_dict()
+    _put(d, where, value)
+    try:
+        load_aircraft(copy.deepcopy(d))
+        model = True
+    except Exception:
+        model = False
+    return model, not _errors(d)
+
+
+UNITLESS = {"no_unit": {"value": 3}, "null_unit": {"value": 3, "unit": None}}
+MALFORMED = {"no_value": {"unit": "m"}, "numeric_unit": {"value": 1, "unit": 3},
+             "string_value": {"value": "1", "unit": "m"},
+             "extra_key": {"value": 1, "unit": "m", "x": 1}}
+
+
+@pytest.mark.parametrize("form", sorted(UNITLESS))
+@pytest.mark.parametrize("where", ["chord", "bound", "load_factor_target"])
+def test_m6_unitless_object_form_accepted_by_model_and_schema(where, form):
+    """A unit omitted or null means SI (``units.parse_quantity``); the schema says the same."""
+    assert _verdicts(where, UNITLESS[form]) == (True, True)
+
+
+@pytest.mark.parametrize("form", sorted(UNITLESS))
+def test_m6_unitless_range_target_is_refused_by_the_kind_dimension_rule(form):
+    """A unit-less target is dimensionless; ``range`` needs a length. Like M5, a rule the
+    schema cannot state: only the model refuses it."""
+    model, schema = _verdicts("range_target", UNITLESS[form])
+    print(f"M6 range target {form}: model {'accepts' if model else 'rejects'}, "
+          f"schema {'accepts' if schema else 'rejects'}")
+    assert not model
+
+
+@pytest.mark.parametrize("form", sorted(MALFORMED))
+@pytest.mark.parametrize("where", ["chord", "bound", "range_target"])
+def test_m6n_malformed_object_forms_rejected_by_model_and_schema(where, form):
+    assert _verdicts(where, MALFORMED[form]) == (False, False)
