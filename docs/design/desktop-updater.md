@@ -525,8 +525,12 @@ that this section used to describe was removed; it had been superseded by the lo
      marker, not a documentation key) is checked by `build.rs` when each target is built (§3.4), so
      a bad key stops the first build;
    - issue #60's installer bundling check, the components bundle (release builds), the third-party
-     notices are up to date, each `--import` directory's build metadata, and, with `--publish`, the
-     tag on `origin` at `HEAD`.
+     notices are up to date, each `--import` directory's build metadata, each `--lifecycle-report`,
+     and, with `--publish`, the tag on `origin` at `HEAD`;
+   - `cargo-cyclonedx` 0.5.2 or later for the source SBOMs (`scripts/generate_sbom.sh
+     --check-tool`; release builds refuse without it, TEST builds warn). The source SBOMs are then
+     written right after the preflight, before the gate and the builds, into `dist/<tag>/meta`
+     (local records: not uploaded, not in `SHA256SUMS`).
 2. **Licence report** (`scripts/license_audit.py`) and the **gate**: the full `scripts/check.sh`
    (which includes the no-telemetry check), run through `scripts/release/gate.sh`, or the log of a
    full gate of this exact commit (`--gate-log`).
