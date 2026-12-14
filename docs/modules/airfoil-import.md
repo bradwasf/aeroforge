@@ -83,7 +83,17 @@ full statement in the `importer` module docstring). The chord must lie roughly a
    steepness |Δ·ĉ|/|Δ| relative to the chord direction ĉ. A segment below 0.5 and below half
    of the other one is the open-TE gap; two segments both ≥ 0.7 meet at a closed TE; anything
    else is refused (`ambiguous_order`) rather than guessed. All three tests are ratios, so the
-   split does not depend on rotation, scale or offset;
+   split does not depend on rotation, scale or offset. When the across-chord segment at the far
+   point is followed by more across-chord segments (a cut TE sampled with points, or a TE row
+   repeated one printed unit away), the whole run is taken: it must be a straight cut (every
+   point within 1e-3 of its end-to-end length, or the duplicate tolerance if larger, of the line
+   through its ends, and not folding back), and the TE is its midpoint, as in a TE-start file
+   of the same section. A point of the cut at the midpoint (same tolerance) is a closed TE,
+   otherwise the segment holding the midpoint is the gap (`le_start_base_split`, info). A run
+   that is not straight (a round end) falls back to the single-segment rule above: the
+   round nose of a backwards file is split as before and the backwards-section check below
+   judges the result; when that rule does not decide either, the file is refused
+   (`ambiguous_order`);
 3. two monotonic runs (Lednicer order without counts), split at the single blank line or at the
    largest backward jump in x; the upper surface is the one with the larger integrated y
    (`order_split_surfaces`, `surfaces_swapped`); refused if the integral is ≤ 1e-9·E²;
@@ -272,7 +282,8 @@ Each `Diagnostic` has `code`, `severity` (`error`/`warning`/`info`), `message`, 
 - **Repairs and observations:** `bom_removed`, `encoding_utf16`, `encoding_fallback`,
   `dos_eof`, `junk_after_eof`, `no_name_line`, `near_duplicate_points_merged`,
   `trailing_lines_ignored`, `lednicer_block_mismatch`, `le_not_shared`, `doubled_le_merged`,
-  `duplicate_points_removed`, `order_reversed`, `order_le_start_loop`, `order_split_surfaces`,
+  `duplicate_points_removed`, `order_reversed`, `order_le_start_loop`, `le_start_base_split`,
+  `order_split_surfaces`,
   `surfaces_swapped`, `table_upper_lower_columns`, `table_upper_lower_xy_columns`,
   `mses_elements_ignored`,
   `generated_from_definition`, `translated`, `derotated`, `chord_scaled`,

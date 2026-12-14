@@ -39,7 +39,9 @@ is ≤ 0.02E (nose wiggles). The data are
 1. a **TE → LE → TE loop** (Selig/XFOIL, either direction) if both end points are near the
    TE, the x-minimum is interior and the two runs to and from it are monotonic;
 2. an **LE → TE → LE loop** if both ends are near the LE and the x-maximum is interior: it is
-   re-ordered to start at the TE (diagnostic ``order_le_start_loop``);
+   re-ordered to start at the TE (diagnostic ``order_le_start_loop``); a far end made of
+   several across-chord segments must be a straight cut, split at its midpoint
+   (``le_start_base_split``), see :func:`_split_le_start_loop`;
 3. **two surfaces** (Lednicer order without counts) if the points split into two monotonic
    runs, both LE → TE or both TE → LE, each spanning ≥ 0.9E. The split is at a blank line
    when the file has exactly two blank-line-separated blocks, otherwise at the single largest
@@ -919,6 +921,11 @@ def _join_surfaces(up: np.ndarray, lo: np.ndarray, lines_up: Sequence[int],
 LE_LOOP_GAP_STEEP = 0.5
 LE_LOOP_GAP_REL = 0.5
 LE_LOOP_SURFACE_STEEP = 0.7
+#: A run of several across-chord segments at the far end (a cut TE sampled with points, or a
+#: TE row repeated one printed unit away) is accepted as a straight base when no point of the
+#: run lies farther than LE_LOOP_BASE_STRAIGHT × the run's end-to-end length (or the duplicate
+#: tolerance, if larger) from the line through its two ends. The TE is then the base midpoint.
+LE_LOOP_BASE_STRAIGHT = 1e-3
 
 
 def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnostic]
@@ -927,11 +934,21 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
 
     The far point k is the point farthest from the midpoint of the two end (LE) points, and
     ĉ points from that midpoint to it. Returns the two runs (LE → TE, TE → LE) and their lines.
+
+    An across-chord segment at k is followed along the loop while the next segments are also
+    across the chord (steepness below ``LE_LOOP_GAP_STEEP``). One segment is the open-TE gap.
+    Several segments must be a straight cut (``LE_LOOP_BASE_STRAIGHT``); the trailing edge is
+    then the midpoint of that cut, as in a TE-start file of the same section: a point of the
+    cut within the tolerance of the midpoint is a closed TE, otherwise the segment holding the
+    midpoint is the gap. A run that is not straight keeps the single-segment rule (the round
+    nose of a backwards file, which the backwards-section check then judges); otherwise it is
+    refused.
     """
+    n = len(pts)
     le = 0.5 * (pts[0] + pts[-1])
     d = np.hypot(*(pts - le).T)
     k = int(np.argmax(d))
-    if not 0 < k < len(pts) - 1 or not d[k] > 0:
+    if not 0 < k < n - 1 or not d[k] > 0:
         raise AirfoilImportError("ambiguous_order", "cannot split the LE-start loop at the "
                                  "trailing edge", diagnostics=diags)
     c_hat = (pts[k] - le) / d[k]
@@ -949,9 +966,31 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
 
     g_prev, g_next = steep(k - 1, k), steep(k, k + 1)
     lo_g, hi_g = min(g_prev, g_next), max(g_prev, g_next)
-    if lo_g < LE_LOOP_GAP_STEEP and lo_g < LE_LOOP_GAP_REL * hi_g:  # open TE: gap segment
-        c = k + 1 if g_next <= g_prev else k
-        return pts[:c], pts[c:], lines[:c], lines[c:]
+    across_prev, across_next = g_prev < LE_LOOP_GAP_STEEP, g_next < LE_LOOP_GAP_STEEP
+    one_gap = lo_g < LE_LOOP_GAP_STEEP and lo_g < LE_LOOP_GAP_REL * hi_g
+    if (across_prev and across_next) or one_gap:
+        a = k - 1 if across_prev else k  # the across-chord run is pts[a..b]
+        b = k + 1 if across_next else k
+        while a > 1 and steep(a - 1, a) < LE_LOOP_GAP_STEEP:
+            a -= 1
+        while b < n - 2 and steep(b, b + 1) < LE_LOOP_GAP_STEEP:
+            b += 1
+        if b - a == 1:  # open TE: one gap segment
+            return pts[:b], pts[b:], lines[:b], lines[b:]
+        split = _split_at_base(pts, lines, a, b, tol, diags)
+        if split is not None:
+            return split
+        if one_gap:
+            # a curved run where one segment at k is clearly the more across-chord one (e.g.
+            # the round nose of a backwards file): that segment is the gap, as before this
+            # rule; the backwards-section check judges the result
+            c = k + 1 if g_next <= g_prev else k
+            return pts[:c], pts[c:], lines[:c], lines[c:]
+        raise AirfoilImportError(
+            "ambiguous_order", f"the data start at the leading edge, but the far end (lines "
+            f"{lines[a]}–{lines[b]}) is a run of {b - a} segments across the chord that is not "
+            "a straight cut (a round trailing edge?), so the trailing-edge point cannot be told "
+            "apart. Reorder the file to start at the trailing edge", diagnostics=diags)
     if lo_g >= LE_LOOP_SURFACE_STEEP:  # closed TE: the TE point ends one run, starts the other
         return pts[: k + 1], pts[k:], lines[: k + 1], lines[k:]
     raise AirfoilImportError(
@@ -961,6 +1000,49 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
         f"{math.degrees(math.acos(min(g_next, 1.0))):.0f}° with the chord, neither clearly a "
         "trailing-edge gap nor a surface. Reorder the file to start at the trailing edge",
         diagnostics=diags)
+
+
+def _split_at_base(pts: np.ndarray, lines: list[int], a: int, b: int, tol: float,
+                   diags: list[Diagnostic]
+                   ) -> tuple[np.ndarray, np.ndarray, list[int], list[int]] | None:
+    """Split an LE-start loop whose far end is the run pts[a..b] of ≥ 2 across-chord segments.
+
+    The run must be straight: every point within ``LE_LOOP_BASE_STRAIGHT`` × |pts[b] − pts[a]|
+    (at least ``tol``) of that line, and its positions along the line non-decreasing to within
+    the same tolerance. The TE is then the midpoint of the cut. Returns None for a run that is
+    not straight.
+    """
+    run = pts[a : b + 1]
+    span = run[-1] - run[0]
+    length = float(np.hypot(*span))
+    tol_s = max(tol, LE_LOOP_BASE_STRAIGHT * length)
+    refuse = (f"the data start at the leading edge, but the far end (lines {lines[a]}–"
+              f"{lines[b]}) is a run of {b - a} segments across the chord")
+    if not length > tol_s:
+        raise AirfoilImportError("ambiguous_order", f"{refuse} whose ends coincide; the trailing "
+                                 "edge cannot be told apart. Reorder the file to start at the "
+                                 "trailing edge", diagnostics=diags)
+    u = span / length
+    rel = run - run[0]
+    s = rel @ u  # position along the cut
+    off = np.abs(rel @ np.array([-u[1], u[0]]))  # distance from the cut
+    if float(off.max()) > tol_s or float(np.min(np.diff(s))) < -tol_s:
+        return None
+    mid = 0.5 * length
+    j = int(np.argmin(np.abs(s - mid)))
+    if abs(float(s[j]) - mid) <= tol_s and 0 < j < len(run) - 1:
+        c = a + j  # closed TE at the base mid point: it ends one run and starts the other
+        diags.append(Diagnostic(
+            "le_start_base_split", "info", f"the far end is a straight cut sampled with "
+            f"{b - a} segments; the trailing edge is taken at its midpoint (line {lines[c]})",
+            line=lines[c]))
+        return pts[: c + 1], pts[c:], lines[: c + 1], lines[c:]
+    g = a + 1 + int(np.searchsorted(s[1:-1], mid))  # the gap is the segment pts[g-1]→pts[g]
+    diags.append(Diagnostic(
+        "le_start_base_split", "info", f"the far end is a straight cut sampled with {b - a} "
+        f"segments; the trailing-edge gap is taken as the segment holding its midpoint "
+        f"(lines {lines[g - 1]}–{lines[g]})", line=lines[g]))
+    return pts[:g], pts[g:], lines[:g], lines[g:]
 
 
 def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
