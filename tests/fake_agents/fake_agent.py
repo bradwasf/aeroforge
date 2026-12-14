@@ -11,10 +11,17 @@ Script::
     {"version": "2.1.0", "auth": true, "user_servers": [], "old_flags": false,
      "steps": [{"call": "create_project", "args": {...}, "save": "p"},
                {"text": "done"}, {"text_from": "r", "path": ["result", "x"]},
-               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}, {"exit": 3}]}
+               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}, {"exit": 3}],
+     "before_mcp": [{"spawn_sleeper": true}]}
+
+``before_mcp`` (``claude`` only): steps without tool calls, run as soon as the turn has read its
+prompt, before the fake starts the MCP server. Starting ``aeroforge-mcp`` takes seconds on a
+loaded Windows runner (it imports AeroForge), so a test whose time limit must find a
+sleeper already running starts it here.
 
 Everything observable is appended to ``$FAKE_AGENT_LOG`` (JSON lines): argv, the names of
-environment variables, tool results, child pids.
+environment variables, tool results, child pids, each with its pid and time (``t``,
+``time.time()``).
 """
 
 from __future__ import annotations
@@ -36,7 +43,8 @@ def log(**rec: Any) -> None:
     path = os.environ.get("FAKE_AGENT_LOG")
     if path:
         with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"pid": os.getpid(), **rec}, default=str) + "\n")
+            f.write(json.dumps({"pid": os.getpid(), "t": time.time(), **rec}, default=str)
+                    + "\n")
 
 
 def script() -> dict[str, Any]:
@@ -156,7 +164,10 @@ def claude(argv: list[str], sc: dict[str, Any]) -> int:
     srv = cfg["mcpServers"]["aeroforge"]
     line = sys.stdin.readline()
     log(stdin=json.loads(line))
+    if sc.get("before_mcp"):
+        Runner(None, lambda t: None, None, lambda: None).run(sc["before_mcp"])  # type: ignore[arg-type]
     mcp = Mcp(srv["command"], srv["args"])
+    log(mcp_ready=True)
     foreign = any(s.get("foreign") for s in sc["steps"])
     out = sys.stdout
 
