@@ -95,13 +95,14 @@ def test_copying_a_raw_output_leaves_the_fingerprint_unchanged():
     assert implementation_fingerprint(AsbVlmAdapter()) == fresh  # ... and is not hashed
 
 
-def test_adapter_version_is_6():
+def test_adapter_version_is_7():
     """Round 5: v3 (Q1–Q7); fix round 6: v4 (R5-6 stations, R5-1 core radius change outputs);
     #81: v5 (hinge-axis deflection changes swept-hinge control outputs for native input);
-    #118: v6 (camber-discretisation estimate and flag, camber_normals option)."""
+    #118: v6 (camber-discretisation estimate and flag, camber_normals option); v7 (asb.vlm
+    default camber_normals="collocation")."""
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
 
-    assert ADAPTER_VERSION == 6
+    assert ADAPTER_VERSION == 7
 
 
 # ============================================================================ lean VLM
@@ -239,7 +240,10 @@ def test_q5_root_within_its_crossing_is_unfolded_with_a_warning(y0):
 
 def test_q5_root_beyond_its_crossing_is_a_split_wing():
     """At 1.4 mm (> 1.36 mm) the halves no longer overlap: not moved, no flag, a regular lattice
-    whose CL converges under refinement (16 / 32 / 48: 0.32561 / 0.32729 / 0.32795)."""
+    whose CL converges monotonically with shrinking steps under refinement (16 / 32 / 48:
+    0.33231 / 0.32886 / 0.32777 with the default camber_normals='collocation' of adapter v7;
+    0.32561 / 0.32729 / 0.32795 with 'panel_mean', whose first-order chordwise error made the
+    sequence rise)."""
     cl = []
     for n in (16, 32, 48):
         o = run("asb.vlm", _d12_wing(1.4e-3), [fc(alpha_deg=2.0)],
@@ -248,7 +252,7 @@ def test_q5_root_beyond_its_crossing_is_a_split_wing():
                                                      "asb.vlm_lattice_ill_conditioned")]
         cl.append(scalar(o.values, "CL"))
     d = np.diff(cl)
-    assert np.all(d > 0.0) and d[1] < d[0]
+    assert d[0] * d[1] > 0.0 and abs(d[1]) < abs(d[0]), cl
 
 
 def test_q5_native_root_just_off_plane_is_flagged():

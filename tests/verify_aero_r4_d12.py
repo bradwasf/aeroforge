@@ -213,18 +213,21 @@ def test_d12_avl_r2_convergence_criterion_still_fails_as_specified():
     ``test_asb_vlm_cambered_wing_converges_under_chordwise_refinement``) cannot run on this branch
     (it needs the AVL adapter and its fixtures), so its two assertions are replayed on its exact
     wing (``doc(tail=False, fin=False, taper=False)``) through this branch's adapter: spanwise 4,
-    chordwise 4/16/32, α 2°. The uncambered control converges (≤ 1 %); the cambered wing still
-    changes by more than 1 % between 16 and 32, so its strict xfail (raises=AssertionError)
-    remains correct. The camber flag, estimated against the camber the lattice meshes, is on at
-    4, 16 and 32 panels (at 32: +1.37 % still to come; CL does rise 0.33828 → 0.34313 to 128,
-    +1.43 %) and off at 64 and 128, where the result is also within 1 % of the mean-line
-    (collocation) result (+0.33 %, +0.93 %), so no camber-definition flag either (#118
-    review: the estimate against the NACA mean line flagged 128 panels again)."""
+    chordwise 4/16/32, α 2°, with camber_normals='panel_mean' (AeroSandbox's rule, the
+    default before adapter v7; the default 'collocation' converges, see
+    verify_avl_xfoil_r2_crossval, whose D12 test runs the default and passes since then). The
+    uncambered control converges (≤ 1 %); under panel_mean the cambered wing still changes by
+    more than 1 % between 16 and 32. The camber flag, estimated against the camber the lattice
+    meshes, is on at 4, 16 and 32 panels (at 32: +1.37 % still to come; CL does rise 0.33828 →
+    0.34313 to 128, +1.43 %) and off at 64 and 128, where the result is also within 1 % of the
+    mean-line (collocation) result (+0.33 %, +0.93 %), so no camber-definition flag either
+    (#118 review: the estimate against the NACA mean line flagged 128 panels again)."""
     import verify_aero_r4_d12_lattice as lat
 
-    def cl(foil, c):
+    def cl(foil, c):  # AeroSandbox's rule, the default before adapter v7 (#118)
         o = run("asb.vlm", lat.d12_wing(foil, True), [fc(V=30.0, alpha_deg=2.0)],
-                options={"chordwise_resolution": c, "spanwise_resolution": 4},
+                options={"chordwise_resolution": c, "spanwise_resolution": 4,
+                         "camber_normals": "panel_mean"},
                 derivatives=False)
         return scalar(o.values, "CL"), {f.code for f in o.flags}
 
