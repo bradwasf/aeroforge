@@ -282,7 +282,9 @@ def test_dv15_sigterm_with_an_open_request_still_cleans_up_before_the_kill(L, pr
 
 def _same_env(env, mode: str, log: str | None = None) -> dict[str, str]:
     """The environment ``Env.start`` gives the app, optionally with a separate event log."""
-    e = {k: v for k, v in os.environ.items() if not k.startswith(("AEROFORGE_", "TAURI_"))}
+    import lifecycle_test
+
+    e = lifecycle_test.app_env()  # agent-CLI discovery off too (issue #179)
     e.update({
         "AEROFORGE_DESKTOP_DATA_DIR": str(env.data),
         "AEROFORGE_TEST_LOG": str(env.dir / f"{log}.jsonl") if log else str(env.log.path),

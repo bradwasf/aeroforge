@@ -142,7 +142,9 @@ with OpenMP and with MPI (T22-05). The manager never picks the smallest one for 
     next, and it follows at most `MAX_KEYSET_TRANSITIONS` (32) rotations in one refresh: the
     target version comes from the not-yet-verified index, so a hostile mirror gets at most one
     request pair past the last valid link.
-  - It stores the newest verified keyset in `<store>/trust/keyset.json` and never goes back.
+  - After the first verified rotation it stores the newest verified keyset in
+    `<store>/trust/keyset.json` and never goes back; until then the file is absent and the
+    trust root itself (the packaged keyset or an explicit trust root) is the trusted keyset.
   - A transition can remove a compromised key. With threshold 1, a thief of the only key can also
     sign a transition. The mitigation is a 2-of-n keyset; this is documented as a residual risk,
     as T21 documents it for the updater.

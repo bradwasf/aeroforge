@@ -211,19 +211,33 @@ async def _chat_lines(assistant: Any, first: dict[str, Any],
     never blocks the event loop and notices a closed connection while the agent is silent
     (Starlette cancels it on disconnect, and a heartbeat write fails on a dead socket); the
     turn is then cancelled."""
+    from aeroforge.ai.assistant import PROVENANCE
+
     loop = asyncio.get_running_loop()
     q: asyncio.Queue[Any] = asyncio.Queue()
     finished = False
 
     def pump() -> None:
+        # The stream ends with exactly one ``done``, its last event (issue #192): if the events
+        # end without one (an exception, or an iterator that just stops), an error and the
+        # done are added here; anything after a done (a late event, an exception) is dropped.
+        seen_done = first.get("type") == "done"
         try:
             for ev in events:
+                if seen_done:
+                    continue
+                seen_done = isinstance(ev, dict) and ev.get("type") == "done"
                 loop.call_soon_threadsafe(q.put_nowait, ev)
         except Exception as e:  # never leave the stream hanging
-            loop.call_soon_threadsafe(q.put_nowait, {
-                "type": "error", "reason": "internal", "message": type(e).__name__})
+            if not seen_done:  # after its done the turn is over: nothing more is sent
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(q.put_nowait, {
+                        "type": "error", "reason": "internal", "message": type(e).__name__})
         finally:
             with contextlib.suppress(RuntimeError):  # loop closed: nobody is listening
+                if not seen_done:
+                    loop.call_soon_threadsafe(q.put_nowait, {
+                        "type": "done", "ok": False, "provenance": PROVENANCE})
                 loop.call_soon_threadsafe(q.put_nowait, _END)
 
     yield (json.dumps(first, default=str) + "\n").encode()

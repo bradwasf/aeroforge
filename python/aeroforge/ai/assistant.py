@@ -72,6 +72,22 @@ PROVENANCE = "ai_hypothesis"
 STATUS_TTL_S = 15.0
 #: If set, agent CLIs are searched only on this PATH (no login-shell probe, no vendor folders).
 AGENT_PATH_ENV = "AEROFORGE_AGENT_PATH"
+#: ``off`` (or ``0``, ``false``, ``no``, ``disabled``; any case) switches agent-CLI
+#: discovery off: no agent CLI is looked up or run (no ``--version`` or sign-in probe, no
+#: turn), the login shell is not read, and every CLI provider reports not found. The custom endpoint, which runs no program, still works. Test
+#: harnesses that start the real service (the desktop live suites) set it, so the service
+#: under test never probes the machine's own agent CLIs (issue #179).
+AGENT_DISCOVERY_ENV = "AEROFORGE_AGENT_DISCOVERY"
+AGENT_DISCOVERY_OFF_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
+AGENT_DISCOVERY_OFF_MESSAGE = (
+    f"Agent CLI discovery is off ({AGENT_DISCOVERY_ENV}=off): no agent CLI is looked up.")
+
+
+def agent_discovery_off(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether :data:`AGENT_DISCOVERY_ENV` switches agent-CLI discovery off: one of
+    :data:`AGENT_DISCOVERY_OFF_VALUES`, in any case and with surrounding space."""
+    env = os.environ if environ is None else environ
+    return env.get(AGENT_DISCOVERY_ENV, "").strip().lower() in AGENT_DISCOVERY_OFF_VALUES
 #: Environment variables never passed to an agent process (AeroForge's own state).
 _PRIVATE_ENV_PREFIXES = ("AEROFORGE_",)
 
@@ -204,6 +220,8 @@ class Assistant:
     def env(self) -> dict[str, str]:
         if self._env_override is not None:
             return dict(self._env_override)
+        if agent_discovery_off():  # no login-shell probe either
+            return dict(os.environ)
         fixed = os.environ.get(AGENT_PATH_ENV)
         if fixed:  # packaging/test hook: search only this PATH (no login-shell probe)
             return {**os.environ, "PATH": fixed}
@@ -221,7 +239,9 @@ class Assistant:
         """Detect every provider. ``force`` re-reads the login-shell PATH and re-runs sign-in
         checks (``--version`` stays cached by binary fingerprint)."""
         with self._detect_lock:
-            if force and self._env_override is None and not os.environ.get(AGENT_PATH_ENV):
+            off = agent_discovery_off()
+            if (force and not off and self._env_override is None
+                    and not os.environ.get(AGENT_PATH_ENV)):
                 from aeroforge.ai.shellenv import refresh_environment
 
                 refresh_environment()
@@ -232,7 +252,11 @@ class Assistant:
                 ctx = DetectContext(env=env, platform=self.platform, cache=self.cache,
                                     binary_path=ps.binary_path, force=force)
                 try:
-                    st = d.detect(ctx)
+                    if off and d.kind == "cli":  # not even an explicit binary_path is run
+                        st = d.base_status()
+                        st.message = AGENT_DISCOVERY_OFF_MESSAGE
+                    else:
+                        st = d.detect(ctx)
                 except Exception as e:  # one broken CLI must not hide the others
                     log.debug("detecting %s failed", pid, exc_info=True)
                     st = d.base_status()
@@ -413,12 +437,26 @@ class Assistant:
                "model": model, "effort": effort, "mode": sess.mode})
 
         def work() -> None:
-            work_dir = Path(tempfile.mkdtemp(prefix="aeroforge-agent-"))
-            private = Path(tempfile.mkdtemp(prefix="aeroforge-agent-private-"))
-            os.chmod(private, 0o700)
-            token, revoke = self.bridge.register(sess.gateway)
+            # Every way this turn ends emits exactly one ``done`` and then the end marker
+            # (issue #192): setup that fails (a full temp directory, the bridge), a stopped
+            # or refused turn, a ServiceError or any other exception from the driver, even a
+            # BaseException, and a failing cleanup step. ``finish`` sends the one ``done``.
+            sent: list[bool] = []
+
+            def finish(ok: bool, **extra: Any) -> None:
+                if not sent:
+                    sent.append(True)
+                    q.put({"type": "done", "ok": ok, **extra, "provenance": PROVENANCE})
+
+            work_dir: Path | None = None
+            private: Path | None = None
+            revoke: Any = None
             done_flag = threading.Event()
             try:
+                work_dir = Path(tempfile.mkdtemp(prefix="aeroforge-agent-"))
+                private = Path(tempfile.mkdtemp(prefix="aeroforge-agent-private-"))
+                os.chmod(private, 0o700)
+                token, revoke = self.bridge.register(sess.gateway)
                 bridge_file = private / "bridge.json"
                 fd = os.open(bridge_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -456,42 +494,71 @@ class Assistant:
                            "timeout": "the chat reached its wall-time limit",
                            "cancelled": "stopped"}.get(reason, e.message)
                     q.put({"type": "error", "reason": reason, "message": msg})
-                    q.put({"type": "done", "ok": False, "provenance": PROVENANCE,
-                           "session": sess.summary_light()})
+                    finish(False, session=sess.summary_light())
                     return
                 if why.get("reason"):
                     q.put({"type": "error", "reason": why["reason"],
                            "message": sess.limit_hit or why["reason"]})
                 sess.messages += [{"role": "user", "content": message},
                                   {"role": "assistant", "content": result.text}]
-                q.put({"type": "done", "ok": not why.get("reason"), "text": result.text,
-                       "model": result.model, "provenance": PROVENANCE,
-                       "session": sess.summary_light()})
+                finish(not why.get("reason"), text=result.text, model=result.model,
+                       session=sess.summary_light())
             except ServiceError as e:
-                q.put({"type": "error", "reason": e.code, "message": e.message})
-                q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
+                if not sent:
+                    q.put({"type": "error", "reason": e.code, "message": e.message})
+                finish(False)
             except Exception as e:  # never leave the stream hanging
                 log.debug("assistant turn failed", exc_info=True)
-                q.put({"type": "error", "reason": "internal",
-                       "message": f"{type(e).__name__}: {e}"})
-                q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
+                if not sent:
+                    q.put({"type": "error", "reason": "internal",
+                           "message": f"{type(e).__name__}: {e}"})
+                finish(False)
             finally:
-                done_flag.set()
-                revoke()
-                t = holder.get("turn")
-                if t is not None:
-                    t.kill_all()
-                shutil.rmtree(work_dir, ignore_errors=True)
-                shutil.rmtree(private, ignore_errors=True)
-                sess.end_turn()
-                q.put(None)
+                try:
+                    if not sent:  # a BaseException, or an error handler that raised
+                        q.put({"type": "error", "reason": "internal",
+                               "message": "the turn ended unexpectedly"})
+                        finish(False)
+                    done_flag.set()
+                    t = holder.get("turn")
+                    steps: list[Any] = [revoke, t.kill_all if t is not None else None,
+                                        sess.end_turn]
+                    steps[2:2] = [functools.partial(shutil.rmtree, d, ignore_errors=True)
+                                  for d in (work_dir, private) if d is not None]
+                    for step in steps:
+                        if step is None:
+                            continue
+                        try:  # one failing cleanup step must not skip the others
+                            step()
+                        except Exception:
+                            log.warning("assistant turn cleanup failed", exc_info=True)
+                finally:
+                    q.put(None)
 
-        threading.Thread(target=work, name=f"aeroforge-agent-{sess.id[:8]}", daemon=True).start()
+        def run() -> None:
+            try:
+                work()
+            except Exception:  # an error handler that raised; done was sent in its finally
+                log.warning("assistant turn error handling failed", exc_info=True)
+
         try:
+            threading.Thread(target=run, name=f"aeroforge-agent-{sess.id[:8]}",
+                             daemon=True).start()
+        except Exception as e:  # no thread (RuntimeError: can't start new thread)
+            sess.end_turn()
+            q.put({"type": "error", "reason": "internal",
+                   "message": f"{type(e).__name__}: {e}"})
+            q.put({"type": "done", "ok": False, "provenance": PROVENANCE})
+            q.put(None)
+        try:
+            ended = False
             while True:
                 ev = q.get()
                 if ev is None:
                     return
+                if ended:  # a late driver/agent event after done is dropped: done is last
+                    continue
+                ended = ev.get("type") == "done"
                 yield ev
         finally:
             # The client went away (or the stream was closed): stop the agent.

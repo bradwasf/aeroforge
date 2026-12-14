@@ -197,7 +197,8 @@ def test_r3_f2_server_spellings_inside_the_rule_are_caught(name):
 
 # Outside the stated rule (documented, not defects): a key whose words do not end in
 # "server"/"server <id word>" is not a server key, and plural keys are inventories (issue
-# #101), which are neither read nor walked into. The structural check is a backstop; the
+# #101), whose entries' own names are not read (issue #114 reads call attributions inside
+# them; tests/test_ai_r2_followups.py). The structural check is a backstop; the
 # gateway and the always-cancelled permission answer are the controls.
 NOT_CAUGHT = {
     "inventory mcpServers": {"mcpServers": ["github"]},

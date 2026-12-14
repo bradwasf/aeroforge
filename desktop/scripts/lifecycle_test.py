@@ -482,6 +482,21 @@ def launch_args(platform: str = sys.platform) -> list[str]:
     return ["-ApplePersistenceIgnoreState", "YES"] if platform == "darwin" else []
 
 
+#: Set for every app this harness starts: the service under test never looks up or runs the
+#: machine's own agent CLIs (``claude --version``, ``codex login status``, …; issue #179).
+#: The shell passes ``AEROFORGE_*`` on to the service; see docs/design/ai-agents.md.
+NO_AGENT_CLIS = {"AEROFORGE_AGENT_DISCOVERY": "off"}
+
+
+def app_env(**extra: str) -> dict[str, str]:
+    """The environment of an app this harness starts: this process's, without its
+    ``AEROFORGE_*`` and ``TAURI_*`` settings, with agent-CLI discovery off, plus ``extra``."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AEROFORGE_", "TAURI_"))}
+    env.update(NO_AGENT_CLIS)
+    env.update(extra)
+    return env
+
+
 class Env:
     """One test installation: the app (via the platform driver), a data directory and a log."""
 
@@ -512,7 +527,7 @@ class Env:
 
     def start(self, mode: str, endpoint: str | None = None, **extra: str) -> subprocess.Popen:
         wait_port_free()
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("AEROFORGE_", "TAURI_"))}
+        env = app_env()
         env.update({
             "AEROFORGE_DESKTOP_DATA_DIR": str(self.data),
             "AEROFORGE_TEST_LOG": str(self.log.path),
