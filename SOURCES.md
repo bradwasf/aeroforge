@@ -1487,3 +1487,20 @@ SHA-256 hashes are recorded in the JSON.
   run 49051220216) where the page gives `ERROR_NOT_ENOUGH_QUOTA` (1816); both are accepted
   (`docs/platforms.md`). Nested
   jobs were not checked on their own.
+
+## Dynamics validation sources (accessed 2026-12-14)
+
+- [KNIGHT-HEFNER-TN626] M. Knight and R. A. Hefner, *Static Thrust Analysis of the Lifting
+  Airscrew*, NACA TN 626, December 1937. https://ntrs.nasa.gov/citations/19930081433 (PDF sha256
+  420f19cd…f7d6). NACA report, a US Government work, public domain in the United States.
+  Used for:
+  - the static thrust and torque of 2-, 3-, 4- and 5-bladed untwisted NACA 0015 rotors (Tables I–IV);
+  - the NACA 0015 section data at Re ≈ 2.4e5 (Table VI);
+  - the coefficient definitions (PDF p. 20; twice the modern C_T and C_Q).
+  These values were transcribed by hand from page images into
+  `data/reference/rotor-naca-tn626/source-data.json` and are compared in
+  `tests/verify_dynamics_rotor.py` (`validation/scripts/rotor_naca_tn626.py`).
+  Checks so far: the transcription matches the printed T_σ and Q_σ columns. The comparison is in
+  bradwasf/aeroforge#177.
+- [JSBSIM-1.3.3] (above) is also the oracle for the round-2 cross-check,
+  `validation/scripts/jsbsim_crossval_r2.py` and `tests/verify_dynamics_jsbsim_r2.py`.
