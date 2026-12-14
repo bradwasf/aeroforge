@@ -10,7 +10,12 @@
 #   amplification-rate *plot* (blplot.f -> FRPLOT -> NTCALC -> OSMAP) and would otherwise need
 #   the hard-coded data path '/var/local/codes/orrs/osmap.dat' in osrc/osmap.f. The e^N
 #   transition model used by the solver (xblsys.f DAMPL/DAMPL2) does not use it.
-# * Applies patches/xfoil/*.patch (if any) with `patch -p1` in the source root.
+# * Applies patches/xfoil/*.patch with `patch -p1` in the source root. Every patch and the
+#   headless driver are pinned by SHA-256 below (PATCH_SHA256), like the tarball; a patch file
+#   that is not listed, or whose hash differs, stops the build.
+# * Writes <tools>/bin/xfoil-build.txt next to the binary: the tarball and every patch applied,
+#   with their SHA-256. The adapter reads it (aeroforge.solvers.aero.xfoil.build_patches) to
+#   tell which patches the binary in use carries.
 # * Builds plotlib and XFOIL (double precision, upstream Makefile_gfortran) with `make -j8`;
 #   installs the binary as <tools>/bin/xfoil. plotlib's FFLAGS/CFLAGS are given on the make
 #   command line without the x86-only -m64 except on x86_64 (aarch64 Linux, note W4).
@@ -34,6 +39,12 @@ VERSION="6.99"
 URL="https://web.mit.edu/drela/Public/web/xfoil/xfoil${VERSION}.tgz"
 SHA256="5c0250643f52ce0e75d7338ae2504ce7907f2d49a30f921826717b8ac12ebe40"
 TOPDIR="Xfoil"   # top-level directory inside the tarball
+# In-repo sources applied to the tarball: "<file under patches/> <sha256>", one per line.
+PATCH_SHA256="
+plotlib/Xnull.c 7ba63a9ecadd3eb173c8f11368909e7ee63be2da1231b2f1982ff4043a73ea11
+xfoil/0001-polar-append-backspace-after-eof.patch 728950de7f813d8f166f569012408b5634195d3ec8f02cf780e122ffc9c22957
+xfoil/0002-plnumbabs-nonfinite-number.patch 21466894a6a5e01a09384a5ea772bd4066bb5a664aa0db833776a8a1c5d1b84e
+"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS="${AEROFORGE_TOOLS_DIR:-$ROOT/.tools}"
@@ -57,6 +68,25 @@ if [[ ! -f "$tgz" ]]; then
   curl -fsSL --proto '=https' --tlsv1.2 -o "$tgz.part" "$URL"
   mv "$tgz.part" "$tgz"
 fi
+pinned() {  # pinned SHA-256 of patches/<rel>, empty if not listed
+  awk -v f="$1" '$1 == f { print $2 }' <<<"$PATCH_SHA256"
+}
+check_pin() {
+  local rel="$1" want got_p
+  want="$(pinned "$rel")"
+  got_p="$(sha256 "$ROOT/patches/$rel")"
+  if [[ -z "$want" ]]; then
+    echo "patches/$rel is not pinned in PATCH_SHA256 ($got_p); add it after review" >&2; exit 1
+  fi
+  if [[ "$got_p" != "$want" ]]; then
+    echo "SHA-256 mismatch for patches/$rel: got $got_p, expected $want" >&2; exit 1
+  fi
+}
+check_pin plotlib/Xnull.c
+shopt -s nullglob
+for p in "$ROOT"/patches/xfoil/*.patch; do check_pin "xfoil/$(basename "$p")"; done
+shopt -u nullglob
+
 got="$(sha256 "$tgz")"
 if [[ "$got" != "$SHA256" ]]; then
   echo "SHA-256 mismatch for $tgz: got $got, expected $SHA256" >&2
@@ -105,6 +135,16 @@ PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
 t1=$(date +%s)
 
 install -m 0755 "$src/bin/xfoil$EXE" "$TOOLS/bin/xfoil$EXE"
+record="$TOOLS/bin/xfoil-build.txt"
+{
+  echo "# scripts/build_xfoil.sh build record of bin/xfoil$EXE"
+  echo "tarball xfoil${VERSION}.tgz $SHA256"
+  echo "driver plotlib/Xnull.c $(sha256 "$ROOT/patches/plotlib/Xnull.c")"
+  shopt -s nullglob
+  for p in "$ROOT"/patches/xfoil/*.patch; do echo "patch $(basename "$p") $(sha256 "$p")"; done
+  shopt -u nullglob
+} > "$record.part"
+mv "$record.part" "$record"
 echo "XFOIL $VERSION built in $((t1 - t0)) s -> $TOOLS/bin/xfoil$EXE"
 
 # Smoke test: start, print the banner, quit (no display server needed).

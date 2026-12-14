@@ -94,6 +94,33 @@ EXECUTABLE = "xfoil"
 #: commands, the polar and boundary-layer dump formats). Any other banner is reported
 #: unavailable with its version named.
 SUPPORTED_VERSIONS: tuple[str, ...] = ("6.99",)
+#: Build record written next to the binary by scripts/build_xfoil.sh: the tarball and every
+#: in-repo patch applied, with their SHA-256 (see :func:`build_record`).
+BUILD_RECORD_SUFFIX = "-build.txt"
+#: The patch that makes a NaN boundary layer print as a fixed-width field instead of looping in
+#: the plot library (#200). Builds without it stop the diverging point by the CPU limit.
+NONFINITE_PATCH = "0002-plnumbabs-nonfinite-number.patch"
+
+
+def build_record(exe: Path | str) -> dict[str, str] | None:
+    """In-repo patches the XFOIL binary ``exe`` was built with, as {patch file name: SHA-256},
+    read from the build record scripts/build_xfoil.sh writes beside it. ``None`` when there is
+    no record (a build from before the record existed, or one made another way): which patches
+    such a binary carries is then unknown, and callers must not assume any of them."""
+    exe = Path(exe)
+    rec = exe.with_name(exe.stem + BUILD_RECORD_SUFFIX)
+    try:
+        text = rec.read_text(encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "patch":
+            out[parts[1]] = parts[2]
+    return out
+
+
 #: XFOIL 6.99 array limit for panel nodes (XFOIL.INC: IQX=370).
 MAX_PANEL_NODES = 360
 DEFAULTS: dict[str, Any] = {

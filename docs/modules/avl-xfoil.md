@@ -57,6 +57,17 @@ Patches:
   every viscous iteration, so a diverged point (`CD = Infinity`) hung the process (#200).
   LGPL-2.0-or-later, the licence of the file it patches. It changes only plotting: converged
   polars are byte-identical with and without it.
+- `scripts/build_xfoil.sh` pins every file above by SHA-256 (`PATCH_SHA256`), as it pins the
+  tarball, and stops on a mismatch or an unpinned patch. It writes `bin/xfoil-build.txt`
+  beside the binary: the tarball and each patch applied, with its SHA-256
+  (`xfoil.build_record(exe)` reads it). The component packager does not copy it into the
+  payload yet; the tests treat a binary without a record as lacking 0002.
+- **Which builds carry 0002.** Source builds made with this script. The shipped XFOIL
+  component, revision 1 (recipe e649fd1d), predates 0002 and has no build record; it gets the
+  patch at its next rebuild. Until then the E387 hang of #200 is handled by the CPU limit
+  (below): the diverging point is stopped and flagged, and the rest of the polar is kept.
+  The tests that depend on the patch read the build record and, when the binary in use does
+  not list 0002 with the in-repo SHA-256, assert that behaviour instead.
 
 Licences: GPL-2.0-or-later programs, used strictly as separate programs through files and
 stdin. They are never linked and the binaries are not redistributed. See
@@ -581,7 +592,15 @@ The regime of each row is checked on every run (`benchmark_point`).
   (`unconverged`), and the rest of the sweep runs in a fresh process restarted at the
   branch's last converged α. That point is not retried. `RunLimits.timeout_s` still bounds
   the whole run and raises `SolverTimeoutError`. Without a CPU limit, nothing stops a point
-  early. The one hang known in XFOIL 6.99 is removed by patch 0002 (above).
+  early.
+- **Worst case.** Each hanging point now costs up to `cpu_seconds` of CPU before its process
+  is stopped, so a sweep with many such points can run until `timeout_s` (the `RunLimits`
+  default is 600 s; the E387 verification uses 900 s) and then raise `SolverTimeoutError`,
+  which loses the converged points too. Before #200 the first hang failed the polar after
+  `cpu_seconds` (30 s in the E387 verification) with `SolverError`. A partial result
+  on wall timeout is not returned: the registry checks the deadline again after the run, and
+  the result would be cached although it depends on machine load. The one hang known in XFOIL 6.99 is removed by patch 0002 (above), in builds
+  that carry it.
 - `retried` marks points that converged only in the retry pass.
 - `naca_coordinates(designation, npan)` returns XFOIL-generated ordinates. They are used for
   AVL `AFILE`s.

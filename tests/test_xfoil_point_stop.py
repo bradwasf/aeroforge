@@ -152,6 +152,16 @@ def test_wall_clock_limit_still_bounds_the_whole_run(tmp_path):
              RunLimits(timeout_s=3))
 
 
+@posix_only
+def test_many_hanging_points_can_exhaust_the_wall_limit(tmp_path):
+    # documented worst case: every hanging point costs up to cpu_seconds, so enough of them
+    # reach timeout_s, and SolverTimeoutError then loses the converged points as well
+    with pytest.raises(SolverTimeoutError):
+        _run(_case(_fake(tmp_path, hang=(1.0, 2.0, 3.0, 4.0, 5.0)),
+                   [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+             tmp_path / "wd", RunLimits(timeout_s=2.5, cpu_seconds=1))
+
+
 def test_stopped_alpha_is_the_last_iteration_line():
     log = "       a =  15.750      CL =  1.1254\n ...\n       a =  16.000      CL =  4.5036\n"
     assert _stopped_alpha(log, [15.5, 15.75, 16.0], {15.5, 15.75}) == 16.0
@@ -169,11 +179,14 @@ HAVE_XFOIL = XfoilAdapter().detect().available
 
 @pytest.mark.skipif(not HAVE_XFOIL, reason="XFOIL binary not built: run scripts/build_xfoil.sh")
 def test_e387_sweep_through_the_diverging_point_returns_with_the_plot_patch():
-    """The reproduction of #200 with the project build: XFOIL finishes the sweep (a few seconds
-    of CPU) instead of spinning at 16°, so no point is stopped; 16° is an ordinary
-    non-convergence and every converged value is kept."""
+    """The reproduction of #200. With patch 0002 (a source build: the build record beside the
+    binary lists it) XFOIL finishes the sweep (a few seconds of CPU) instead of spinning at 16°,
+    so no point is stopped; 16° is an ordinary non-convergence and every converged value is
+    kept. Without it (the shipped component, revision 1, or any build without a record) the
+    documented behaviour is asserted instead: 16° stopped by the CPU limit and flagged, the
+    other points kept."""
     sys.path.insert(0, str(ROOT / "tests"))
-    from verify_avl_xfoil_e387 import coordinates
+    from verify_avl_xfoil_e387 import coordinates, nonfinite_patch_in_use
 
     from aeroforge.solvers.registry import execute
 
@@ -182,9 +195,15 @@ def test_e387_sweep_through_the_diverging_point_returns_with_the_plot_patch():
                   {"alpha": list(np.radians(a)), "reynolds": 460_000, "mach": 0.13},
                   limits=RunLimits(timeout_s=900.0, cpu_seconds=30))
     conv = np.asarray(out["converged"])
-    assert FLAG_POINT_STOPPED not in [f.code for f in out.flags]
-    assert STOPPED_CLASS not in set(out["nonconvergence"])
-    assert conv[a < 16.0].all() and not conv[a == 16.0][0]
+    cls = np.asarray(out["nonconvergence"])
+    patched, why = nonfinite_patch_in_use()
+    assert conv[a < 16.0].all() and not conv[a == 16.0][0], why
+    if patched:
+        assert FLAG_POINT_STOPPED not in [f.code for f in out.flags], why
+        assert STOPPED_CLASS not in set(cls), why
+    else:
+        assert FLAG_POINT_STOPPED in [f.code for f in out.flags], why
+        assert a[cls == STOPPED_CLASS].tolist() == [16.0], why
 
 
 def test_plot_patch_is_one_guard_in_plnumbabs():
@@ -200,3 +219,33 @@ def test_plot_patch_is_one_guard_in_plnumbabs():
     assert [c.split() for c in code] == [["IF", "(.NOT.", "(ABS(T1)", ".LE.", "HUGE(T1)))",
                                           "RETURN"]]
     assert removed == []
+
+
+def test_build_script_pins_every_in_repo_patch():
+    # N1 of the #242 review: every file build_xfoil.sh applies is pinned by SHA-256 in the
+    # script, like the tarball, and the pins match the files in the repository.
+    import hashlib
+    import re
+
+    script = (ROOT / "scripts/build_xfoil.sh").read_text()
+    block = re.search(r'^PATCH_SHA256="\n(.*?)^"$', script, re.M | re.S)
+    assert block is not None
+    pins = dict(ln.split() for ln in block.group(1).splitlines() if ln.strip())
+    files = {"plotlib/Xnull.c"} | {f"xfoil/{p.name}" for p in (ROOT / "patches/xfoil").glob("*.patch")}
+    assert set(pins) == files
+    for rel, sha in pins.items():
+        assert hashlib.sha256((ROOT / "patches" / rel).read_bytes()).hexdigest() == sha, rel
+
+
+def test_build_record_lists_the_patches_beside_the_binary(tmp_path):
+    from aeroforge.solvers.aero.xfoil import NONFINITE_PATCH, build_record
+
+    exe = tmp_path / "xfoil"
+    exe.write_text("")
+    assert build_record(exe) is None  # no record: patches unknown
+    (tmp_path / "xfoil-build.txt").write_text(
+        "# scripts/build_xfoil.sh build record of bin/xfoil\n"
+        "tarball xfoil6.99.tgz 5c02\ndriver plotlib/Xnull.c 7ba6\n"
+        f"patch 0001-polar-append-backspace-after-eof.patch 7289\npatch {NONFINITE_PATCH} 2146\n")
+    assert build_record(exe) == {"0001-polar-append-backspace-after-eof.patch": "7289",
+                                 NONFINITE_PATCH: "2146"}

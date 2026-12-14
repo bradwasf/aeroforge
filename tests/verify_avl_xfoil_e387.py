@@ -22,6 +22,7 @@ are strict xfails with the measured value in the reason.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -33,7 +34,10 @@ import pytest
 
 from aeroforge.solvers.aero.xfoil import (
     FLAG_POINT_STOPPED,
+    NONFINITE_PATCH,
+    STOPPED_CLASS,
     XfoilAdapter,
+    build_record,
     model_form_flags,
     polar,
 )
@@ -46,6 +50,29 @@ DATA = ROOT / "validation" / "reference" / "eppler387_tm4062.json"
 HAVE_XFOIL = XfoilAdapter().detect().available
 pytestmark = pytest.mark.skipif(not HAVE_XFOIL, reason="XFOIL binary not built: run "
                                 "scripts/build_xfoil.sh (installs .tools/bin/xfoil)")
+
+
+
+def nonfinite_patch_in_use() -> tuple[bool, str]:
+    """Whether the XFOIL in use carries patches/xfoil/0002 (the plotlib guard of #200), read
+    from the build record scripts/build_xfoil.sh writes beside the binary, and the evidence.
+
+    Without a record (the shipped component, revision 1, was built before 0002 and before the
+    record existed), or with a record that does not list this patch with the in-repo SHA-256,
+    the binary is treated as lacking it: XFOIL then hangs at the diverging point and the
+    adapter's CPU limit stops it (xfoil.point_timeout, the rest of the polar kept)."""
+    av = XfoilAdapter().detect()
+    if not av.available or av.location is None:
+        return False, f"XFOIL unavailable: {av.reason}"
+    want = hashlib.sha256((ROOT / "patches" / "xfoil" / NONFINITE_PATCH).read_bytes()).hexdigest()
+    rec = build_record(av.location)
+    if rec is None:
+        return False, f"no build record beside {av.location}"
+    if rec.get(NONFINITE_PATCH) != want:
+        return False, (f"build record of {av.location} lists {sorted(rec)}, not "
+                       f"{NONFINITE_PATCH} with SHA-256 {want}")
+    return True, f"build record of {av.location} lists {NONFINITE_PATCH} ({want[:12]}…)"
+
 
 WINDOW = (-2.0, 4.0)
 TOL = {"cl_alpha": 0.10, "cl0": 0.05, "cm": 0.010, "cl_max": 0.10}
@@ -147,17 +174,18 @@ def stall(re: int) -> dict:
         if "cpu_seconds" not in str(exc):
             raise
         return out | {"timeout": True, "cl_max_rel": math.nan}
-    if FLAG_POINT_STOPPED in [f.code for f in hi.flags]:
-        # pre-registered: a sweep whose XFOIL exceeds its CPU budget fails X5, also now that
-        # the adapter returns the other points (#200)
-        return out | {"timeout": True, "cl_max_rel": math.nan}
+    # pre-registered: a sweep whose XFOIL exceeds its CPU budget fails X5, also now that the
+    # adapter returns the other points (#200); cl_max over the points kept is still recorded
+    stopped = FLAG_POINT_STOPPED in [f.code for f in hi.flags]
     ch = np.asarray(hi["cl"], float)
     j = int(np.nanargmax(ch))
+    kept_rel = float(ch[j]) / out["cl_max_exp"] - 1.0
     return out | {
-        "timeout": False, "cl_max_xfoil": float(ch[j]), "alpha_cl_max_xfoil": float(SWEEP[j]),
+        "timeout": stopped, "cl_max_xfoil": float(ch[j]), "alpha_cl_max_xfoil": float(SWEEP[j]),
         "cl_max_xfoil_resolved": bool(np.any(np.isfinite(ch[j + 1:]))),
-        "cl_max_rel": float(ch[j]) / out["cl_max_exp"] - 1.0,
+        "cl_max_rel": math.nan if stopped else kept_rel, "cl_max_rel_kept": kept_rel,
         "sweep_unconverged_deg": SWEEP[~np.asarray(hi["converged"], bool)].tolist(),
+        "sweep_stopped_deg": SWEEP[np.asarray(hi["nonconvergence"]) == STOPPED_CLASS].tolist(),
     }
 
 
@@ -214,6 +242,16 @@ def test_x4_drag(re):
 @pytest.mark.parametrize("re", REYNOLDS)
 def test_x5_maximum_lift(re):
     m = stall(re)
+    patched, why = nonfinite_patch_in_use()
+    if re == 460000 and not patched:
+        # #200 without patch 0002: XFOIL hangs at 16° (the label of CD = Infinity). Documented
+        # behaviour: the CPU limit stops that point only and the rest of the polar is kept.
+        assert m["timeout"] and m["sweep_stopped_deg"] == [16.0], (why, m)
+        assert m["sweep_unconverged_deg"] == [16.0], (why, m)
+        pytest.xfail(f"X5 at R = 460 000 with an XFOIL lacking patch 0002 ({why}): 16° stopped "
+                     f"by the {STALL_CPU_S} s CPU limit (xfoil.point_timeout), the other "
+                     f"{SWEEP.size - 1} points kept (cl_max {m['cl_max_xfoil']:.3f} at "
+                     f"{m['alpha_cl_max_xfoil']:g}°); a stopped sweep fails X5 as pre-registered")
     if m["timeout"]:
         detail = (f"the 0…16° sweep did not return within {STALL_CPU_S} s of CPU "
                   f"(exp cl_max {m['cl_max_exp']:.3f} at {m['alpha_cl_max_exp']:g}°)")
@@ -231,7 +269,7 @@ def test_x6_errors_lie_in_the_model_form_bands(re):
     m, st = metrics(re), stall(re)
     errs = {"cl_alpha": [m["cl_alpha_rel"]], "cl_at_zero_alpha": [m["cl0_xfoil"] / m["cl0_exp"] - 1],
             "cm_mean": [m["cm_xfoil"] / m["cm_exp"] - 1], "cd": m["cd_rel"],
-            "cl_max": [st["cl_max_rel"]]}
+            "cl_max": [st["cl_max_rel_kept"]]}
     case = XfoilAdapter().translate({"coordinates": coordinates()},
                                     {"alpha": list(np.radians(m["cd_alpha"])), "reynolds": re,
                                      "mach": m["mach"]})
