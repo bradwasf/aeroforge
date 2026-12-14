@@ -142,7 +142,7 @@ needs_data = pytest.mark.skipif(DATA is None, reason="fixture not generated")
 
 
 # ------------------------------------------------------------------------------------------
-# AF-1 / AF-2: naca456
+# naca456
 # ------------------------------------------------------------------------------------------
 @needs_data
 def test_four_digit_thickness_matches_naca456():
@@ -198,7 +198,7 @@ def test_five_digit_sections_match_naca456():
 
 
 # ------------------------------------------------------------------------------------------
-# AF-3: XFOIL NACA
+# XFOIL NACA
 # ------------------------------------------------------------------------------------------
 def xfoil_decomposed(code: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """XFOIL buffer points -> (x, y_t, y_c) at its stations (upper TE→LE, lower LE→TE)."""

@@ -20,10 +20,11 @@ Tolerances (fixed before the comparisons were run; chord units):
   - Mean lines: 1.5 printed units (1.5e-5), for the last-digit errors of hand-computed tables
     (one unit is seen in Report 460 Fig. 1 at x = 5 %, in Report 824's a = 0.5 table and in
     NACA TN 1546 Table II).
-  - 16-series: 1.5e-5 + the ordinate change from the table's own leading-edge constant. The
-    printed LE radii are 0.4889 t², whereas NASA TM-4741's a0 = 0.2969·4/6 gives 0.48973 t²,
-    so the tables were computed with a0 = 0.2·sqrt(2ρ)/t from their printed radius ρ. The
-    change is computed with the oracle below.
+  - 16-series: 1.5 printed units (1.5e-5), as for the mean lines. The printed LE radii are
+    0.4889 t², whereas NASA TM-4741's a0 = 0.2969·4/6 gives 0.48973 t²; an oracle using the
+    a0 implied by the printed radius (a0 = 0.2·sqrt(2ρ)/t) misses the tables by more (up to
+    2.6e-5 c on 16-021) than the TM-4741 constant does, so the printed radius does not explain
+    the ≈1-unit scatter. The radius-implied variant is kept only as a printed diagnostic.
 
 The oracles here are written from the defining equations (NACA Report 460 thickness; Report
 460/824 4-digit mean line; Report 537 5-digit lines with its Table I m and k1; NASA TM-4741
@@ -141,7 +142,7 @@ def test_transcription_inter_table_consistency(family):
 
 
 # ------------------------------------------------------------------------------------------
-# AF-4: NACA 4-digit thickness forms
+# NACA 4-digit thickness forms
 # ------------------------------------------------------------------------------------------
 def four_digit_thickness_deviations() -> list[dict]:
     out = []
@@ -191,7 +192,7 @@ def test_four_digit_thickness_matches_r824(name):
 
 
 # ------------------------------------------------------------------------------------------
-# AF-5: mean lines 62-67 and 210-250
+# mean lines 62-67 and 210-250
 # ------------------------------------------------------------------------------------------
 def mean_line_deviations() -> list[dict]:
     out = []
@@ -226,8 +227,8 @@ def test_four_digit_thickness_findings_are_pinned():
 R824_MEAN_FINDINGS = {
     "NACA mean line 210": (
         "y_c at x = 1.25 % printed .596 % c, Report 537 equation with Table I m = 0.0580, "
-        "k1 = 361.4 gives .59316 (Δ = 2.84e-5 c > 1.5e-5); slope there .36236 vs .36218 "
-        "(1.81e-5). No (m, k1) within the printed rounding of Table I reproduces the table "
+        "k1 = 361.4 gives .59316 (Δ = 2.84e-5 c > 1.5e-5); slope there printed .36236 vs "
+        ".36234 from the equation (1.81e-5). No (m, k1) within the printed rounding of Table I reproduces the table "
         "(best 2.80e-5 c, m = 0.058005, k1 = 361.359)"),
 }
 
@@ -257,7 +258,7 @@ def test_mean_line_210_finding_is_pinned():
 
 
 # ------------------------------------------------------------------------------------------
-# AF-6: 16-series thickness forms
+# 16-series thickness forms
 # ------------------------------------------------------------------------------------------
 def sixteen_deviations() -> list[dict]:
     out = []
@@ -273,7 +274,7 @@ def sixteen_deviations() -> list[dict]:
                     "x_err": float(np.max(np.abs(sec.upper[:, 0] - x))),
                     "code_vs_oracle": float(np.max(np.abs(code - o_tm))),
                     "a0_table": a0r, "a0_shift": o_r - o_tm, "oracle_r_dev": o_r - y,
-                    "t_table": T_16 + np.abs(o_r - o_tm) + 1e-12})
+                    "t_table": T_16 + 1e-12})
     return out
 
 
@@ -289,20 +290,20 @@ def test_sixteen_series_thickness_matches_r824(name):
 
 if __name__ == "__main__":  # measured values for the validation record
     np.set_printoptions(precision=3, linewidth=140)
-    print("AF-4 4-digit thickness (code − R824), c")
+    print("4-digit thickness (code − R824), c")
     for r in four_digit_thickness_deviations():
         a = np.abs(r["dev"])
         print(f"  {r['name']}: max {a.max():.3e} at x={r['x'][a.argmax()]:.4f}; "
               f"within T_PRINT {int((a <= T_PRINT).sum())}/{a.size}; T_table {r['t_table']:.2e}; "
               f"code-oracle {r['code_vs_oracle']:.1e}")
-    print("AF-5 mean lines (code − R824)")
+    print("mean lines (code − R824)")
     for r in mean_line_deviations():
         ay, as_ = np.abs(r["dy"]), np.abs(r["ds"])
         print(f"  {r['name']}: y max {ay.max():.3e} at x={r['x'][ay.argmax()]:.4f} "
               f"(≤T_PRINT {int((ay <= T_PRINT).sum())}/{ay.size}); slope max {as_.max():.3e} at "
               f"x={r['x'][as_.argmax()]:.4f} (≤T_PRINT {int((as_ <= T_PRINT).sum())}/{as_.size}); "
               f"code-oracle {r['code_vs_oracle']:.1e}")
-    print("AF-6 16-series thickness (code − R824)")
+    print("16-series thickness (code − R824)")
     for r in sixteen_deviations():
         a = np.abs(r["dev"])
         print(f"  {r['name']}: max {a.max():.3e} at x={r['x'][a.argmax()]:.4f}; "
