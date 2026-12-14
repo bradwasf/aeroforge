@@ -115,8 +115,11 @@ def test_old_gnu_sparse_member_is_refused(tmp_path: Path) -> None:
 
 # ---- pax global headers accumulate (R3-S1) ---------------------------------------------------
 def _peak_rss_mib(archive: Path) -> float:
-    out = subprocess.run([sys.executable, str(PROBE), "rss", str(archive)], capture_output=True,
-                         text=True, check=True, timeout=300).stdout
+    # a signed size large enough that the metadata budget (issue #106 O4, which refuses this
+    # bomb at the default 10**6) lets every global header through: what is measured here is
+    # that they do not accumulate (R3-S1)
+    out = subprocess.run([sys.executable, str(PROBE), "rss", str(archive), str(1 << 30)],
+                         capture_output=True, text=True, check=True, timeout=300).stdout
     assert out.startswith("extracted"), out
     return float(out.split("peak_rss_mib=")[1])
 

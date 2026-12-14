@@ -38,7 +38,7 @@ def test_install_caches_component_source_but_not_toolchain_source(tmp_path: Path
         m = pub.manager(tmp_path / "store", srv, ca)
         m.refresh()
         m.install("solvera")
-        cached = {p.name for p in m.store.artifacts.iterdir()}
+        cached = {p.name for p in m.store.artifacts.glob("*/*")}
         assert "solvera-1.2.0-r1-source.tar.xz" in cached
         assert tc_name not in cached  # ~100 MB in reality: published and exported, not cached
         assert not any(tc_name in r["path"] for r in srv.requests)

@@ -39,6 +39,7 @@ import contextlib
 import errno
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -221,6 +222,15 @@ class Store:
     @property
     def artifacts(self) -> Path:
         return self.p("artifacts")
+
+    def artifact_path(self, sha256: str, name: str) -> Path:
+        """Where the verified artifact with content hash ``sha256`` is cached:
+        ``artifacts/<sha256>/<name>`` (its signature next to it, ``<name>.minisig``). The cache
+        is keyed by content (issue #106): two artifacts that share a file name but not their
+        content never replace each other, and gc keeps exactly the content a record names."""
+        if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise ValueError(f"not a SHA-256: {sha256!r}")
+        return self.artifacts / sha256 / name
 
     def object_dir(self, sha: str) -> Path:
         return self.objects / sha

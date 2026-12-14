@@ -107,7 +107,7 @@ def export_bundle(manager: Any, out: Path | str, ids: list[str], *, with_depende
                     # Components may share an artifact (the same GCC source tarball): once.
                     files.append((f"artifacts/{a.name}", local))
                     files.append((f"artifacts/{a.name}.minisig",
-                                  manager.store.artifacts / f"{a.name}.minisig"))
+                                  local.with_name(f"{a.name}.minisig")))
                 contents.append({"id": m.id, "version": str(m.version), "revision": m.revision,
                                  "artifact": a.name, "role": a.role, "platform": a.platform_tag,
                                  "size": a.size, "sha256": a.sha256})

@@ -222,9 +222,10 @@ def test_t2_store_layout_matches_the_design(tmp_path, ca):
     cached = [p for p in (store / "artifacts").rglob("*") if p.is_file()
               and not p.name.endswith(".minisig")]
     assert [hashlib.sha256(p.read_bytes()).hexdigest() for p in cached] == [sha]
-    # §5.2: verified artifact archives are kept under their signed file name, with signature
-    assert (store / "artifacts" / rec["artifact"]["name"]).is_file()
-    assert (store / "artifacts" / f"{rec['artifact']['name']}.minisig").is_file()
+    # §5.2: verified artifact archives are kept under their signed file name, with signature,
+    # in a directory named by their content hash (issue #106)
+    assert (store / "artifacts" / sha / rec["artifact"]["name"]).is_file()
+    assert (store / "artifacts" / sha / f"{rec['artifact']['name']}.minisig").is_file()
     assert not any((store / "txn").iterdir()) and not any((store / "downloads").iterdir())
     st = json.loads((store / "trust" / "index-state.json").read_text())
     assert pub.source in json.dumps(st)

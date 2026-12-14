@@ -9,7 +9,9 @@ Lock document::
                                         "sha256": "<hex>"}}}}
 
 Writing a lock registers the project in the store's ``projects.json`` so that garbage
-collection never removes a pinned version.
+collection never removes a pinned version. So does using one (:func:`resolve`): a lock that
+reached this machine some other way (a cloned or copied project) is registered the first time
+it decides which version runs, and gc keeps what it pins from then on (issue #106).
 """
 
 from __future__ import annotations
@@ -18,7 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from aeroforge.components.errors import ManifestError, NotFoundError, VerificationError
+from aeroforge.components.errors import (
+    ComponentError,
+    ManifestError,
+    NotFoundError,
+    VerificationError,
+)
 from aeroforge.components.semver import Version
 from aeroforge.components.store import Store, atomic_write_json, read_json, utcnow
 
@@ -65,6 +72,30 @@ def _register(store: Store, lock_path: Path, pins: list[tuple[str, str]]) -> Non
     atomic_write_json(store.p("projects.json"), {"projects": projects})
 
 
+def _pins(doc: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(c, f"{e['version']}+{e['revision']}") for c, e in doc["components"].items()]
+
+
+#: How long :func:`resolve` waits for the store lock to register a lock it uses (seconds).
+REGISTER_TIMEOUT_S = 5.0
+
+
+def _ensure_registered(store: Store, lock_path: Path, doc: dict[str, Any]) -> None:
+    """Register ``lock_path`` with its current pins unless that is already recorded. Best
+    effort: a store that cannot be written (read-only; or its lock held longer than
+    :data:`REGISTER_TIMEOUT_S`) is left as it is, and the resolution goes ahead."""
+    pins = sorted(_pins(doc))
+    for p in registered_projects(store):
+        if p.get("lock") == str(lock_path) and sorted(tuple(x) for x in p.get("pins", [])) == pins:
+            return
+    try:
+        with store.locked(timeout_s=REGISTER_TIMEOUT_S):
+            _register(store, lock_path, pins)
+            store.log("lock-registered", lock=str(lock_path))
+    except (ComponentError, OSError):
+        pass
+
+
 def lock_component(manager: Any, project_dir: Path | str, cid: str,
                    version: str | None = None) -> dict[str, Any]:
     """Pin an *installed* version of ``cid`` in ``<project_dir>/components.lock.json``.
@@ -99,8 +130,7 @@ def lock_component(manager: Any, project_dir: Path | str, cid: str,
             "index": rec.get("index"),
         }
         atomic_write_json(lock_path, doc)
-        pins = [(c, f"{e['version']}+{e['revision']}") for c, e in doc["components"].items()]
-        _register(manager.store, lock_path, pins)
+        _register(manager.store, lock_path, _pins(doc))
         manager.store.log("locked", project=str(project_dir), id=cid,
                           ref=f"{rec['version']}+{rec['revision']}")
     return doc
@@ -126,14 +156,19 @@ class Resolved:
 
 
 def resolve(manager: Any, cid: str, project_dir: Path | str | None = None) -> Resolved:
-    """Choose the installed version of ``cid`` for a project (lock decides) or globally."""
+    """Choose the installed version of ``cid`` for a project (lock decides) or globally.
+
+    A lock that decides is registered as a gc root if it is not yet (:func:`_ensure_registered`).
+    """
     lock_path = None
     if project_dir is not None:
         lp = Path(project_dir).resolve() / LOCK_FILE
         if lp.exists():
             lock_path = lp
-            entry = read_lock(lp)["components"].get(cid)
+            doc = read_lock(lp)
+            entry = doc["components"].get(cid)
             if entry is not None:
+                _ensure_registered(manager.store, lp, doc)
                 ref = f"{entry['version']}+{entry['revision']}"
                 rp = manager.store.record_path(cid, ref)
                 if not rp.exists():

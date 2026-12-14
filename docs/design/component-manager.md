@@ -224,7 +224,8 @@ backup.
                                      (never moves back; absent until the first rotation)
   trust/index-state.json             per source: highest index version accepted + its SHA-256
   index/<source>/index.json(.minisig) + keyset-*.json(.minisig)   last verified index
-  artifacts/<name>(.minisig)         verified artifact archives under their signed file name, re-hashed
+  artifacts/<sha256>/<name>(.minisig)  verified artifact archives, keyed by their signed SHA-256
+                                     (two sources may sign different files under one name), re-hashed
                                      before reuse (kept for repair and export-bundle)
   objects/sha256/<hex>/              installed, immutable trees, content-addressed by artifact hash
   installed/<id>/<version>+<rev>.json install records: the commit point of an install
@@ -244,7 +245,7 @@ standard library. The OS releases the lock when a process dies.
 - **Install**:
   1. Write the journal.
   2. Download to `downloads/<hex>.part`, resuming with HTTP Range and capped at the signed size.
-  3. Verify the SHA-256, size and signature, then rename into `artifacts/`.
+  3. Verify the SHA-256, size and signature, then rename into `artifacts/<sha256>/`.
   4. Extract or install into `txn/<id>/tree` (safe extraction, §5.4) and compare the tree digest
      with the signed `tree_sha256`. An existing `objects/…` tree is reused only if its digest
      equals the signed `tree_sha256` (or, for an artifact without one, the digest a record of
@@ -373,6 +374,9 @@ Archives are untrusted until verified, and verified archives are still extracted
     together), refused as an unsafe archive;
   - symlinks, hard links, devices, FIFOs and sparse members;
 - an entry count limit and a total-size limit equal to the signed `installed_size`;
+- an archive-wide budget for metadata headers: the bytes of every pax and GNU long-name or
+  long-link header count against the signed `installed_size` plus 1 MiB, so a run of small
+  headers cannot make extraction read far more than the signed size;
 - modes are reduced to `0o755` / `0o644`;
 - the Python 3.12+ `tarfile` `data` filter runs in addition to these checks;
 - metadata headers are bounded where `tarfile` reads them: a `TarInfo` subclass checks each pax
@@ -392,7 +396,10 @@ Archives are untrusted until verified, and verified archives are still extracted
 - `<project>/components.lock.json` pins
   `{id: {version, revision, artifacts: {platform: sha256}, origin, index: {source, version, sha256}}}`.
   `aeroforge components lock <id>[@version] --project P` writes it, and the manager registers the
-  project in `projects.json`.
+  project in `projects.json`. `resolve()` for a project registers its lock too (best effort,
+  waiting at most a few seconds for the store lock), so a lock written by hand, copied or
+  checked out from version control becomes a GC root, and a changed lock replaces its
+  registered pins, the first time the project uses it.
 - Resolution for a project: the lock decides the version. If it is not installed, the error says
   exactly what to install. Without a lock, the highest installed version is used, and
   `resolve()` reports that it was unpinned.
@@ -402,7 +409,9 @@ Archives are untrusted until verified, and verified archives are still extracted
 - Garbage collection runs **only** on the explicit `aeroforge components gc` command:
   - it removes installed versions that no registered project lock references, except the
     newest installed version of each component;
-  - it removes cached artifacts of removed components;
+  - it removes cached artifacts that no remaining install record names, by content hash
+    (`artifacts/<sha256>/`), so a kept version never loses its cached archive to another
+    artifact of the same file name;
   - a registered project whose directory is missing (for example an unmounted drive) still
     protects its pins unless the user passes `--forget-missing`;
   - `remove` refuses a pinned version unless `--force` is given.
@@ -899,9 +908,13 @@ generated and held offline by the maintainer, and never seen by AI agents):
    directory exactly as a client does, refuses an index whose source is not
    `aeroforge-official`, and refuses any artifact URL other than its release-asset URL or a
    signature that is not `<name>.minisig`.
-5. The maintainer creates the releases and uploads the assets as `release-plan.json` lists them
-   (component releases first, then the `components-index-v<N>` copy, then the rolling
-   `components-index` assets).
+5. The maintainer runs `scripts/components/upload_release.py DIR` (it prints the `gh` commands;
+   `--execute` runs them, one asset per command, stopping at the first failure). It uploads the
+   component releases first, then the `components-index-v<N>` copy, then the rolling
+   `components-index` assets: keyset transition records, then `index.json.minisig`, then
+   `index.json` last. A client that reads the two index files during that last step may see a
+   new signature with the old index; it fetches both once more, after a short delay, before it
+   reports a signature mismatch.
 
 Hosting changes nothing about trust. The client reads only the public keyset from
 configuration (the packaged `trust/keyset.json`, or `--trust-root`) and verifies the index's

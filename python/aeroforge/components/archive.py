@@ -32,6 +32,9 @@ DEFAULT_MAX_FILES = 200_000
 _CHUNK = 1024 * 1024
 # Largest pax / GNU long-name header accepted (VC-15). The standard library reads these headers
 # whole into memory, so ``_BoundedTarInfo`` checks each one before ``tarfile`` reads it.
+# All of them in one archive together may hold at most the archive's ``max_bytes`` (the signed
+# installed size) plus MAX_META_BYTES (issue #106 O4), so the work spent on metadata is bounded
+# by the signed size, not only by the number of members.
 MAX_META_BYTES = 1024 * 1024
 _RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?$", re.IGNORECASE)
 _BAD_CHARS = re.compile(r'[<>:"|?*\x00-\x1f]')
@@ -160,7 +163,8 @@ class _BoundedTarInfo(tarfile.TarInfo):
     ``_proc_pax``/``_proc_gnulong``, which read ``_block(self.size)`` bytes), so whatever offsets
     ``tarfile`` computes are the ones checked: a pax or GNU long-name header larger than
     ``MAX_META_BYTES`` and a chain of more than ``_MAX_META_CHAIN`` of them are refused before
-    the read (VC-15), and sparse members (never produced by our publisher; their maps are read
+    the read (VC-15), as is one that would take the archive's metadata past its budget
+    (``max_bytes + MAX_META_BYTES`` of :func:`extract_tar`, issue #106 O4), and sparse members (never produced by our publisher; their maps are read
     in unbounded loops) are refused outright.
 
     pax **global** headers (``g``) are merged by ``tarfile`` into ``TarFile.pax_headers``, and
@@ -188,6 +192,13 @@ class _BoundedTarInfo(tarfile.TarInfo):
         if self.size > MAX_META_BYTES:
             raise UnsafeArchiveError(
                 f"{name}: tar metadata header of {self.size} bytes exceeds {MAX_META_BYTES}")
+        budget = getattr(tarfile_, "_aeroforge_meta_budget", None)
+        if budget is not None:
+            if self.size > budget:
+                raise UnsafeArchiveError(
+                    f"{name}: tar metadata headers exceed their budget (the signed installed "
+                    f"size plus {MAX_META_BYTES} bytes)")
+            tarfile_._aeroforge_meta_budget = budget - self.size  # type: ignore[attr-defined]
         depth = getattr(tarfile_, "_aeroforge_meta_depth", 0)
         if depth >= _MAX_META_CHAIN:
             raise UnsafeArchiveError(f"{name}: more than {_MAX_META_CHAIN} tar metadata headers in a row")
@@ -211,7 +222,8 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
     """Extract a (compressed) tar into the existing empty directory ``dest``.
 
     Returns the list of extracted file paths. ``max_bytes`` caps the sum of member sizes
-    (the signed ``installed_size``); ``max_files`` caps the number of entries.
+    (the signed ``installed_size``); ``max_files`` caps the number of entries; the pax and GNU
+    long-name metadata headers together may hold at most ``max_bytes + MAX_META_BYTES`` bytes.
     """
     dest = Path(dest)
     if any(dest.iterdir()):
@@ -222,8 +234,11 @@ def extract_tar(archive: Path, dest: Path, *, max_bytes: int,
     files: list[str] = []
     total = 0
     count = 0
+    # the budget must be in place before the first header, which ``open`` already reads
+    budgeted = type("_BudgetedTarFile", (tarfile.TarFile,),
+                    {"_aeroforge_meta_budget": max_bytes + MAX_META_BYTES})
     try:
-        tf = tarfile.open(archive, mode="r:*", tarinfo=_BoundedTarInfo)
+        tf = budgeted.open(archive, mode="r:*", tarinfo=_BoundedTarInfo)
     except (tarfile.TarError, OSError, EOFError) as e:
         raise UnsafeArchiveError(f"not a readable tar archive: {archive.name}: {e}") from e
     with tf:
