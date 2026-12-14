@@ -422,8 +422,8 @@ assumption: `desktop/scripts/os_floor.py` reads Mach-O `LC_BUILD_VERSION`/`LC_VE
 version needs, PE version fields and wheel platform tags. The values are stated once, in
 `desktop/platform-minimums.json` (equal to #38's `packaging/components/platform-policy.json`, which
 becomes the single source when it merges), and `tests/test_platform_minimums.py` keeps every
-statement equal to it: `tauri.conf.json` `minimumSystemVersion`, `build_solvers.py`, the release
-runners, the Linux Dockerfile, the release notes and this document.
+statement equal to it: `tauri.conf.json` `minimumSystemVersion`, `build_solvers.py`, the Linux
+build container (the Dockerfile), the release notes and this document.
 
 Measured 2026-12-10 (macOS: arm64 builds on this host; Linux: aarch64 build in the Ubuntu 22.04
 baseline container; Windows: the locked wheels and CPython for `x86_64-pc-windows-msvc`):
@@ -434,7 +434,7 @@ baseline container; Windows: the locked wheels and CPython for `x86_64-pc-window
 | WebView | system WKWebView | WebKitGTK 4.1, the system's (deb/rpm dependency) | WebView2 ≥ 110: Windows 10 or later |
 | CPython 3.13 (python-build-standalone) | 11.0 | ≤ 2.34 | PE fields ≤ 6.2 |
 | Wheels | 11.0 (most), 12.0 (pyarrow), 14.0 (numpy, scipy) | ≤ 2.34; libstdc++ `GLIBCXX_3.4.22` | PE fields ≤ 6.0 |
-| AeroForge native extension | 11.0 | 2.34 | (built on the runner) |
+| AeroForge native extension | 11.0 | 2.34 | (built on the Windows build machine) |
 | XFOIL/AVL (`build_solvers.py`, GCC runtime linked statically) | **26.0**: every object in Homebrew GCC 16.2's `libgfortran.a` and `libquadmath.a` (its `libgcc.a`: 11.0) | ≤ the build host (2.35 on the baseline) | not built yet |
 | Solver component payloads (#38) | **26.0** (same GCC runtime) | **2.38** (`gcc:14` build image) | — |
 | **Minimum (maximum of the above)** | **macOS 26.0** | **glibc 2.38** | **Windows 10** |
@@ -555,11 +555,13 @@ that this section used to describe was removed; it had been superseded by the lo
    `SHA256SUMS`). Without keys the run prints an **UNSIGNED ARTIFACTS** banner; the draft can be
    signed later with `sign_release.py --tag`.
 6. **`--publish`** (maintainer only): a **draft** release (prerelease for `-beta`/`-rc`) with every
-   asset. It never publishes the draft.
+   asset. It never publishes the draft, and it refuses to create one without a passing lifecycle
+   report of this commit (`--lifecycle-report`) or an explicit `--skip-lifecycle REASON`, which is
+   written into the draft's release notes (`docs/release.md`, "The lifecycle gate").
 
-The lifecycle test (§6.2) is not part of `scripts/release.sh` (it needs two release builds of its
+The lifecycle test (§6.2) is not run by `scripts/release.sh` (it needs two release builds of its
 own); the maintainer runs it on macOS 26 and in the Windows VM before publishing
-(`docs/release/process.md`, "Checklist before publishing").
+(`docs/release/process.md`, "Checklist before publishing") and passes its report to `--publish`.
 
 ### 5.3 Maintainer approval gate (works on every plan)
 - The pipeline only ever creates a **draft** release. Drafts are visible only to users with write

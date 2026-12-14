@@ -110,6 +110,17 @@ def record(sid: str, name: str, ok: bool, evidence: Any) -> None:
     say(f"{'PASS' if ok else 'FAIL'} {sid} {name}: {json.dumps(evidence, default=str)[:400]}")
 
 
+def source_state() -> dict[str, Any]:
+    """The commit the test versions are built from and whether the tree was clean: the release's
+    lifecycle gate (scripts/release/release_tools.py lifecycle-report) accepts a report only for
+    the release commit, built from a clean tree."""
+    def git(*a: str) -> str:
+        return subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True,
+                              check=False).stdout.strip()
+    return {"commit": git("rev-parse", "HEAD") or None,
+            "tree_clean": git("status", "--porcelain", "--untracked-files=normal") == ""}
+
+
 def run(cmd: list[str], **kw: Any) -> subprocess.CompletedProcess:
     say("$ " + " ".join(str(c) for c in cmd)[:300])
     return subprocess.run(cmd, check=True, **kw)
@@ -404,7 +415,8 @@ class WinDriver:
     NOT YET EXERCISED (no Windows desktop build has been run; the hosted Windows runners run the
     Python tests only): written against Tauri's NSIS template behaviour
     (per-user install under %LOCALAPPDATA%, HKCU uninstall key named after the product, silent
-    mode ``/S``, uninstaller ``uninstall.exe``). The workflow / VM run is its first execution.
+    mode ``/S``, uninstaller ``uninstall.exe``). Its first execution will be the release build's
+    lifecycle run on the maintainer's Windows VM (docs/release.md, "Windows build").
     """
 
     kind = "windows"
@@ -1227,7 +1239,8 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     say(f"work directory (THROWAWAY keys inside; deleted at the end unless --keep): {work}")
     report: dict[str, Any] = {"host": f"{platform.system()} {platform.machine()} {platform.release()}",
-                              "versions": {"n": N, "n1": N1}, "stages": sorted(stages)}
+                              "versions": {"n": N, "n1": N1}, "stages": sorted(stages),
+                              "only": args.only, **source_state()}
     try:
         if "build" in stages:
             keys = work / "keys"

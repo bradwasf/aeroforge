@@ -153,8 +153,9 @@ announced in a GitHub security advisory and the release notes of the release tha
 Dependency advisories are checked by the local gate `scripts/check.sh` (cargo-deny for both Cargo
 workspaces, pip-audit). Dependabot (`.github/dependabot.yml`) opens grouped version-update pull
 requests once a month for the GitHub Actions, Cargo (both workspaces), Python (`uv.lock`) and npm
-(`web/`, `desktop/`) dependencies; like any pull request, they are merged only after the local
-gate passes.
+(`web/`, `desktop/`) dependencies. Minor and patch updates are grouped apart from major updates,
+with one pull request per group and per directory. Like any pull request, they are merged only
+after the local gate passes.
 
 Scope note: AeroForge is for engineering analysis, design, simulation and education. Civil and
 military airframes may be analysed as aircraft. Weapon guidance, targeting, interception, fire

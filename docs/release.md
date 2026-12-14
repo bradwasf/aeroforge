@@ -13,20 +13,21 @@ cloud. Background, keys and approval: [release/README.md](release/README.md),
 
 ```
 scripts/release.sh [--tag vX.Y.Z] [--gate-log FILE] [--targets LIST] [--import DIR]...
-                   [--components-bundle FILE] [--sign | --no-sign] [--publish]
+                   [--components-bundle FILE] [--sign | --no-sign]
+                   [--publish (--lifecycle-report FILE | --skip-lifecycle REASON)]
                    [--plan] [--test-key [--no-gate]] [--dist DIR] [--force] [--keep-work]
 ```
 
 | Step | What happens | Stops the run when |
 |---|---|---|
-| 1. Preflight | `uv sync` (all extras and groups, from the lock); clean working tree; the tag exists **locally** and points at `HEAD`; the tag equals `v` + `VERSION` and VERSION = `Cargo.toml` = `pyproject.toml` (PEP 440 spelling) = `tauri.conf.json` (read directly by `scripts/release/release_tools.py versions`), plus `scripts/version.py check` (every other location, lock files included); `docs/release/notes/<version>.md`; `desktop/updater/pubkey.txt`; issue #60's bundling check; a components bundle when the component manager is in the tree; `THIRD_PARTY_NOTICES.md` up to date (`generate_notices.py --check`); key paths exist if given; each `--import` directory's build metadata (`release_tools.py import-dir`: version, the tag's commit, clean tree, components bundle), also with `--plan`; with `--publish`, the tag on `origin` at `HEAD` (`release_tools.py remote-tag`, checked again before the upload) | anything fails (all failures are listed first) |
+| 1. Preflight | `uv sync` (all extras and groups, from the lock); clean working tree; the tag exists **locally** and points at `HEAD`; the tag equals `v` + `VERSION` and VERSION = `Cargo.toml` = `pyproject.toml` (PEP 440 spelling) = `tauri.conf.json` (read directly by `scripts/release/release_tools.py versions`), plus `scripts/version.py check` (every other location, lock files included); `docs/release/notes/<version>.md`; `desktop/updater/pubkey.txt`; issue #60's bundling check; a components bundle when the component manager is in the tree; `THIRD_PARTY_NOTICES.md` up to date (`generate_notices.py --check`); key paths exist if given; each `--import` directory's build metadata (`release_tools.py import-dir`: version, the tag's commit, clean tree, components bundle), also with `--plan`; each `--lifecycle-report FILE` (`release_tools.py lifecycle-report`: a complete, passing `lifecycle_test.py` run on this commit from a clean tree, checked again before the upload); with `--publish`, the tag on `origin` at `HEAD` (`release_tools.py remote-tag`, checked again before the upload) | anything fails (all failures are listed first); `--publish` without `--lifecycle-report` or `--skip-lifecycle REASON` stops at once |
 | 2. Licence report | `scripts/license_audit.py --output dist/<tag>/meta/python-licenses.json` | the audit fails |
 | 3. Gate | the full `scripts/check.sh`, run through `scripts/release/gate.sh` (log in `dist/<tag>/logs/gate.log`), or `--gate-log FILE`. `gate.sh` clears `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` and `PYTEST_DISABLE_PLUGIN_AUTOLOAD`, which change what pytest runs, and its log says so (`# pytest-env: cleared`) | the gate fails, or the log is not a passing full gate of this exact commit |
 | 4. Builds | each target from a fresh `git archive` of the tag, with `scripts/release/build_target.sh` | a build fails (its log is named) |
 | 5. Artifacts | per-target outputs collected into `dist/<tag>/assets`; `make_release.py --unsigned` writes `latest.unsigned.json`, the notes copy and `SHA256SUMS`; `release_tools.py verify-sums` re-checks that `SHA256SUMS` covers the directory exactly | two targets produce the same file name, or the sums do not verify |
 | 6. Source SBOMs | `scripts/generate_sbom.sh` into `dist/<tag>/meta/sbom-source` if `cargo-cyclonedx` is installed; otherwise a warning (the per-installer SBOMs are in the assets either way) | — |
 | 7. Signing | only with keys the maintainer supplies now (below); otherwise a loud **UNSIGNED ARTIFACTS** banner | a given key does not work or the result does not verify |
-| 8. Report | `dist/<tag>/meta/REPORT.txt`: commit, gate, bundling check, targets built and not built, signing state, every asset with size and SHA-256 | — |
+| 8. Report | `dist/<tag>/meta/REPORT.txt`: commit, gate, lifecycle test (passed, or skipped with the reason), bundling check, targets built and not built, signing state, every asset with size and SHA-256 | — |
 | 9. `--publish` | a **draft** release, after you type the tag to confirm (below) | anything is not as expected |
 
 Output (`dist/` is git-ignored):
@@ -218,7 +219,10 @@ due.
 4. Check the plan: `scripts/release.sh --plan [--gate-log …]`.
 5. Build: `scripts/release.sh [--gate-log …] [--import /path/to/aeroforge-win]`, with the signing
    variables set if you sign now. Read `dist/vX.Y.Z/meta/REPORT.txt`.
-6. Publish a draft (maintainer only, below), then follow release/process.md "Approval": download the
+6. On macOS (and on the Windows VM), in a clean checkout at the tag, run the update lifecycle test
+   and keep its report: `uv run --locked python desktop/scripts/lifecycle_test.py --report
+   /tmp/lifecycle-vX.Y.Z.json` (release/testing.md). `--publish` needs it (below).
+7. Publish a draft (maintainer only, below), then follow release/process.md "Approval": download the
    draft into a new directory, `verify_release.py` (with `--sums-pubkey aeroforge-sums.pub` when
    `SHA256SUMS.minisig` is there), smoke-install, publish by hand.
 
@@ -227,14 +231,50 @@ due.
 By default nothing leaves the machine. `--publish` is opt-in and creates only a **draft**:
 
 1. Push the tag yourself: `git push origin vX.Y.Z`. The script never creates or pushes a tag.
-2. `scripts/release.sh --publish [--gate-log …] [...]` builds as usual, then:
+2. `scripts/release.sh --publish --lifecycle-report lifecycle.json [--gate-log …] [...]` builds as
+   usual, then:
    - refuses a `--test-key` build, a missing terminal, a logged-out `gh`, a tag that is not on
-     `origin` at this commit, and a tag that already has a release;
+     `origin` at this commit, a lifecycle report that no longer verifies, and a tag that already
+     has a release;
    - shows the tag, commit, title, notes, signing state and every file with its size and SHA-256;
    - asks you to **type the tag**; anything else stops without uploading;
    - runs `gh release create vX.Y.Z --draft --verify-tag [--prerelease] --title … --notes-file … dist/vX.Y.Z/assets/*`.
 3. The draft is visible only to people with write access. The script never publishes it
    (`gh release edit --draft=false` is yours to run after the checks in release/process.md).
+
+### The lifecycle gate
+
+The removed CI workflow created the draft only after its lifecycle job had passed. `--publish`
+keeps that rule locally. It needs one of these:
+- `--lifecycle-report FILE`: the JSON report of
+  `uv run --locked python desktop/scripts/lifecycle_test.py --report FILE` (release/testing.md),
+  run in one go (stages build, prepare and run; no `--only`) in a clean checkout at the release
+  commit, with no failed case. The report records the commit and whether the tree was clean. A
+  split run (build machine plus VM guest) does not qualify, because the guest has no checkout.
+  Give `--lifecycle-report` once per platform you ran (macOS, and Windows on the VM).
+- `--skip-lifecycle "REASON"`, which states why the test was not run. The reason is added to the
+  draft's release notes, under "Release checks", and to `REPORT.txt`. The committed notes file is
+  not changed.
+
+### Known gaps against the removed CI workflow
+
+- **No x86_64 macOS build.** `macos-x64` is listed as not built (the plan's `skip` line). An Intel
+  Mac, or an x86_64 Rust toolchain with Homebrew GCC under Rosetta, would be needed; no script
+  does this yet. A release without it has no `darwin-x86_64` entry in `latest.json`, and Intel
+  Macs get no installer or update.
+- **cargo-deny is not pinned.** The gate runs whatever `cargo deny` is on `PATH` (0.22.2 on the
+  maintainer's machine, 2026-12-14). The repository has no tools manifest to pin it in:
+  `rust-toolchain.toml` pins only Rust itself. Install a fixed version with
+  `cargo install --locked cargo-deny@<version>`, and note it in the release report when it
+  changes. The advisory database it fetches is current at gate time either way.
+- **Shared caches, not a clean runner.** The local builds start from a fresh `git archive` of the
+  tag. They reuse the machine's caches, though: Cargo's registry, uv's and npm's caches, the Docker
+  image and `.tools/dl`. A CI runner started empty each time. What comes out of the caches is still
+  checked against the lock files (`Cargo.lock` checksums, `uv.lock` hashes, `package-lock.json`
+  integrity, the SHA-256 pins of `.tools/dl`). But a tool installed on the machine and not pinned
+  anywhere (cargo-deny, cargo-cyclonedx, gh, Docker itself) can differ between releases, and the
+  bundles are not yet shown to be bit-reproducible (`sign_release.py --compare` reports
+  differences).
 
 ## Test builds and the dry run
 

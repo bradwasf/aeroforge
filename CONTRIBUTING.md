@@ -20,9 +20,13 @@ agreement (CLA)**: you keep your copyright, and no one receives rights beyond th
 [`licenses/data-and-models.md`](licenses/data-and-models.md) records the licence of each kind of
 non-code material.
 
-Every commit must carry a `Signed-off-by:` line certifying the
-[Developer Certificate of Origin 1.1](https://developercertificate.org) (DCO): that you wrote the
-change, or otherwise have the right to submit it under the licence above. Sign off with
+Every commit contributed by someone other than the maintainer must carry a `Signed-off-by:` line
+certifying the [Developer Certificate of Origin 1.1](https://developercertificate.org) (DCO): that
+you wrote the change, or otherwise have the right to submit it under the licence above. A sign-off
+is a personal legal statement, so only the person who certifies it may add it: nobody adds one
+on someone else's behalf, and that includes tools and AI agents. The maintainer's own commits
+need none: the maintainer owns what they write, and the commit records its authorship. Commits
+already in the project's history are not signed off retroactively. Sign off with
 `git commit -s`, which adds `Signed-off-by: Your Name <your.address>` from your git `user.name`
 and `user.email` (any address you are willing to publish in the history, such as GitHub's
 `noreply` address). To sign off commits you already made: `git rebase --signoff origin/main`,

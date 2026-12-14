@@ -20,7 +20,7 @@ sys.path.insert(0, str(DESKTOP / "scripts"))
 import os_floor  # noqa: E402
 
 M = json.loads((DESKTOP / "platform-minimums.json").read_text())
-#: glibc of the Ubuntu LTS releases a Linux release runner can be (GitHub-hosted runners)
+#: glibc of the Ubuntu LTS releases the Linux build container can be based on
 UBUNTU_GLIBC = {"22.04": "2.35", "24.04": "2.39"}
 
 

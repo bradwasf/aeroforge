@@ -13,7 +13,7 @@
 # slow and not network"), in 3 shards of test files so each job stays well inside its timeout on
 # a 2-vCPU runner. The suite jobs are continue-on-error: their failures are listed for triage
 # and do not fail the run, whose conclusion is the gates'.
-# The suite jobs also install Node.js (the version release.yml builds with) so that step 4
+# The suite jobs also install Node.js (major 24, as the local release build: desktop/docker/Dockerfile) so that step 4
 # installs the web dependencies with npm ci from web/package-lock.json: the C18 live checks
 # start a real Vite dev server.
 #
@@ -157,7 +157,7 @@ jobs:
           # build fragments and the reports pin (git merge-base, git show <commit>:<path>)
           fetch-depth: 0
 
-      # Node.js for step 4's npm ci in web/ (engines: node >= 22; 24 as in release.yml)
+      # Node.js for step 4's npm ci in web/ (engines: node >= 22; 24 as in the local release build)
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"

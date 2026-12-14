@@ -247,6 +247,99 @@ def test_release_sh_checks_imports_and_the_remote_tag_in_preflight() -> None:
     assert not any("ls-remote" in ln for ln in code)  # one implementation: release_tools.py
 
 
+# --- the lifecycle gate (release.sh --publish; review of the repo-policy change) ---------------
+
+
+def _lifecycle(commit: str = SHA, **over) -> str:
+    r = {"host": "Darwin arm64", "versions": {"n": "0.0.1", "n1": "0.0.2"},
+         "stages": ["build", "prepare", "run"], "only": "", "commit": commit, "tree_clean": True,
+         "results": [{"id": "L1", "name": "update", "pass": True, "evidence": {}},
+                     {"id": "L2", "name": "tampered", "pass": True, "evidence": {}}],
+         "passed": 2, "failed": 0}
+    r.update(over)
+    return json.dumps(r)
+
+
+def test_a_complete_passing_lifecycle_report_of_the_commit_is_accepted() -> None:
+    assert rt.lifecycle_report_errors(_lifecycle(), SHA) == []
+
+
+@pytest.mark.parametrize(("over", "needle"), [
+    ({"commit": "f" * 40}, "not '0123"),
+    ({"commit": None}, "not '0123"),
+    ({"tree_clean": False}, "uncommitted"),
+    ({"stages": ["run"]}, "not all of"),
+    ({"only": "L1"}, "--only"),
+    ({"results": [{"id": "L1", "pass": True}, {"id": "L7", "pass": False}], "passed": 1, "failed": 1},
+     "L7"),
+    ({"results": [], "passed": 0, "failed": 0}, "no results"),
+    ({"failed": 0, "passed": 5}, "counts do not match"),
+])
+def test_lifecycle_report_refusals(over: dict, needle: str) -> None:
+    errs = rt.lifecycle_report_errors(_lifecycle(**over), SHA)
+    assert errs and any(needle in e for e in errs), errs
+
+
+def test_a_report_that_is_not_a_lifecycle_report_is_refused() -> None:
+    assert rt.lifecycle_report_errors("EXIT=0", SHA) and rt.lifecycle_report_errors("[]", SHA)
+
+
+def test_the_lifecycle_test_records_the_commit_and_a_clean_tree() -> None:
+    """The report ties the run to a commit: lifecycle_test.py records HEAD and whether the tree
+    was clean (it builds the test versions from the working tree)."""
+    spec = importlib.util.spec_from_file_location("lifecycle_test_rt", REPO / "desktop/scripts/lifecycle_test.py")
+    lt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lt)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True,
+                          check=True).stdout.strip()
+    st = lt.source_state()
+    assert st["commit"] == head and isinstance(st["tree_clean"], bool)
+    src = (REPO / "desktop/scripts/lifecycle_test.py").read_text(encoding="utf-8")
+    assert '"only": args.only, **source_state()' in src
+
+
+def test_a_skipped_lifecycle_test_is_written_into_the_release_notes(tmp_path: Path) -> None:
+    notes = "# AeroForge 1.2.0\n\nChanges.\n"
+    assert rt.release_notes(notes, None) == notes
+    out = rt.release_notes(notes, "  Windows VM\nunavailable  ")
+    assert out.startswith(notes.rstrip("\n"))
+    assert out.endswith("was **not run** for this release. Reason given by the maintainer: "
+                        "Windows VM unavailable\n")
+    with pytest.raises(ValueError, match="needs a reason"):
+        rt.release_notes(notes, " ")
+    f = tmp_path / "n.md"
+    f.write_text(notes, encoding="utf-8")
+    assert rt.main(["release-notes", "--notes", str(f), "--out", str(tmp_path / "o.md"),
+                    "--skip-lifecycle", "no VM"]) == 0
+    assert "Reason given by the maintainer: no VM" in (tmp_path / "o.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("args", "needle"), [
+    (["--publish"], "--publish needs the update lifecycle test"),
+    (["--publish", "--skip-lifecycle", "  "], "--skip-lifecycle needs a reason"),
+    (["--publish", "--lifecycle-report", "r.json", "--skip-lifecycle", "x"], "exclude each other"),
+])
+def test_release_sh_publish_refuses_without_the_lifecycle_test(args: list[str], needle: str) -> None:
+    """The removed CI workflow created the draft only after its lifecycle job passed. Locally,
+    --publish refuses at once (exit 2, before any check, build or upload) unless it is given a
+    lifecycle report or an explicit reason to skip it."""
+    r = subprocess.run([bash(), "scripts/release.sh", *args], cwd=REPO, capture_output=True, text=True)
+    assert r.returncode == 2 and needle in r.stderr, (r.returncode, r.stderr)
+
+
+def test_release_sh_checks_lifecycle_reports_in_preflight_and_before_the_draft() -> None:
+    pre = _release_sh_preflight()
+    assert sum('"$TOOLS" lifecycle-report' in ln for ln in pre) == 1
+    code = _code_lines(REPO / "scripts/release.sh")
+    later = code[len(pre):]
+    i = next(i for i, ln in enumerate(later) if '"$TOOLS" lifecycle-report' in ln)
+    j = next(i for i, ln in enumerate(later) if "gh release create" in ln)
+    k = next(i for i, ln in enumerate(later) if '"$TOOLS" release-notes' in ln)
+    assert i < j and k < j
+    assert '--notes-file "$notes_file"' in " ".join(later[j:j + 3])
+    assert any('echo "lifecycle:    $lifecycle_state"' in ln for ln in code)  # in REPORT.txt
+
+
 # --- the tag on origin (release.sh --publish; issue #83) ----------------------------------------
 
 

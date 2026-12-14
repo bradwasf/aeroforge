@@ -1,5 +1,5 @@
 # Linux test environment for the desktop shell (docs/design/desktop-updater.md §6.3).
-# Ubuntu 22.04 (glibc 2.35) = the Linux release baseline, as the release runners. The stated
+# Ubuntu 22.04 (glibc 2.35) = the Linux release baseline (the local Linux release build). The stated
 # minimum is glibc 2.38 (desktop/platform-minimums.json, the highest floor measured on what we
 # ship); the build host is the newest maintained Ubuntu LTS that is not newer than that floor
 # (24.04 has 2.39; no maintained image has exactly 2.38). The run-tests.sh "OS floor" stage
