@@ -19,7 +19,9 @@ from aeroforge.mcp.server import _screen_line, _ScreenedLines
 
 PARSE = {"code": -32700, "message": "Parse error"}
 INVALID = {"code": -32600, "message": "Invalid Request"}
-DEEP = "[" * 5000 + "]" * 5000  # valid JSON, deeper than the SDK's parser reads
+# valid JSON, deeper than the SDK's parser reads (about 200 levels) and well within what
+# json.loads reads on every platform (its C scanner's limit is lower on Windows)
+DEEP = "[" * 500 + "]" * 500
 
 
 def _screened(line: str) -> tuple[bool, dict | None]:
@@ -87,6 +89,14 @@ def test_a_request_with_an_invalid_id_is_refused_not_taken_as_a_notification(rid
 def test_a_batch_is_refused_with_one_invalid_request(line):
     assert _screened(line + "\n") == (False, _invalid(
         None, "JSON-RPC batches are not supported"))
+
+
+def test_valid_json_too_deep_for_the_sdk_is_never_a_parse_error():
+    # issue #183 review: 5 000 nested arrays are valid JSON: -32600 with a null id, whether
+    # json.loads reads it (a batch) or not (too deeply nested: Windows)
+    forward, reply = _screened("[" * 5000 + "]" * 5000 + "\n")
+    assert not forward and reply is not None
+    assert reply["id"] is None and reply["error"]["code"] == -32600
 
 
 def test_a_line_too_deep_to_read_is_an_invalid_request():
