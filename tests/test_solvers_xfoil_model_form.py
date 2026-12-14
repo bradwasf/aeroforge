@@ -19,6 +19,7 @@ from aeroforge.solvers import SolverInputError
 from aeroforge.solvers.aero.xfoil import (
     _NORM_TOL,
     BENCHMARK_SETTINGS,
+    LADSON_MODEL_FORM,
     MODEL_FORM,
     XfoilAdapter,
     model_form_flags,
@@ -136,15 +137,17 @@ def test_chord_two_input_gives_the_unit_chord_polar_with_a_warning():
 def test_manifest_model_form_entries_are_sourced_and_regime_bounded():
     man = ADAPTER.manifest
     assert man.model_form_uncertainty == MODEL_FORM
-    assert {m.metric for m in MODEL_FORM} == {"cl_alpha", "cd_min", "cl_max"}
-    for m in MODEL_FORM:
+    # the Ladson (NACA 0012) entries; the Eppler 387 ones (#202): test_xfoil_e387_model_form.py
+    assert MODEL_FORM[:len(LADSON_MODEL_FORM)] == LADSON_MODEL_FORM
+    assert {m.metric for m in LADSON_MODEL_FORM} == {"cl_alpha", "cd_min", "cl_max"}
+    for m in LADSON_MODEL_FORM:
         assert "TM-4074" in m.benchmark and m.n_cases >= 2
         assert m.rel_error_lo <= m.rel_error_hi
         assert {b.variable for b in m.regime} == {"reynolds", "mach", "alpha"}
         json.dumps(m.to_json_dict())
     # the all-Re envelope of each metric contains its sub-bands
     for metric in ("cl_alpha", "cl_max"):
-        ms = [m for m in MODEL_FORM if m.metric == metric]
+        ms = [m for m in LADSON_MODEL_FORM if m.metric == metric]
         env = max(ms, key=lambda m: m.n_cases)
         assert all(env.rel_error_lo <= m.rel_error_lo and m.rel_error_hi <= env.rel_error_hi
                    for m in ms)

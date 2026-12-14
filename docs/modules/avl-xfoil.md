@@ -51,6 +51,23 @@ Patches:
   back over the end-of-file marker before appending to a polar save file. Without it,
   gfortran's runtime aborts PACC appends with "Sequential READ or WRITE not allowed after
   EOF marker".
+- `patches/xfoil/0002-plnumbabs-nonfinite-number.patch`: plotlib's `PLNUMBABS` (plt_font.f)
+  returns without drawing when the number is not finite. Its digit-count loop divides by 10
+  until the value is below 10, which never happens for Infinity. XFOIL labels its plot after
+  every viscous iteration, so a diverged point (`CD = Infinity`) hung the process (#200).
+  LGPL-2.0-or-later, the licence of the file it patches. It changes only plotting: converged
+  polars are byte-identical with and without it.
+- `scripts/build_xfoil.sh` pins every file above by SHA-256 (`PATCH_SHA256`), as it pins the
+  tarball, and stops on a mismatch or an unpinned patch. It writes `bin/xfoil-build.txt`
+  beside the binary: the tarball and each patch applied, with its SHA-256
+  (`xfoil.build_record(exe)` reads it). The component packager does not copy it into the
+  payload yet; the tests treat a binary without a record as lacking 0002.
+- **Which builds carry 0002.** Source builds made with this script. The shipped XFOIL
+  component, revision 1 (recipe e649fd1d), predates 0002 and has no build record; it gets the
+  patch at its next rebuild. Until then the E387 hang of #200 is handled by the CPU limit
+  (below): the diverging point is stopped and flagged, and the rest of the polar is kept.
+  The tests that depend on the patch read the build record and, when the binary in use does
+  not list 0002 with the in-repo SHA-256, assert that behaviour instead.
 
 Licences: GPL-2.0-or-later programs, used strictly as separate programs through files and
 stdin. They are never linked and the binaries are not redistributed. See
@@ -569,6 +586,21 @@ The regime of each row is checked on every run (`benchmark_point`).
 - Points that still fail are reported as **NaN** with `converged = False`, a class in
   `nonconvergence`, the flag `xfoil.not_converged` (`unconverged`) and a warning.
   Unconverged values are never returned.
+- A point that never returns (#200): `RunLimits.cpu_seconds` applies to each XFOIL process.
+  When it stops one, the converged points already in its polar file are kept, the point it
+  was solving gets the class `stopped_by_cpu_limit` and the flag `xfoil.point_timeout`
+  (`unconverged`), and the rest of the sweep runs in a fresh process restarted at the
+  branch's last converged α. That point is not retried. `RunLimits.timeout_s` still bounds
+  the whole run and raises `SolverTimeoutError`. Without a CPU limit, nothing stops a point
+  early.
+- **Worst case.** Each hanging point now costs up to `cpu_seconds` of CPU before its process
+  is stopped, so a sweep with many such points can run until `timeout_s` (the `RunLimits`
+  default is 600 s; the E387 verification uses 900 s) and then raise `SolverTimeoutError`,
+  which loses the converged points too. Before #200 the first hang failed the polar after
+  `cpu_seconds` (30 s in the E387 verification) with `SolverError`. A partial result
+  on wall timeout is not returned: the registry checks the deadline again after the run, and
+  the result would be cached although it depends on machine load. The one hang known in XFOIL 6.99 is removed by patch 0002 (above), in builds
+  that carry it.
 - `retried` marks points that converged only in the retry pass.
 - `naca_coordinates(designation, npan)` returns XFOIL-generated ordinates. They are used for
   AVL `AFILE`s.
@@ -591,6 +623,8 @@ carries:
   * `isolated`: converged points on both sides;
   * `post_cl_max`: beyond the c_l extreme of its branch;
   * `beyond_converged_range`: nothing converged further out and no extremum yet;
+  * `stopped_by_cpu_limit`: the process was stopped by the CPU limit while it solved the
+    point (above);
 * the flag `xfoil.not_converged` (status `unconverged`), which lists the classes.
 
 ### Model-form uncertainty
@@ -600,19 +634,37 @@ carries:
   (XFOIL / experiment − 1), the regime (Re, M, α), the solver conditions and the number of
   cases. The bands are envelopes of the compared blocks, not statistical intervals, and say
   nothing about other airfoils.
+- It also holds the Eppler 387 against McGhee, Walker, Millard, NASA TM-4062 Table B1 (#202):
+  one entry per metric (cl_α, cl at α = 0, mean cm, cd, cl_max) and Reynolds block
+  (R = 100 000, 200 000, 300 000, 460 000, each at the block's Mach number 0.03, 0.06, 0.09,
+  0.13). One block per entry, so each band is that block's error rounded outward to 0.1 %
+  (for cd, the range over the block's points), not an envelope. Measured by
+  `tests/verify_avl_xfoil_e387.py`, which also checks that the re-measured errors lie in the
+  bands. The pre-registered tolerances of that comparison hold at R = 200 000 only.
+- The airfoil selects the benchmark (`airfoil_identity`): a NACA designation is
+  `naca<digits>`; coordinate input is the Eppler 387 only if, after the adapter's
+  normalisation, it has the same points as the TM-4062 design ordinates within 5e-6 chord
+  (half their printed resolution). The same shape given by other points is panelled from a
+  different spline and counts as another airfoil. A benchmark's entries never apply to
+  another airfoil.
 - Each polar's `settings["model_form_uncertainty"]` lists the entries whose regime contains
   the run. `flags`:
-  - `xfoil.outside_benchmark_regime` (`unvalidated`, all outputs): another airfoil or
-    coordinate input, other paneling, Ncrit, forced transition, inviscid, or Re/M outside the
-    compared values. This includes M = 0, the default; the experiment is at M 0.15.
-  - `xfoil.quantity_not_benchmarked` (`unvalidated`): cm, cdp and transition locations.
-  - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3°.
+  - `xfoil.outside_benchmark_regime` (`unvalidated`, all outputs): an airfoil that is neither
+    benchmark's, other paneling, Ncrit, forced transition, inviscid, or Re/M outside the
+    compared values of that airfoil's benchmark. For the NACA 0012 this includes M = 0, the
+    default; that experiment is at M 0.15. For the Eppler 387, any (Re, M) other than one of
+    the four blocks.
+  - `xfoil.quantity_not_benchmarked` (`unvalidated`): cm, cdp and transition locations
+    (NACA 0012); cdp and transition locations (Eppler 387, whose cm was compared).
+  - `xfoil.alpha_outside_benchmarked_range`: cl, cd at |α| > 4.3° (NACA 0012); cl, cd, cm
+    outside the block's compared α range within −2…4° (Eppler 387).
 
 ## Limitations
 - AVL is inviscid and linear: no stall, induced drag only (no profile drag polars declared).
   Bodies are not modelled.
 - XFOIL is 2-D and steady. The manifest's model-form bands cover only NACA 0012 at M 0.15
-  (above); other inputs are flagged `xfoil.outside_benchmark_regime`. Isolated convergence failures
+  and the Eppler 387 at the four TM-4062 blocks (above); other inputs are flagged
+  `xfoil.outside_benchmark_regime`. Isolated convergence failures
   occur even in the attached range; they are reported, never filled in.
 - The AVL lattice study needs lattice counts divisible by 4 and ≈ 60–70 % more run time
   (above).

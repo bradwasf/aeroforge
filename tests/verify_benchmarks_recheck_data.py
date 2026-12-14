@@ -419,6 +419,23 @@ def _pre_fix_names(directory: str) -> set[str]:
     return set(out.split())
 
 
+#: Corrections made to the re-checked records since, each with its issue: (file, pre-fix bytes,
+#: current bytes). #187: TN 1270 Table II prints C_Dmin of wing 2.5-8-44,16 as "0.0090".
+LATER_CORRECTIONS = {
+    "neely-tn1270.first-read.txt": (
+        b"reynolds_e6 4.32\ncd_min .0090\n",
+        b"reynolds_e6 4.32\n# cd_min corrected 2026-12-14 (issue #187): first read as \".0090\"; "
+        b"the page prints \"0.0090\" with\n# a leading zero, like the other first-row entries "
+        b"(500 dpi render of PDF p.16, the file whose\n# SHA-256 the case records). Value and "
+        b"printed precision are unchanged.\ncd_min 0.0090\n"),
+}
+#: The same corrections in the case entries: (case, dataset, value name) -> (pre-fix, current)
+#: as_printed; the value is unchanged.
+LATER_ENTRY_CORRECTIONS = {
+    ("neely1947.wing-2.5-8-44.16", "w2.5-8-44.16.smooth", "cd_min"): (".0090", "0.0090"),
+}
+
+
 def test_r8c_transcription_records_are_byte_identical_to_pre_fix():
     tdir = BENCH / "transcription"
     rechecked = _pre_fix_names("validation/benchmarks/transcription")
@@ -426,7 +443,12 @@ def test_r8c_transcription_records_are_byte_identical_to_pre_fix():
     assert {f.name for f in tdir.iterdir()} == rechecked | LATER_TRANSCRIPTION_FILES
     for name in sorted(rechecked):
         f = tdir / name
-        assert f.read_bytes() == _git_show(PRE_FIX, f.relative_to(ROOT).as_posix()), f.name
+        old = _git_show(PRE_FIX, f.relative_to(ROOT).as_posix())
+        if name in LATER_CORRECTIONS:
+            before, after = LATER_CORRECTIONS[name]
+            assert old.count(before) == 1, name
+            old = old.replace(before, after)
+        assert f.read_bytes() == old, f.name
 
 
 def _entries(case: dict) -> dict:
@@ -461,7 +483,12 @@ def test_r8d_e_values_and_sources_unchanged_by_the_migration():
         old = json.loads(_git_show(PRE_FIX, path))
         assert old["schema"] == "aeroforge.benchmark-case/1"
         assert c["schema"] == "aeroforge.benchmark-case/2"
-        assert _entries(c) == _entries(old), cid
+        want = _entries(old)
+        for (case_id, ds_id, name), (before, after) in LATER_ENTRY_CORRECTIONS.items():
+            if case_id == cid:
+                assert want[(ds_id, name)][0] == before, (cid, ds_id, name)
+                want[(ds_id, name)] = (after, want[(ds_id, name)][1])
+        assert _entries(c) == want, cid
         assert c["source"] == old["source"], cid
         assert c["geometry"] == _without_deleted_report_citations(old["geometry"]), cid
         n += len(_entries(c))

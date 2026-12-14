@@ -14,14 +14,13 @@ import json
 import random
 
 import _bench_mc_read as R
-import pytest
 
 ROOT = R.ROOT
 
 #: the one documented interpretation: TN 1270 Table II prints "0 0820" (no visible decimal
 #: point); the case value note records the reading 0.0820
 INTERPRETED = {"neely1947.wing-2.5-8-44.16:w2.5-8-44.16.smooth/cl_alpha": ("0 0820", "0.0820")}
-#: as_printed string that differs from the page (value and resolution are unaffected)
+#: as_printed string that differed from the page until #187 (value and resolution unaffected)
 AS_PRINTED_DEFECT = "neely1947.wing-2.5-8-44.16:w2.5-8-44.16.smooth/cd_min"
 
 
@@ -45,11 +44,11 @@ def test_b1_case_sources_are_the_downloaded_pdfs() -> None:
 def test_b2_full_reread_of_scored_sources() -> None:
     """B2: every value of the scored sources (TM-4074 Tables I and IX, Report 586 Table I for
     the four sections, TN 1270 Tables I and II) equals the fresh read character for character
-    (blank ⇔ no value), apart from one documented interpretation and one as-printed string
-    recorded below; the read covers every transcribed entry."""
+    (blank ⇔ no value), apart from one documented interpretation; the read covers every
+    transcribed entry."""
     comps = R.comparisons()
     diffs = [(k, m, t) for k, m, t in comps if m != t]
-    assert {k for k, *_ in diffs} == set(INTERPRETED) | {AS_PRINTED_DEFECT}, diffs
+    assert {k for k, *_ in diffs} == set(INTERPRETED), diffs
     for k, m, t in diffs:
         if k in INTERPRETED:
             assert (m, t) == INTERPRETED[k]
@@ -57,12 +56,10 @@ def test_b2_full_reread_of_scored_sources() -> None:
     assert covered == R.scored_source_entry_count()
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "TN 1270 Table II (PDF p. 16), wing 2.5-8-44,16, C_Dmin experimental is printed '0.0090' "
-    "(checked at 500 dpi; the other first-row entries also keep the leading '0.'); the case "
-    "stores as_printed '.0090'. Value 0.009 and resolution 5e-05 are the same "
-    "(https://github.com/bradwasf/aeroforge/issues/187)"))
 def test_b2_tn1270_cd_min_as_printed_string() -> None:
+    """TN 1270 Table II (PDF p. 16), wing 2.5-8-44,16, C_Dmin experimental is printed '0.0090'
+    (checked at 500 dpi; the other first-row entries also keep the leading '0.'). The case stored
+    '.0090' until https://github.com/bradwasf/aeroforge/issues/187."""
     mine = {k: m for k, m, _ in R.comparisons()}[AS_PRINTED_DEFECT]
     theirs = {k: t for k, _, t in R.comparisons()}[AS_PRINTED_DEFECT]
     assert mine == "0.0090"

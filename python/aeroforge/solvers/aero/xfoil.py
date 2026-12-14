@@ -1,8 +1,9 @@
 """XFOIL 6.99 (M. Drela, H. Youngren) subprocess adapter: 2-D viscous/inviscid airfoil polars.
 
 XFOIL runs as a separate program (GPL-2.0-or-later, built project-locally by
-``scripts/build_xfoil.sh`` with one patch: ``patches/xfoil/0001-…`` lets the polar save file be
-appended under gfortran ≥ 10). Behaviour described below was read from the 6.99 sources
+``scripts/build_xfoil.sh`` with two patches: ``patches/xfoil/0001-…`` lets the polar save file be
+appended under gfortran ≥ 10, ``0002-…`` keeps plotlib from looping forever on a non-finite plot
+label, #200). Behaviour described below was read from the 6.99 sources
 (``xoper.f``, ``xpol.f``, ``xfoil.f`` GETPAN, ``naca.f``) and ``xfoil_doc.txt``.
 
 * **Airfoil**: NACA 4-/5-digit designations use XFOIL's own ``NACA`` generator (``naca.f``,
@@ -23,20 +24,33 @@ appended under gfortran ≥ 10). Behaviour described below was read from the 6.9
   far side, so a retry stays on the branch the sweep followed; #62). A point that still fails is
   a **typed failure**: NaN values, ``converged = False``, a ``nonconvergence`` class
   (:func:`classify_nonconvergence`) and the flag :data:`FLAG_NOT_CONVERGED`.
+* **A point that never returns** (#200): an XFOIL process stopped by ``RunLimits.cpu_seconds``
+  (a per-process limit) loses only the point it was solving. The converged points already in
+  the polar file are kept, that point is reported as not converged with the class
+  ``stopped_by_cpu_limit`` and the flag :data:`FLAG_POINT_STOPPED`, and the rest of the sweep
+  runs in a fresh process, restarted at the last converged α of the branch. It is not
+  retried. The wall-clock limit ``RunLimits.timeout_s`` still bounds the whole run and raises
+  :class:`SolverTimeoutError` when it is exhausted. The one such hang known in XFOIL 6.99 (a
+  plot label of ``CD = Infinity`` that loops forever in plotlib's ``PLNUMBABS``) is removed by
+  ``patches/xfoil/0002-plnumbabs-nonfinite-number.patch``; this path is the safeguard for
+  binaries built without it and for any other point that does not terminate.
 * **Precision**: the polar file has fixed formats (α 3 decimals, CL/CM 4, CD 5); requested α
   are rounded to 0.001° and the rounded values are reported.
 * **Coordinates** are normalised before they are written (:func:`normalise_coordinates`):
   leading edge at the origin, unit chord, Selig order. The transformation is recorded in the
   result settings and a warning is issued when it changed anything.
 * **Model-form uncertainty**: :data:`MODEL_FORM` holds the measured XFOIL
-  vs experiment errors (Ladson, NASA TM-4074, NACA 0012); results outside that compared regime
-  carry an ``unvalidated`` flag.
+  vs experiment errors: Ladson, NASA TM-4074 (XFOIL's NACA 0012, M 0.15, Re 2e6–1.89e7) and
+  McGhee, NASA TM-4062 (Eppler 387 from its design ordinates, four low-Re blocks, #202). The
+  airfoil selects the benchmark (:func:`airfoil_identity`); results outside the compared
+  regimes carry an ``unvalidated`` flag.
 """
 
 from __future__ import annotations
 
 import math
 import os
+import re
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
@@ -80,6 +94,33 @@ EXECUTABLE = "xfoil"
 #: commands, the polar and boundary-layer dump formats). Any other banner is reported
 #: unavailable with its version named.
 SUPPORTED_VERSIONS: tuple[str, ...] = ("6.99",)
+#: Build record written next to the binary by scripts/build_xfoil.sh: the tarball and every
+#: in-repo patch applied, with their SHA-256 (see :func:`build_record`).
+BUILD_RECORD_SUFFIX = "-build.txt"
+#: The patch that makes a NaN boundary layer print as a fixed-width field instead of looping in
+#: the plot library (#200). Builds without it stop the diverging point by the CPU limit.
+NONFINITE_PATCH = "0002-plnumbabs-nonfinite-number.patch"
+
+
+def build_record(exe: Path | str) -> dict[str, str] | None:
+    """In-repo patches the XFOIL binary ``exe`` was built with, as {patch file name: SHA-256},
+    read from the build record scripts/build_xfoil.sh writes beside it. ``None`` when there is
+    no record (a build from before the record existed, or one made another way): which patches
+    such a binary carries is then unknown, and callers must not assume any of them."""
+    exe = Path(exe)
+    rec = exe.with_name(exe.stem + BUILD_RECORD_SUFFIX)
+    try:
+        text = rec.read_text(encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "patch":
+            out[parts[1]] = parts[2]
+    return out
+
+
 #: XFOIL 6.99 array limit for panel nodes (XFOIL.INC: IQX=370).
 MAX_PANEL_NODES = 360
 DEFAULTS: dict[str, Any] = {
@@ -99,9 +140,14 @@ DEFAULTS: dict[str, Any] = {
 #: Typed failure (#62 item 3): points XFOIL did not converge, with their class in
 #: ``nonconvergence``. Status ``unconverged``: the affected values are NaN, never numbers.
 FLAG_NOT_CONVERGED = "xfoil.not_converged"
+#: Points whose XFOIL process was stopped by ``RunLimits.cpu_seconds`` while solving them
+#: (#200): not converged, not retried; the rest of the sweep ran in a fresh process.
+FLAG_POINT_STOPPED = "xfoil.point_timeout"
+#: ``nonconvergence`` class of a point whose process was stopped by the CPU limit (#200).
+STOPPED_CLASS = "stopped_by_cpu_limit"
 #: ``nonconvergence`` classes (from the converged points of the same run, see
-#: :func:`classify_nonconvergence`); ``""`` for a converged point.
-NONCONVERGENCE_CLASSES = ("post_cl_max", "isolated", "beyond_converged_range")
+#: :func:`classify_nonconvergence`, and :data:`STOPPED_CLASS`); ``""`` for a converged point.
+NONCONVERGENCE_CLASSES = ("post_cl_max", "isolated", "beyond_converged_range", STOPPED_CLASS)
 
 POLAR_COLUMNS = ("alpha_deg", "cl", "cd", "cdp", "cm", "top_xtr", "bot_xtr")
 
@@ -285,16 +331,46 @@ def parse_polar(text: str) -> np.ndarray:
 
 
 def _run_xfoil(exe: Path, script: str, workdir: Path, limits: RunLimits, cancel: CancelToken,
-               log_name: str) -> str:
+               log_name: str, *, allow_cpu_limit: bool = False) -> tuple[str, bool]:
+    """Run one XFOIL process. Returns its standard output and whether ``RunLimits.cpu_seconds``
+    stopped it; the latter only with ``allow_cpu_limit`` (otherwise, like every other abnormal
+    end, it raises). Standard output stays buffered by gfortran: a process whose boundary layer
+    has gone NaN can write ~10⁸ bytes of TRCHEK2 messages, which unbuffered output slows by an
+    order of magnitude. The log of a stopped process can therefore lack its last few kB."""
     res = run_subprocess([exe], cwd=workdir, limits=limits, cancel=cancel, stdin_text=script,
                          env={**os.environ, "DISPLAY": ""})
     (workdir / log_name).write_text(res.stdout)
-    raise_for_subprocess(res, "XFOIL", limits)
+    stopped = bool(allow_cpu_limit and limits.cpu_seconds is not None and res.cpu_exceeded
+                   and not (res.cancelled or res.timed_out or res.rss_exceeded))
+    if not stopped:
+        raise_for_subprocess(res, "XFOIL", limits)
     for bad in ("File OPEN error", "Unrecognized", "not recognized"):
         if bad in res.stdout:
             k = res.stdout.index(bad)
             raise SolverError(f"XFOIL reported {bad!r}: …{res.stdout[max(k - 300, 0):k + 300]}")
-    return res.stdout
+    return res.stdout, stopped
+
+
+#: VISCAL's iteration line (xoper.f FORMAT 2020: ``a = F7.3  CL = …``).
+_ITER_ALPHA = re.compile(r"\ba =\s*(-?\d+\.\d+)\s+CL =")
+
+
+def _stopped_alpha(log: str, sequence: Sequence[float], recorded: set[float]) -> float:
+    """The α a process stopped by the CPU limit was solving, from ``sequence`` (the angles it
+    was given, in order): the later of the α of its last iteration line in the log and the
+    angle after the last one it wrote to its polar file (``recorded``; XFOIL closes that file
+    after each point, so it is complete). The log can lack its buffered tail, so its last
+    iteration line can belong to an earlier angle; the polar file bounds that from below. An
+    angle between the two that did not converge is then taken as the stopped one (it is not
+    converged either way); the restart reaches the real one and stops again."""
+    seq = [round(v, 3) for v in sequence]
+    done = [i for i, v in enumerate(seq) if v in recorded]
+    i = min(done[-1] + 1, len(seq) - 1) if done else 0
+    hits = [round(float(h), 3) for h in _ITER_ALPHA.findall(log)]
+    if hits and hits[-1] in seq:
+        j = len(seq) - 1 - seq[::-1].index(hits[-1])  # last occurrence (a restart point recurs)
+        i = max(i, j)
+    return seq[i]
 
 
 def naca_coordinates(designation: str, npan: int = 160, *, timeout_s: float = 30.0) -> np.ndarray:
@@ -365,7 +441,7 @@ def _re(lo: float, hi: float) -> DomainBound:
 #: −17.99 %; cl_max +7.75/+12.72/+5.53/(8.86e6 not resolved in the experiment)/+15.40/+17.09 %.
 #: cl_α: least-squares slope over the tabulated |α| ≤ 4.3°; cd_min: minimum over |α| ≤ 4.3°
 #: (XFOIL in 0.25° steps); cl_max: tabulated maximum, XFOIL in 0.25° steps (peaks 1.2–2.2° late).
-MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
+LADSON_MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
     ModelFormUncertainty("cl_alpha", 0.035, 0.101, (_re(2.0e6, 18.9e6), _M015, _LIN), _COND,
                          _LADSON, 6, "XFOIL over-predicts the lift-curve slope; " + _NOTE_EXP),
     ModelFormUncertainty("cl_alpha", 0.066, 0.101, (_re(2.0e6, 5.97e6), _M015, _LIN), _COND,
@@ -386,59 +462,199 @@ MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
                          _LADSON, 2, "upper Reynolds band: the error grows with Re"),
 )
 
-#: Solver settings and airfoil of the compared runs (XFOIL's NACA generator, adapter defaults, free transition, Ncrit 9). A run that differs
-#: in any of them is outside the benchmarked regime.
+#: Solver settings and airfoil of the Ladson runs (XFOIL's NACA generator, adapter defaults, free
+#: transition, Ncrit 9). A NACA 0012 run that differs in any of them is outside that regime.
 BENCHMARK_SETTINGS = {"airfoil": ("naca", "0012"), "viscous": True, "npan": 160,
                       "bunching": 1.0, "te_le_ratio": 0.15, "n_crit": 9.0, "xtr_upper": 1.0,
                       "xtr_lower": 1.0}
 
-#: Outputs never compared with experiment.
+#: Outputs never compared with experiment in the Ladson comparison.
 NOT_BENCHMARKED = ("cm", "cdp", "top_xtr", "bot_xtr")
+
+
+# ---- Eppler 387, NASA TM-4062 (#202) -------------------------------------------------------------
+#: Airfoil identity of coordinate input equal to the TM-4062 design ordinates (:func:`airfoil_identity`).
+AIRFOIL_E387_TM4062 = "eppler387_tm4062"
+#: Largest coordinate difference [chord] after :func:`normalise_coordinates` at which coordinate
+#: input counts as the TM-4062 design ordinates: half the printed resolution (5 decimals).
+E387_FINGERPRINT_TOL = 5e-6
+
+
+def e387_tm4062_coordinates() -> np.ndarray:
+    """Eppler 387 design ordinates of NASA TM-4062 Table I, Selig order (TE → upper → LE → lower
+    → TE), as printed: the coordinate input the E387 model-form entries were measured with."""
+    from aeroforge.solvers.aero._xfoil_benchmarks import E387_TM4062_LOWER, E387_TM4062_UPPER
+
+    up = np.array([[float(x), float(z)] for x, z in E387_TM4062_UPPER])
+    lo = np.array([[float(x), float(z)] for x, z in E387_TM4062_LOWER])
+    return np.vstack([up[::-1], lo[1:]])
+
+
+_E387_NORMALISED: np.ndarray | None = None
+
+
+def airfoil_identity(airfoil: tuple[str, Any]) -> str | None:
+    """Which benchmarked airfoil an ``XfoilCase.airfoil`` is, if any.
+
+    ``("naca", d)`` → ``"naca<d>"``. Coordinate input → :data:`AIRFOIL_E387_TM4062` if, after
+    :func:`normalise_coordinates` (the adapter's own normalisation, applied to both), it has the
+    same points as the TM-4062 design ordinates within :data:`E387_FINGERPRINT_TOL`; otherwise
+    ``None``. Only that point set was compared with the experiment: the same shape given by
+    other points is panelled from a different spline and counts as another airfoil.
+    """
+    global _E387_NORMALISED
+    kind, val = airfoil
+    if kind == "naca":
+        return f"naca{val}"
+    xy = np.asarray(val, dtype=float)
+    if _E387_NORMALISED is None:
+        _E387_NORMALISED = normalise_coordinates(e387_tm4062_coordinates())[0]
+    ref = _E387_NORMALISED
+    if xy.shape == ref.shape:
+        try:
+            norm, _ = normalise_coordinates(xy)
+        except SolverInputError:
+            return None
+        if float(np.max(np.abs(norm - ref))) <= E387_FINGERPRINT_TOL:
+            return AIRFOIL_E387_TM4062
+    return None
+
+
+_MCGHEE = ("McGhee, Walker, Millard, NASA TM-4062 (1988) Table B1 (15 psi, increasing α) "
+           "[MCGHEE-TM4062], transcribed in validation/reference/eppler387_tm4062.json; "
+           "comparison and pre-registered tolerances: tests/verify_avl_xfoil_e387.py")
+_E387_COND = ("Eppler 387, coordinate input equal to the TM-4062 Table I design ordinates "
+              "(airfoil_identity 'eppler387_tm4062')",
+              "viscous, npan 160, bunching 1, TE/LE 0.15", "free transition, n_crit 9")
+#: Measured XFOIL / experiment − 1 per Reynolds block of TM-4062 (2026-12-14, adapter defaults,
+#: tests/verify_avl_xfoil_e387.py metrics; the tunnel ran each block at its own Mach number):
+#: (Re, M, α range of the compared points [deg], cl_α, cl at α = 0, mean cm, cd min, cd max,
+#: cl_max). cl_α: least squares over −2° ≤ α ≤ 4°; cl(0): measured points with |α| ≤ 0.02°;
+#: cm: mean over −2…4°; cd: every measured point in −2…4°; cl_max: XFOIL 0…16° in 0.25° steps.
+#: Pre-registered tolerances met at R = 200 000 only (cl_α 10 %, cl(0) 0.05, cm 0.010 absolute,
+#: cd 20 %/30 %, cl_max 10 %): R = 100 000 exceeds them for cl_α and cl_max, 300 000 and
+#: 460 000 for one cd point each.
+_E387_MEASURED = (
+    (100_000, 0.03, (-1.99, 4.00), 0.11385, 0.07183, -0.04217, -0.14716, -0.04747, 0.10406),
+    (200_000, 0.06, (-1.99, 3.99), 0.04927, 0.12778, 0.03307, -0.14211, -0.05254, 0.08773),
+    (300_000, 0.09, (-1.00, 4.00), 0.05457, 0.11782, 0.02064, -0.20990, -0.06667, 0.07850),
+    (460_000, 0.13, (-1.99, 3.00), 0.05197, 0.10393, 0.01884, -0.20714, -0.04744, 0.06285),
+)
+
+
+def _outward(lo: float, hi: float) -> tuple[float, float]:
+    """Round a measured band outward to 0.1 % (as the Ladson bands)."""
+    return math.floor(lo * 1000.0 + 1e-9) / 1000.0, math.ceil(hi * 1000.0 - 1e-9) / 1000.0
+
+
+def _e387_entries() -> tuple[ModelFormUncertainty, ...]:
+    out = []
+    for re_, mach, (a_lo, a_hi), cla, cl0, cm, cd_lo, cd_hi, clmax in _E387_MEASURED:
+        regime = (DomainBound("reynolds", re_, re_, "1", "TM-4062 Reynolds-number block"),
+                  DomainBound("mach", mach, mach, "1", "TM-4062 Mach number of that block"))
+        lin = (*regime, DomainBound("alpha", a_lo * DEG, a_hi * DEG, "rad",
+                                    "measured α of the block in −2…4°"))
+        stall = (*regime, DomainBound("alpha", 0.0, 16.0 * DEG, "rad", "sweep 0…16°"))
+        zero = (*regime, DomainBound("alpha", 0.0, 0.0, "rad", "α = 0"))
+        for metric, (lo, hi), reg in (("cl_alpha", (cla, cla), lin),
+                                      ("cl_at_zero_alpha", (cl0, cl0), zero),
+                                      ("cm_mean", (cm, cm), lin), ("cd", (cd_lo, cd_hi), lin),
+                                      ("cl_max", (clmax, clmax), stall)):
+            out.append(ModelFormUncertainty(
+                metric, *_outward(lo, hi), reg, _E387_COND, _MCGHEE, 1,
+                f"R = {re_:,}, M = {mach:g}: one block, so the band is that block's error "
+                "rounded outward to 0.1 % (cd: the range over its points), not an envelope"))
+    return tuple(out)
+
+
+#: Model-form uncertainty of XFOIL 6.99 for the Eppler 387 at low Reynolds number (#202), per
+#: TM-4062 block; applies only to E387 runs at that block's (Re, M) and α range.
+E387_MODEL_FORM: tuple[ModelFormUncertainty, ...] = _e387_entries()
+E387_SETTINGS = {k: v for k, v in BENCHMARK_SETTINGS.items() if k != "airfoil"}
+#: Outputs never compared with experiment in the E387 comparison.
+E387_NOT_BENCHMARKED = ("cdp", "top_xtr", "bot_xtr")
+
+#: Every model-form entry (the manifest's). Each applies only to its own benchmark's airfoil and
+#: settings (:func:`model_form_flags`).
+MODEL_FORM: tuple[ModelFormUncertainty, ...] = LADSON_MODEL_FORM + E387_MODEL_FORM
+
+
+@dataclass(frozen=True)
+class _Benchmark:
+    airfoil: str  # airfoil_identity
+    label: str
+    settings: Mapping[str, Any]
+    entries: tuple[ModelFormUncertainty, ...]
+    not_benchmarked: tuple[str, ...]
+    linear_metrics: tuple[str, ...]
+    linear_quantities: tuple[str, ...]
+
+
+_BENCHMARKS = (
+    _Benchmark("naca0012", "NACA 0012 (XFOIL's NACA generator), Ladson TM-4074",
+               {k: v for k, v in BENCHMARK_SETTINGS.items() if k != "airfoil"},
+               LADSON_MODEL_FORM, NOT_BENCHMARKED, ("cl_alpha", "cd_min"), ("cl", "cd")),
+    _Benchmark(AIRFOIL_E387_TM4062, "Eppler 387 (TM-4062 design ordinates), McGhee TM-4062",
+               E387_SETTINGS, E387_MODEL_FORM, E387_NOT_BENCHMARKED,
+               ("cl_alpha", "cm_mean", "cd"), ("cl", "cd", "cm")),
+)
 
 
 def model_form_flags(case: XfoilCase) -> tuple[list[ResultFlag], list[ModelFormUncertainty]]:
     """Model-form flags for one polar: which outputs lie outside the benchmarked regime.
 
     Returns the flags and the :data:`MODEL_FORM` entries whose regime contains the run (the
-    metric-level uncertainties that apply). Everything outside the compared regime — another
-    airfoil or coordinate input, other solver settings, Reynolds or Mach outside the compared
-    values — is ``unvalidated``; inside it, cm, cdp and transition (never compared) are
-    ``unvalidated``, and cl/cd at |α| beyond the compared linear range are covered only by the
-    cl_max metric and flagged.
+    metric-level uncertainties that apply). The airfoil selects the benchmark
+    (:func:`airfoil_identity`: XFOIL's NACA 0012 for Ladson TM-4074, the TM-4062 design
+    ordinates for the Eppler 387); only that benchmark's entries can apply. Everything outside
+    a compared regime — another airfoil, other solver settings, Reynolds or Mach outside the
+    compared values — is ``unvalidated``; inside it, the outputs that benchmark never compared
+    are ``unvalidated``, and the linear-range outputs at α beyond its compared range are covered
+    only by the cl_max metric and flagged.
     """
     outs = ("cl", "cd", "cdp", "cm", "top_xtr", "bot_xtr")
     why = []
-    have = {"airfoil": case.airfoil if case.airfoil[0] == "naca" else ("coordinates", None),
-            "viscous": case.viscous, "npan": case.npan, "bunching": case.bunching,
+    ident = airfoil_identity(case.airfoil)
+    bench = next((b for b in _BENCHMARKS if b.airfoil == ident), None)
+    have = {"viscous": case.viscous, "npan": case.npan, "bunching": case.bunching,
             "te_le_ratio": case.te_le_ratio, "n_crit": case.n_crit,
             "xtr_upper": case.xtr_upper, "xtr_lower": case.xtr_lower}
-    for k, want in BENCHMARK_SETTINGS.items():
-        if have[k] != want:
-            why.append(f"{k} = {have[k]!r} (compared: {want!r})")
-    point = {"reynolds": case.reynolds, "mach": case.mach}
-    applicable = [m for m in MODEL_FORM if m.applies(point)]
-    if not applicable:
-        why.append(f"Re = {case.reynolds:.4g}, M = {case.mach:.4g} outside the compared regime")
-    if why or not MODEL_FORM:
+    applicable: list[ModelFormUncertainty] = []
+    if bench is None:
+        shown = case.airfoil if case.airfoil[0] == "naca" else ("coordinates", None)
+        why.append(f"airfoil = {shown!r} (compared: "
+                   + "; ".join(b.label for b in _BENCHMARKS) + ")")
+    else:
+        for k, want in bench.settings.items():
+            if have[k] != want:
+                why.append(f"{k} = {have[k]!r} (compared: {want!r})")
+        point = {"reynolds": case.reynolds, "mach": case.mach}
+        applicable = [m for m in bench.entries if m.applies(point)]
+        if not applicable:
+            why.append(f"Re = {case.reynolds:.4g}, M = {case.mach:.4g} outside the compared "
+                       f"regime of {bench.label}")
+    if why or not applicable or bench is None:
         reason = "; ".join(why) or "no benchmark has been compared"
         return [ResultFlag(
             code="xfoil.outside_benchmark_regime", quantities=outs,
             message=f"XFOIL result outside the regime compared with experiment ({reason}); "
                     "model-form uncertainty unknown (compared regime: "
                     "Manifest.model_form_uncertainty)")], []
-    flags = [ResultFlag(code="xfoil.quantity_not_benchmarked", quantities=NOT_BENCHMARKED,
-                        message="cm, cdp and transition locations have not been compared with "
-                                "experiment; model-form uncertainty unknown")]
-    lin = [m for m in applicable if m.metric in ("cl_alpha", "cd_min")]
+    nb = bench.not_benchmarked
+    flags = [ResultFlag(code="xfoil.quantity_not_benchmarked", quantities=nb,
+                        message=f"{', '.join(nb)} have not been compared with experiment "
+                                f"({bench.label}); model-form uncertainty unknown")]
+    lin = [m for m in applicable if m.metric in bench.linear_metrics]
     lo = min(b.lo for m in lin for b in m.regime if b.variable == "alpha")
     hi = max(b.hi for m in lin for b in m.regime if b.variable == "alpha")
     a = np.radians(case.alpha_deg)
     out_a = case.alpha_deg[(a < lo - 1e-12) | (a > hi + 1e-12)]
     if out_a.size:
+        q = bench.linear_quantities
         flags.append(ResultFlag(
-            code="xfoil.alpha_outside_benchmarked_range", quantities=("cl", "cd"),
-            message=f"cl, cd at α = {', '.join(f'{v:g}' for v in out_a)}° lie outside the "
-                    f"compared linear range [{math.degrees(lo):g}°, {math.degrees(hi):g}°]; "
+            code="xfoil.alpha_outside_benchmarked_range", quantities=q,
+            message=f"{', '.join(q)} at α = {', '.join(f'{v:g}' for v in out_a)}° lie outside "
+                    f"the compared linear range [{math.degrees(lo):g}°, {math.degrees(hi):g}°]; "
                     "only the cl_max metric was compared there"))
     return flags, applicable
 
@@ -470,7 +686,8 @@ class XfoilAdapter:
             Quantity("converged", "-", "True where XFOIL converged; other points are NaN"),
             Quantity("retried", "-", "True where the point converged only in the retry pass"),
             Quantity("nonconvergence", "-", "class of a point that did not converge "
-                     "('post_cl_max', 'isolated', 'beyond_converged_range'), '' if converged"),
+                     "('post_cl_max', 'isolated', 'beyond_converged_range', "
+                     "'stopped_by_cpu_limit'), '' if converged"),
         ),
         conventions="α positive nose-up; cm about c/4 nose-up positive; x/c chord-normalised",
         valid_domain=_DOMAIN,
@@ -577,18 +794,7 @@ class XfoilAdapter:
         ctx.check_deadline()
         t0 = time.perf_counter()
         wd = Path(ctx.workdir)
-        up, down = self._branches(case.alpha_deg)
-        cmd = [*self._preamble(case, wd), "pacc", "polar.txt", ""]
-        cmd += [f"alfa {v:.3f}" for v in up]
-        if down:
-            cmd += ["init"] + [f"alfa {v:.3f}" for v in down]
-        cmd += ["pacc", "", "quit", ""]
-        script = "\n".join(cmd)
-        (wd / "commands.txt").write_text(script)
-        log = _run_xfoil(case.executable, script, wd, self._limits(ctx), ctx.cancel, "xfoil.log")
-        pol = parse_polar((wd / "polar.txt").read_text()) if (wd / "polar.txt").is_file() else (
-            np.zeros((0, 7)))
-        found = {round(r[0], 3): r for r in pol}
+        found, log, stopped = self._sweep(case, wd, ctx)
         retried: set[float] = set()
         if case.retry and case.viscous:
             steps = [case.retry_step_deg] + ([case.retry_fine_step_deg]
@@ -596,7 +802,8 @@ class XfoilAdapter:
             a0 = float(case.alpha_deg[int(np.argmin(np.abs(case.alpha_deg)))])
             k = 0
             for j, step in enumerate(steps):
-                todo = [float(v) for v in case.alpha_deg if round(v, 3) not in found]
+                todo = [float(v) for v in case.alpha_deg
+                        if round(v, 3) not in found and round(float(v), 3) not in stopped]
                 if j > 0:  # outward on each branch, so that a failed finer retry can end it
                     todo.sort(key=lambda v: (v < a0, abs(v - a0)))  # (first pass: as before)
                 dead: set[bool] = set()  # branches (v >= a0) whose finer retries stopped
@@ -624,9 +831,78 @@ class XfoilAdapter:
                 rows[i] = r
                 conv[i] = True
         ret = np.array([round(float(v), 3) in retried for v in case.alpha_deg])
+        stp = np.array([round(float(v), 3) in stopped for v in case.alpha_deg])
         return RawOutput(payload={"rows": rows, "converged": conv, "retried": ret,
+                                  "stopped": stp,
                                   "n_failed_first_pass": log.count("Convergence failed")},
                          wall_time_s=time.perf_counter() - t0, log=log)
+
+    def _sweep(self, case: XfoilCase, wd: Path, ctx: ExecutionContext
+               ) -> tuple[dict[float, Any], str, set[float]]:
+        """The first pass: outward from the α closest to 0, then (``INIT``) the negative branch,
+        in one process. If ``RunLimits.cpu_seconds`` stops the process (#200), the converged
+        points in its polar file are kept, the α it was solving is recorded as stopped, and the
+        rest of the sweep runs in a fresh process that restarts each unfinished branch at its
+        last converged α (whose new result is not used). Each restart removes at least one
+        angle from the sweep, so the number of processes is bounded by the number of angles.
+
+        Returns the converged rows by α, the concatenated logs and the stopped angles."""
+        up, down = self._branches(case.alpha_deg)
+        a0 = up[0]
+        pending: list[list[float]] = [[round(v, 3) for v in up], [round(v, 3) for v in down]]
+        warm: list[float | None] = [None, None]
+        requested = {round(float(v), 3) for v in case.alpha_deg}
+        found: dict[float, Any] = {}
+        stopped: set[float] = set()
+        logs: list[str] = []
+        k = 0
+        while pending[0] or pending[1]:
+            ctx.check_deadline()
+            sfx = "" if k == 0 else f".{k:02d}"
+            pol_name = f"polar{sfx}.txt"
+            cmd = [*self._preamble(case, wd), "pacc", pol_name, ""]
+            order: list[int] = []
+            seq: list[float] = []
+            for b in (0, 1):
+                if not pending[b]:
+                    continue
+                if order:
+                    cmd.append("init")
+                order.append(b)
+                w = warm[b]
+                path = ([w] if w is not None else []) + pending[b]
+                seq += path
+                cmd += [f"alfa {v:.3f}" for v in path]
+            cmd += ["pacc", "", "quit", ""]
+            script = "\n".join(cmd)
+            (wd / f"commands{sfx}.txt").write_text(script)
+            log, hit = _run_xfoil(case.executable, script, wd, self._limits(ctx), ctx.cancel,
+                                  f"xfoil{sfx}.log", allow_cpu_limit=True)
+            logs.append(log)
+            pf = wd / pol_name
+            rows = parse_polar(pf.read_text()) if pf.is_file() else np.zeros((0, 7))
+            recorded = {round(float(r[0]), 3) for r in rows}
+            for r in rows:
+                a = round(float(r[0]), 3)
+                if a in requested and a not in found:
+                    found[a] = r
+            if not hit:
+                break
+            h = _stopped_alpha(log, seq, recorded)
+            for b in order:
+                if warm[b] is not None and h == warm[b] and h not in pending[b]:
+                    warm[b] = None  # the restart point itself stopped: restart cold
+                    break
+                if h in pending[b]:
+                    stopped.add(h)
+                    pending[b] = pending[b][pending[b].index(h) + 1:]
+                    inner = [a for a in found
+                             if (a0 <= a < h if b == 0 else h < a < a0)]
+                    warm[b] = max(inner, key=lambda a: abs(a - a0)) if inner else None
+                    break
+                pending[b] = []  # this branch ran to its end before the stop
+            k += 1
+        return found, "\n".join(logs), stopped
 
     def _limits(self, ctx: ExecutionContext) -> RunLimits:
         lim = ctx.limits
@@ -649,7 +925,7 @@ class XfoilAdapter:
         cmd = [*self._preamble(case, wd), "pacc", name, ""]
         cmd += [f"alfa {v:.3f}" for v in path] + ["pacc", "", "quit", ""]
         _run_xfoil(case.executable, "\n".join(cmd), wd, self._limits(ctx), ctx.cancel,
-                   f"retry{k:03d}.log")
+                   f"retry{k:03d}.log", allow_cpu_limit=True)
         p = wd / name
         if not p.is_file():
             return None
@@ -667,7 +943,8 @@ class XfoilAdapter:
             "cl": rows[:, 1], "cd": rows[:, 2], "cdp": rows[:, 3], "cm": rows[:, 4],
             "top_xtr": rows[:, 5], "bot_xtr": rows[:, 6],
             "converged": conv, "retried": raw.payload["retried"],
-            "nonconvergence": classify_nonconvergence(case.alpha_deg, rows[:, 1], conv),
+            "nonconvergence": classify_nonconvergence(case.alpha_deg, rows[:, 1], conv,
+                                                      raw.payload.get("stopped")),
             "reynolds": np.full(conv.size, case.reynolds), "mach": np.full(conv.size, case.mach),
         }
         units = {k: "1" for k in vals}
@@ -694,6 +971,16 @@ class XfoilAdapter:
                         "both sides (a convergence difficulty, typically a transition jump); "
                         "beyond_converged_range: no converged point between it and the end of "
                         "its branch and no c_l maximum before it"))
+        stp = np.asarray(raw.payload.get("stopped", np.zeros(conv.size, bool)), bool)
+        if stp.any():
+            at = ", ".join(f"{v:g}" for v in case.alpha_deg[stp])
+            flags.append(ResultFlag(
+                code=FLAG_POINT_STOPPED, quantities=("cl", "cd", "cdp", "cm", "top_xtr",
+                                                     "bot_xtr"), status="unconverged",
+                message=f"the XFOIL process was stopped by the CPU-time limit "
+                        f"(RunLimits.cpu_seconds) while it solved α = {at}°: not converged, "
+                        "values NaN, not retried; the other points come from a fresh process "
+                        "restarted at the last converged α of the branch"))
         nr = int(raw.payload["retried"].sum())
         if nr:
             warnings.append(f"{nr} points converged only in the retry pass (approached in "
@@ -728,8 +1015,8 @@ class XfoilAdapter:
         )
 
 
-def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndarray
-                            ) -> np.ndarray:
+def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndarray,
+                            stopped: np.ndarray | None = None) -> np.ndarray:
     """Class of each non-converged point from the converged points of the same run (#62).
 
     Branches as the sweep runs them: α ≥ α₀ and α < α₀, α₀ the requested angle closest to 0.
@@ -741,7 +1028,9 @@ def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndar
       extreme (the maximum on the positive branch, the minimum on the negative one) before the
       last inner point, or the failure lies beyond that extreme (|c_l| stopped growing);
       XFOIL's own stall, a legitimate failure of its viscous solution;
-    * ``beyond_converged_range``: otherwise (no outer converged point and no extremum yet).
+    * ``beyond_converged_range``: otherwise (no outer converged point and no extremum yet);
+    * :data:`STOPPED_CLASS`: where ``stopped`` is True (the process was stopped by the CPU
+      limit while solving the point, #200), whatever the neighbours.
 
     Returns a string array of classes, ``""`` where converged. Uses only the run's own
     outputs: no threshold on α or Re.
@@ -749,11 +1038,14 @@ def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndar
     a = np.asarray(alpha_deg, dtype=float)
     cl = np.asarray(cl, dtype=float)
     conv = np.asarray(conv, dtype=bool)
+    stp = (np.zeros(a.size, bool) if stopped is None
+           else np.asarray(stopped, dtype=bool) & ~conv)
     out = np.full(a.size, "", dtype="<U24")
     if a.size == 0:
         return out
     a0 = a[int(np.argmin(np.abs(a)))]
-    for i in np.nonzero(~conv)[0]:
+    out[stp] = STOPPED_CLASS
+    for i in np.nonzero(~conv & ~stp)[0]:
         up = a[i] >= a0
         same = (a >= a0) if up else (a < a0)
         inner = same & conv & ((a < a[i]) if up else (a > a[i]))

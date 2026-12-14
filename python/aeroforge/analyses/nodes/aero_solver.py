@@ -217,7 +217,10 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
-    version = "3"
+    #: 4: AeroSandbox adapter v6 (#118: camber_normals option, camber-discretisation
+    #: flag estimate, camber-definition flag, unknown solver options refused, AVL
+    #: lattice options dropped with a warning); 3 was #238, 2 #234
+    version = "4"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -389,7 +392,10 @@ class AeroDerivativesNode(AnalysisNode):
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
-    version = "2"
+    #: 3: AeroSandbox adapter v6 (#118: camber_normals option, camber-discretisation
+    #: flag estimate, camber-definition flag, unknown solver options refused, AVL
+    #: lattice options dropped with a warning); 2 was #238
+    version = "3"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput
