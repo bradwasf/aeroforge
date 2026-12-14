@@ -46,7 +46,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from aeroforge.components.errors import ComponentError, ManifestError, UnreadableRecordsError
@@ -110,10 +110,7 @@ def default_root(env: dict[str, str] | None = None, *, platform: str | None = No
     if plat == "darwin":
         return home / "Library" / "Application Support" / APP_IDENTIFIER / "components"
     xdg = env.get("XDG_DATA_HOME")
-    # POSIX rule (a relative value is ignored): judged as a POSIX path so the Linux rule is
-    # the same when tested on Windows, where "/xdg" has no drive and is not absolute
-    base_dir = (Path(xdg) if xdg and PurePosixPath(xdg).is_absolute()
-                else home / ".local" / "share")
+    base_dir = Path(xdg) if xdg and Path(xdg).is_absolute() else home / ".local" / "share"
     return base_dir / APP_IDENTIFIER / "components"
 
 

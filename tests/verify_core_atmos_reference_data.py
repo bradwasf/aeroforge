@@ -13,17 +13,25 @@ quantity itself (another platform's libm, BLAS or LAPACK rounds differently):
   most 1 in magnitude, so a one-ulp libm difference moves it by a few 1e-16 absolute: an
   entry near zero (the Windows x64 run: 5.5e-4, moved 6.1e-16) cannot keep 1e-12 relative.
   ``verify_core_atmos_benchmarks.rs`` checks the crate against these at 2e-15 absolute.
-* NumPy ``leggauss`` weights: twice the committed weights' own relative error against the
-  40-digit mpmath values (``core_reference.json``), for each n that file has. ``leggauss``
-  takes its nodes from a LAPACK eigenvalue solve, which each platform's LAPACK rounds
-  differently, and is accurate only to that level (n = 100: 9.3e-12 relative), so two
-  platforms' weights may differ by up to twice it (the Windows x64 run: 7.2e-12). The Rust
-  check allows the reference's own error against the 40-digit value for the same reason.
-  SciPy ``roots_legendre`` keeps 1e-12.
+* Gauss–Legendre weights (NumPy ``leggauss``, SciPy ``roots_legendre``): twice the committed
+  weights' own relative error against 40-digit values (``core_reference.json``; for an n it
+  lacks, computed here with ``decimal``). Both take their nodes from eigenvalue solves or
+  asymptotic formulas that each platform's LAPACK and libm round differently, and are
+  accurate only to that level (n = 100: 9.3e-12, n = 1000: 1.8e-8 relative), so two
+  platforms' weights may differ by up to twice it (the Windows x64 run: 7.2e-12 at n = 100,
+  2.4e-9 at n = 500). The Rust check allows the reference's own error against the 40-digit
+  value for the same reason.
+* QUADPACK error estimates (``abserr``): absolute 4ε|I| + 1e-15. Each is a difference of two
+  quadrature sums, floored at 50ε∫|f|, so it carries rounding error of order ε∫|f| (the
+  Windows x64 run: inv_sqrt 3.8e-15 against 5.8e-15). The Rust check adds it to a budget
+  that already holds 4ε|I| + 1e-15.
 * 3-point finite differences: the rounding bound of a central difference,
-  8ε(|f(x+h)| + |f(x−h)|)/(2h) + 8ε|d| with SciPy's step h = ε^(1/3)·max(1, |x|), the bound
-  the Rust check uses: a one-ulp change of f(x ± h) moves the quotient by about ε|f|/h
-  (the Windows arm64 run: exp at 2.5, 4.8e-12 relative against a bound of 1.2e-10).
+  8ε(m(x+h) + m(x−h))/(2h) + 8ε|d| with SciPy's step h = ε^(1/3)·max(1, |x|), where m is
+  the sum of the magnitudes of the terms whose libm values may differ by an ulp (|f| for a
+  single term): a one-ulp change of a term of f(x ± h) moves the quotient by about ε·m/h.
+  Examples from the Windows runs: exp at 2.5 moved 4.8e-12 relative against a bound of
+  1.2e-10; the gradient at point 2, whose terms (0.16, −0.99, 0.80) cancel to −0.024, moved
+  9.2e-12 against 5.7e-10.
 * Arenstorf orbit end-point errors (``err``, ``dop853_closure``): absolute 5e-9. Each is
   max|y(T) − y₀| over a state of order 1, so it moves by at most as much as y(T) does; with
   one-ulp perturbations of every right-hand-side evaluation, y(T) moved by up to 7.3e-10
@@ -36,6 +44,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+from decimal import Decimal, localcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +65,17 @@ def _c10_bound(fp: float, fm: float, h: float, d: float) -> float:
     return 8.0 * EPS * (abs(fp) + abs(fm)) / (2.0 * abs(h)) + 8.0 * EPS * abs(d)
 
 
+def _vec_terms(x) -> list[float]:
+    """Term magnitudes of the script's ``vec_fun`` components."""
+    return [abs(x[0] * x[0] * x[1]) + abs(math.sin(x[2])),
+            abs(math.exp(x[0] * x[2])) + abs(x[1] ** 3)]
+
+
+def _scal_terms(x) -> float:
+    """Term magnitude of the script's ``scal_fun``."""
+    return abs(x[0] * x[0] * x[1]) + abs(math.sin(x[2])) + abs(math.exp(0.3 * x[0] * x[2]))
+
+
 def _numdiff_bounds(mod, nd: dict) -> dict[str, float]:
     """Absolute bound per finite-difference value (path → bound)."""
     out: dict[str, float] = {}
@@ -71,32 +91,54 @@ def _numdiff_bounds(mod, nd: dict) -> dict[str, float]:
             pp, pm = list(p), list(p)
             pp[c] += h
             pm[c] -= h
-            vp, vm = mod.vec_fun(pp), mod.vec_fun(pm)
+            vp, vm = _vec_terms(pp), _vec_terms(pm)
             for i in range(2):
                 out[f"/numdiff/jacobian[{k}][{3 * i + c}]"] = _c10_bound(
                     vp[i], vm[i], h, nd["jacobian"][k][3 * i + c])
             out[f"/numdiff/gradient[{k}][{c}]"] = _c10_bound(
-                mod.scal_fun(pp), mod.scal_fun(pm), h, nd["gradient"][k][c])
+                _scal_terms(pp), _scal_terms(pm), h, nd["gradient"][k][c])
+    return out
+
+
+def _gl_weights_40(nodes: list[float]) -> list[Decimal]:
+    """Gauss–Legendre weights to about 40 digits: Newton on the Legendre recurrence from the
+    given float nodes (quadratic convergence from 1e-15), then w = 2/((1 − x²)P'ₙ(x)²)."""
+    n = len(nodes)
+    out = []
+    with localcontext() as ctx:
+        ctx.prec = 50
+        for x0 in nodes:
+            x = Decimal(x0)
+            for it in range(4):
+                p0, p1 = Decimal(1), x
+                for k in range(1, n):
+                    p0, p1 = p1, ((2 * k + 1) * x * p1 - k * p0) / (k + 1)
+                dp = n * (x * p1 - p0) / (x * x - 1)
+                if it < 3:
+                    x -= p1 / dp
+            out.append(2 / ((1 - x * x) * dp * dp))
     return out
 
 
 def _weight_bounds(quad: dict) -> dict[str, float]:
-    """Relative bound per NumPy ``leggauss`` weight set with a 40-digit reference: twice the
-    committed weights' largest relative error against it (path prefix → bound)."""
+    """Relative bound per Gauss–Legendre weight set: twice the committed weights' largest
+    relative error against 40-digit values (path prefix → bound)."""
     mp = json.loads(MPMATH.read_text())["gauss_legendre"]
     out: dict[str, float] = {}
-    for n, v in quad["leggauss"].items():
-        if n not in mp:
-            continue
-        w, nn = v["w"], int(n)
-        err = max(abs(w[i] - float(wm)) / float(wm)
-                  for k, wm in enumerate(mp[n]["w"]) for i in (nn - 1 - k, k))
-        out[f"/quadrature/leggauss/{n}/w["] = 2.0 * err
+    for key in ("leggauss", "roots_legendre"):
+        for n, v in quad[key].items():
+            w, nn = v["w"], int(n)
+            if n in mp:
+                ref = {i: float(wm) for k, wm in enumerate(mp[n]["w"]) for i in (nn - 1 - k, k)}
+            else:
+                ref = {i: float(wm) for i, wm in enumerate(_gl_weights_40(v["x"]))}
+            err = max(abs(w[i] - wm) / wm for i, wm in ref.items())
+            out[f"/quadrature/{key}/{n}/w["] = 2.0 * err
     return out
 
 
-def _tolerance(path: str, extra: dict[str, float], weights: dict[str, float]
-               ) -> tuple[float, float]:
+def _tolerance(path: str, extra: dict[str, float], weights: dict[str, float],
+               integrals: dict[str, float]) -> tuple[float, float]:
     """``(rel_tol, abs_tol)`` for the value at ``path``."""
     loose = any(f"/{k}" in path for k in LOOSE)
     rel, ab = (1e-6, 1e-12) if loose else (1e-12, 1e-300)
@@ -104,6 +146,8 @@ def _tolerance(path: str, extra: dict[str, float], weights: dict[str, float]
         ab = max(ab, 1e-15)
     elif path.startswith("/integrate/arenstorf/") and path.endswith(("/err", "dop853_closure")):
         ab = max(ab, 5e-9)
+    elif path.startswith("/quadrature/adaptive/") and path.endswith("/abserr"):
+        ab = max(ab, 4.0 * EPS * abs(integrals[path[: -len("abserr")] + "value"]) + 1e-15)
     elif path in extra:
         ab = max(ab, extra[path])
     else:
@@ -145,7 +189,9 @@ def test_scipy_reference_file_is_reproducible():
     committed = json.loads(mod.OUT.read_text())
     extra = _numdiff_bounds(mod, committed["numdiff"])
     weights = _weight_bounds(committed["quadrature"])
+    integrals = {f"/quadrature/adaptive/{k}/value": v["value"]
+                 for k, v in committed["quadrature"]["adaptive"].items()}
     bad: list[str] = []
     _diff(committed, json.loads(json.dumps(fresh)), "", bad,
-          lambda path: _tolerance(path, extra, weights))
+          lambda path: _tolerance(path, extra, weights, integrals))
     assert not bad, f"{len(bad)} differences:\n" + "\n".join(bad)

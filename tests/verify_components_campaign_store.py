@@ -185,8 +185,11 @@ def test_t1_store_root_resolution_order(tmp_path):
     home = Path("/home/u")
     assert default_root({}, platform="darwin", home=home, in_checkout=False) == (
         home / "Library" / "Application Support" / "org.aeroforge.desktop" / "components")
-    assert default_root({"XDG_DATA_HOME": "/xdg"}, platform="linux", home=home,
-                        in_checkout=False) == Path("/xdg/org.aeroforge.desktop/components")
+    # an absolute path of the host running the test ("/xdg" has no drive on Windows, so it
+    # is not absolute there and would be ignored as a relative XDG_DATA_HOME)
+    xdg = tmp_path / "xdg"
+    assert default_root({"XDG_DATA_HOME": str(xdg)}, platform="linux", home=home,
+                        in_checkout=False) == xdg / "org.aeroforge.desktop" / "components"
     assert default_root({}, platform="linux", home=home, in_checkout=False) == (
         home / ".local" / "share" / "org.aeroforge.desktop" / "components")
     w = default_root({"LOCALAPPDATA": r"C:\Users\u\AppData\Local"}, platform="win32", home=home,
