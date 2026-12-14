@@ -1,5 +1,9 @@
 {
  "ct_tol": 0.12,
+ "cq_band": [
+  0.7,
+  1.05
+ ],
  "n_annuli": 400,
  "summary": {
   "uniform": {
@@ -119,6 +123,52 @@
    ]
   }
  },
+ "kappa_inflow": {
+  "1.05": {
+   "ct_max_abs_dev": 0.11336534238735996,
+   "ct_outside": [],
+   "cq_outside": [
+    [
+     5,
+     4,
+     1.096
+    ]
+   ]
+  },
+  "1.10": {
+   "ct_max_abs_dev": 0.0597582937992599,
+   "ct_outside": [],
+   "cq_outside": [
+    [
+     5,
+     4,
+     1.085
+    ]
+   ]
+  },
+  "1.15": {
+   "ct_max_abs_dev": 0.0863182356503518,
+   "ct_outside": [],
+   "cq_outside": [
+    [
+     5,
+     4,
+     1.074
+    ]
+   ]
+  },
+  "1.20": {
+   "ct_max_abs_dev": 0.11625688705240511,
+   "ct_outside": [],
+   "cq_outside": [
+    [
+     5,
+     4,
+     1.064
+    ]
+   ]
+  }
+ },
  "rows": [
   {
    "table": "table_I",
@@ -127,13 +177,30 @@
    "theta_deg": 1,
    "theta_over_sigma": 0.41123351671205655,
    "ct_meas": 0.00014,
+   "cq_meas": 5.55e-05,
    "asserted": false,
    "uniform": 1.15394217701737,
    "annular_prandtl": 1.195011413776042,
    "annular_section": 1.2798140196899976,
    "annular_section_prandtl": 1.2538929685312232,
    "uniform_B_full_disk": 1.1297532367735639,
-   "uniform_B_effective_disk": 1.117325251991954
+   "uniform_B_effective_disk": 1.117325251991954,
+   "kappa_inflow_1.05": [
+    1.0842432348440243,
+    1.105169290726264
+   ],
+   "kappa_inflow_1.10": [
+    1.0200099185428089,
+    1.1040663787615355
+   ],
+   "kappa_inflow_1.15": [
+    0.9607488076140264,
+    1.1030064788807366
+   ],
+   "kappa_inflow_1.20": [
+    0.9060136466528262,
+    1.1019914087768188
+   ]
   },
   {
    "table": "table_I",
@@ -142,13 +209,30 @@
    "theta_deg": 2,
    "theta_over_sigma": 0.8224670334241131,
    "ct_meas": 0.0004365,
+   "cq_meas": 6.25e-05,
    "asserted": false,
    "uniform": 1.0934265217486192,
    "annular_prandtl": 1.1053340263445084,
    "annular_section": 1.1138049025246368,
    "annular_section_prandtl": 1.0844056092431158,
    "uniform_B_full_disk": 1.052393885157532,
-   "uniform_B_effective_disk": 1.036956319816062
+   "uniform_B_effective_disk": 1.036956319816062,
+   "kappa_inflow_1.05": [
+    1.0407512397116652,
+    1.0741984776629807
+   ],
+   "kappa_inflow_1.10": [
+    0.9912278817721489,
+    1.0711779898609386
+   ],
+   "kappa_inflow_1.15": [
+    0.9446513356874926,
+    1.0681135748345334
+   ],
+   "kappa_inflow_1.20": [
+    0.9008292989601098,
+    1.0650324418575616
+   ]
   },
   {
    "table": "table_I",
@@ -157,13 +241,30 @@
    "theta_deg": 4,
    "theta_over_sigma": 1.6449340668482262,
    "ct_meas": 0.00124,
+   "cq_meas": 9.55e-05,
    "asserted": true,
    "uniform": 1.040352666500637,
    "annular_prandtl": 1.0308182475775074,
    "annular_section": 1.0193669878330136,
    "annular_section_prandtl": 0.9848507691866876,
    "uniform_B_full_disk": 0.9745156738450051,
-   "uniform_B_effective_disk": 0.9572104878607403
+   "uniform_B_effective_disk": 0.9572104878607403,
+   "kappa_inflow_1.05": [
+    1.002173872198012,
+    0.968310699295687
+   ],
+   "kappa_inflow_1.10": [
+    0.9656581892880759,
+    0.9652068329448137
+   ],
+   "kappa_inflow_1.15": [
+    0.9307317755183537,
+    0.9615795624574106
+   ],
+   "kappa_inflow_1.20": [
+    0.8973235124029698,
+    0.9575074849550402
+   ]
   },
   {
    "table": "table_I",
@@ -172,13 +273,30 @@
    "theta_deg": 6,
    "theta_over_sigma": 2.4674011002723395,
    "ct_meas": 0.00221,
+   "cq_meas": 0.000158,
    "asserted": true,
    "uniform": 1.0065830647800003,
    "annular_prandtl": 0.9880849026218196,
    "annular_section": 0.990103160811758,
    "annular_section_prandtl": 0.9526076118409211,
    "uniform_B_full_disk": 0.9224939681230412,
-   "uniform_B_effective_disk": 0.9048476081320238
+   "uniform_B_effective_disk": 0.9048476081320238,
+   "kappa_inflow_1.05": [
+    0.9755618000042534,
+    0.8498422073507138
+   ],
+   "kappa_inflow_1.10": [
+    0.9456476602248627,
+    0.8497504000467835
+   ],
+   "kappa_inflow_1.15": [
+    0.9168018778735622,
+    0.8488030671286051
+   ],
+   "kappa_inflow_1.20": [
+    0.8889867000438691,
+    0.8470910408972477
+   ]
   },
   {
    "table": "table_I",
@@ -187,13 +305,30 @@
    "theta_deg": 8,
    "theta_over_sigma": 3.2898681336964524,
    "ct_meas": 0.00325,
+   "cq_meas": 0.000247,
    "asserted": true,
    "uniform": 0.993227013776791,
    "annular_prandtl": 0.9695477677303246,
    "annular_section": 0.984479356814093,
    "annular_section_prandtl": 0.9440769823349958,
    "uniform_B_full_disk": 0.8933814995994124,
-   "uniform_B_effective_disk": 0.8756189644914157
+   "uniform_B_effective_disk": 0.8756189644914157,
+   "kappa_inflow_1.05": [
+    0.9663190437231053,
+    0.7717394471423019
+   ],
+   "kappa_inflow_1.10": [
+    0.9402417062007401,
+    0.7746488501885613
+   ],
+   "kappa_inflow_1.15": [
+    0.9149704902127375,
+    0.7765587639301306
+   ],
+   "kappa_inflow_1.20": [
+    0.8904813819016136,
+    0.7775554282725151
+   ]
   },
   {
    "table": "table_I",
@@ -202,13 +337,30 @@
    "theta_deg": 10,
    "theta_over_sigma": 4.112335167120565,
    "ct_meas": 0.004235,
+   "cq_meas": 0.0003455,
    "asserted": true,
    "uniform": 1.0099976049481416,
    "annular_prandtl": 0.9822119019556301,
    "annular_section": 1.0256021896796135,
    "annular_section_prandtl": 0.9792369546272852,
    "uniform_B_full_disk": 0.8935487963932792,
-   "uniform_B_effective_disk": 0.875374590743688
+   "uniform_B_effective_disk": 0.875374590743688,
+   "kappa_inflow_1.05": [
+    0.9852944791342758,
+    0.7527477675630257
+   ],
+   "kappa_inflow_1.10": [
+    0.9612718132822756,
+    0.7582738027080557
+   ],
+   "kappa_inflow_1.15": [
+    0.9379120330050286,
+    0.762705574030074
+   ],
+   "kappa_inflow_1.20": [
+    0.9151978548792533,
+    0.766124402582624
+   ]
   },
   {
    "table": "table_I",
@@ -217,13 +369,30 @@
    "theta_deg": 12,
    "theta_over_sigma": 4.934802200544679,
    "ct_meas": 0.00495,
+   "cq_meas": 0.000439,
    "asserted": false,
    "uniform": 1.0828502005706875,
    "annular_prandtl": 1.0501850257369492,
    "annular_section": 1.0920919267175608,
    "annular_section_prandtl": 1.0470507268160063,
    "uniform_B_full_disk": 0.9437692742131097,
-   "uniform_B_effective_disk": 0.924298512566046
+   "uniform_B_effective_disk": 0.924298512566046,
+   "kappa_inflow_1.05": [
+    1.0585172943866927,
+    0.7780091542630178
+   ],
+   "kappa_inflow_1.10": [
+    1.0347946923918032,
+    0.7860911788903899
+   ],
+   "kappa_inflow_1.15": [
+    1.0116682576695664,
+    0.7929789023596662
+   ],
+   "kappa_inflow_1.20": [
+    0.9891240510308865,
+    0.7987512857722449
+   ]
   },
   {
    "table": "table_II",
@@ -232,13 +401,30 @@
    "theta_deg": 2,
    "theta_over_sigma": 0.5483113556160754,
    "ct_meas": 0.00051,
+   "cq_meas": 0.000103,
    "asserted": false,
    "uniform": 1.1298994456177578,
    "annular_prandtl": 1.158054503396152,
    "annular_section": 1.1753914123332974,
    "annular_section_prandtl": 1.1487572530177024,
    "uniform_B_full_disk": 1.0995308031604203,
-   "uniform_B_effective_disk": 1.0857259343620003
+   "uniform_B_effective_disk": 1.0857259343620003,
+   "kappa_inflow_1.05": [
+    1.0673660193358347,
+    0.9645852504861475
+   ],
+   "kappa_inflow_1.10": [
+    1.009246496817208,
+    0.9612187637459061
+   ],
+   "kappa_inflow_1.15": [
+    0.9551900587330604,
+    0.9579202995238525
+   ],
+   "kappa_inflow_1.20": [
+    0.9048743797659757,
+    0.9547051807535045
+   ]
   },
   {
    "table": "table_II",
@@ -247,13 +433,30 @@
    "theta_deg": 4,
    "theta_over_sigma": 1.0966227112321507,
    "ct_meas": 0.00149,
+   "cq_meas": 0.00015,
    "asserted": true,
    "uniform": 1.1001841041698797,
    "annular_prandtl": 1.1022892005434353,
    "annular_section": 1.0873210453346684,
    "annular_section_prandtl": 1.0547474552859946,
    "uniform_B_full_disk": 1.0485151858526596,
-   "uniform_B_effective_disk": 1.031685529169398
+   "uniform_B_effective_disk": 1.031685529169398,
+   "kappa_inflow_1.05": [
+    1.052618096418624,
+    0.9069295098324749
+   ],
+   "kappa_inflow_1.10": [
+    1.007558213040866,
+    0.9011112006550548
+   ],
+   "kappa_inflow_1.15": [
+    0.9648646023958988,
+    0.894992506492531
+   ],
+   "kappa_inflow_1.20": [
+    0.9244045076522426,
+    0.8886497828534735
+   ]
   },
   {
    "table": "table_II",
@@ -262,13 +465,30 @@
    "theta_deg": 6,
    "theta_over_sigma": 1.6449340668482262,
    "ct_meas": 0.00274,
+   "cq_meas": 0.000237,
    "asserted": true,
    "uniform": 1.0593372042104914,
    "annular_prandtl": 1.049628799540602,
    "annular_section": 1.0477755066115348,
    "annular_section_prandtl": 1.012071476941291,
    "uniform_B_full_disk": 0.9922988065794162,
-   "uniform_B_effective_disk": 0.9746778325296953
+   "uniform_B_effective_disk": 0.9746778325296953,
+   "kappa_inflow_1.05": [
+    1.0204617165811665,
+    0.842596893283066
+   ],
+   "kappa_inflow_1.10": [
+    0.9832796890925914,
+    0.8383757332695033
+   ],
+   "kappa_inflow_1.15": [
+    0.9477159320059036,
+    0.8334427601936759
+   ],
+   "kappa_inflow_1.20": [
+    0.9136980290526426,
+    0.8279048636536601
+   ]
   },
   {
    "table": "table_II",
@@ -277,13 +497,30 @@
    "theta_deg": 8,
    "theta_over_sigma": 2.1932454224643014,
    "ct_meas": 0.004165,
+   "cq_meas": 0.0003675,
    "asserted": true,
    "uniform": 1.0284246663080494,
    "annular_prandtl": 1.012084452732137,
    "annular_section": 1.0223219392781022,
    "annular_section_prandtl": 0.9843025093914964,
    "uniform_B_full_disk": 0.9490052806563305,
-   "uniform_B_effective_disk": 0.9311949340069512
+   "uniform_B_effective_disk": 0.9311949340069512,
+   "kappa_inflow_1.05": [
+    0.9950499633476435,
+    0.7837095729070374
+   ],
+   "kappa_inflow_1.10": [
+    0.9629382964473973,
+    0.782264020421976
+   ],
+   "kappa_inflow_1.15": [
+    0.9320422520276597,
+    0.7798690809514139
+   ],
+   "kappa_inflow_1.20": [
+    0.9023157904799569,
+    0.7766352763931075
+   ]
   },
   {
    "table": "table_II",
@@ -292,13 +529,30 @@
    "theta_deg": 10,
    "theta_over_sigma": 2.7415567780803767,
    "ct_meas": 0.005625,
+   "cq_meas": 0.000524,
    "asserted": true,
    "uniform": 1.0211321825903041,
    "annular_prandtl": 1.0002219200250884,
    "annular_section": 1.0313761762677613,
    "annular_section_prandtl": 0.9883853315181271,
    "uniform_B_full_disk": 0.9297418876475381,
-   "uniform_B_effective_disk": 0.9116803938145673
+   "uniform_B_effective_disk": 0.9116803938145673,
+   "kappa_inflow_1.05": [
+    0.9911008796273478,
+    0.7614063153492256
+   ],
+   "kappa_inflow_1.10": [
+    0.9620861932929896,
+    0.7625584870327928
+   ],
+   "kappa_inflow_1.15": [
+    0.9340546827161894,
+    0.7626165038222028
+   ],
+   "kappa_inflow_1.20": [
+    0.906973705017397,
+    0.761687771187317
+   ]
   },
   {
    "table": "table_II",
@@ -307,13 +561,30 @@
    "theta_deg": 12,
    "theta_over_sigma": 3.2898681336964524,
    "ct_meas": 0.00685,
+   "cq_meas": 0.0006785,
    "asserted": false,
    "uniform": 1.0602879617872674,
    "annular_prandtl": 1.0350099345296357,
    "annular_section": 1.0783540164341612,
    "annular_section_prandtl": 1.0356008500845697,
    "uniform_B_full_disk": 0.9537010534044973,
-   "uniform_B_effective_disk": 0.9347392230428451
+   "uniform_B_effective_disk": 0.9347392230428451,
+   "kappa_inflow_1.05": [
+    1.0315632127336063,
+    0.7825174916217393
+   ],
+   "kappa_inflow_1.10": [
+    1.0037251790646644,
+    0.7860920695354345
+   ],
+   "kappa_inflow_1.15": [
+    0.9767476948438952,
+    0.7884386455749565
+   ],
+   "kappa_inflow_1.20": [
+    0.9506051248402236,
+    0.7896631766175719
+   ]
   },
   {
    "table": "table_III",
@@ -322,13 +593,30 @@
    "theta_deg": 1,
    "theta_over_sigma": 0.20561675835602827,
    "ct_meas": 0.0001435,
+   "cq_meas": 0.000137,
    "asserted": false,
    "uniform": 1.3929802275501406,
    "annular_prandtl": 1.4790814487854371,
    "annular_section": 1.6106870860702314,
    "annular_section_prandtl": 1.5881641794433534,
    "uniform_B_full_disk": 1.377468198125644,
-   "uniform_B_effective_disk": 1.3672624381316643
+   "uniform_B_effective_disk": 1.3672624381316643,
+   "kappa_inflow_1.05": [
+    1.2932837882095483,
+    0.8888602010213873
+   ],
+   "kappa_inflow_1.10": [
+    1.2031995130404218,
+    0.8880393265083464
+   ],
+   "kappa_inflow_1.15": [
+    1.1216141118889291,
+    0.887278643326464
+   ],
+   "kappa_inflow_1.20": [
+    1.0475591640436588,
+    0.8865739741444475
+   ]
   },
   {
    "table": "table_III",
@@ -337,13 +625,30 @@
    "theta_deg": 2,
    "theta_over_sigma": 0.41123351671205655,
    "ct_meas": 0.000521,
+   "cq_meas": 0.00015,
    "asserted": false,
    "uniform": 1.2403217257768344,
    "annular_prandtl": 1.284465243214172,
    "annular_section": 1.3106931430014792,
    "annular_section_prandtl": 1.284523815015913,
    "uniform_B_full_disk": 1.2143220971076454,
-   "uniform_B_effective_disk": 1.2009638025248952
+   "uniform_B_effective_disk": 1.2009638025248952,
+   "kappa_inflow_1.05": [
+    1.1654053963773547,
+    0.8733666246318424
+   ],
+   "kappa_inflow_1.10": [
+    1.0963638279920647,
+    0.8701020052162354
+   ],
+   "kappa_inflow_1.15": [
+    1.0326666646139322,
+    0.8669647015690914
+   ],
+   "kappa_inflow_1.20": [
+    0.9738342459222175,
+    0.863960094061473
+   ]
   },
   {
    "table": "table_III",
@@ -352,13 +657,30 @@
    "theta_deg": 3,
    "theta_over_sigma": 0.6168502750680849,
    "ct_meas": 0.00107,
+   "cq_meas": 0.000169,
    "asserted": false,
    "uniform": 1.1509124187783737,
    "annular_prandtl": 1.1747349948686274,
    "annular_section": 1.1712253792197092,
    "annular_section_prandtl": 1.1435137385314926,
    "uniform_B_full_disk": 1.116759149101015,
-   "uniform_B_effective_disk": 1.102036491773478
+   "uniform_B_effective_disk": 1.102036491773478,
+   "kappa_inflow_1.05": [
+    1.0896224375010601,
+    0.8843430399315124
+   ],
+   "kappa_inflow_1.10": [
+    1.032463776166591,
+    0.8784450266923954
+   ],
+   "kappa_inflow_1.15": [
+    0.9791258947400011,
+    0.8726140480391763
+   ],
+   "kappa_inflow_1.20": [
+    0.9293217129118185,
+    0.8668841747238338
+   ]
   },
   {
    "table": "table_III",
@@ -367,13 +689,30 @@
    "theta_deg": 4,
    "theta_over_sigma": 0.8224670334241131,
    "ct_meas": 0.00169,
+   "cq_meas": 0.000205,
    "asserted": true,
    "uniform": 1.1296584064928887,
    "annular_prandtl": 1.1419604792884683,
    "annular_section": 1.126059812795469,
    "annular_section_prandtl": 1.0958315175338613,
    "uniform_B_full_disk": 1.087266108571022,
-   "uniform_B_effective_disk": 1.0713170026029575
+   "uniform_B_effective_disk": 1.0713170026029575,
+   "kappa_inflow_1.05": [
+    1.075237671323382,
+    0.8654100850917289
+   ],
+   "kappa_inflow_1.10": [
+    1.0240733027066786,
+    0.8580430416721534
+   ],
+   "kappa_inflow_1.15": [
+    0.9759533917812815,
+    0.8505688586808948
+   ],
+   "kappa_inflow_1.20": [
+    0.9306792638960352,
+    0.8430539002004622
+   ]
   },
   {
    "table": "table_III",
@@ -382,13 +721,30 @@
    "theta_deg": 5,
    "theta_over_sigma": 1.0280837917801413,
    "ct_meas": 0.002365,
+   "cq_meas": 0.0002495,
    "asserted": true,
    "uniform": 1.1221673410491793,
    "annular_prandtl": 1.126486571873927,
    "annular_section": 1.1162553361487013,
    "annular_section_prandtl": 1.0831965014365363,
    "uniform_B_full_disk": 1.07200652589111,
-   "uniform_B_effective_disk": 1.055120394193489
+   "uniform_B_effective_disk": 1.055120394193489,
+   "kappa_inflow_1.05": [
+    1.072427225069855,
+    0.8606517941801852
+   ],
+   "kappa_inflow_1.10": [
+    1.0253853667794126,
+    0.8528406975549879
+   ],
+   "kappa_inflow_1.15": [
+    0.9808857984968927,
+    0.8447033290262164
+   ],
+   "kappa_inflow_1.20": [
+    0.9387808544562113,
+    0.8363339068200975
+   ]
   },
   {
    "table": "table_III",
@@ -397,13 +753,30 @@
    "theta_deg": 6,
    "theta_over_sigma": 1.2337005501361697,
    "ct_meas": 0.003225,
+   "cq_meas": 0.00031,
    "asserted": true,
    "uniform": 1.0698921502456198,
    "annular_prandtl": 1.0682890905237956,
    "annular_section": 1.0641594567762984,
    "annular_section_prandtl": 1.0306834639494487,
    "uniform_B_full_disk": 1.0149802389099034,
-   "uniform_B_effective_disk": 0.998153473690333
+   "uniform_B_effective_disk": 0.998153473690333,
+   "kappa_inflow_1.05": [
+    1.0257305634236698,
+    0.842440648081638
+   ],
+   "kappa_inflow_1.10": [
+    0.9837732229282179,
+    0.83515068235845
+   ],
+   "kappa_inflow_1.15": [
+    0.9439048838815929,
+    0.8273266820885715
+   ],
+   "kappa_inflow_1.20": [
+    0.9060156463385775,
+    0.819080989305114
+   ]
   },
   {
    "table": "table_III",
@@ -412,13 +785,30 @@
    "theta_deg": 7,
    "theta_over_sigma": 1.439317308492198,
    "ct_meas": 0.00396,
+   "cq_meas": 0.0003715,
    "asserted": true,
    "uniform": 1.0828881368669572,
    "annular_prandtl": 1.0766893078487598,
    "annular_section": 1.0776382893062495,
    "annular_section_prandtl": 1.041806993109606,
    "uniform_B_full_disk": 1.020626884596271,
-   "uniform_B_effective_disk": 1.0030410299765835
+   "uniform_B_effective_disk": 1.0030410299765835,
+   "kappa_inflow_1.05": [
+    1.0408886088524,
+    0.851625942391695
+   ],
+   "kappa_inflow_1.10": [
+    1.0008392204132281,
+    0.8451427657636643
+   ],
+   "kappa_inflow_1.15": [
+    0.962646498824216,
+    0.8379263705695857
+   ],
+   "kappa_inflow_1.20": [
+    0.9262208122882343,
+    0.8301035681561456
+   ]
   },
   {
    "table": "table_III",
@@ -427,13 +817,30 @@
    "theta_deg": 8,
    "theta_over_sigma": 1.6449340668482262,
    "ct_meas": 0.004905,
+   "cq_meas": 0.00046,
    "asserted": true,
    "uniform": 1.0520181907937018,
    "annular_prandtl": 1.0423768619744012,
    "annular_section": 1.0492227416482014,
    "annular_section_prandtl": 1.0128518992319897,
    "uniform_B_full_disk": 0.9854429647851946,
-   "uniform_B_effective_disk": 0.9679437349213371
+   "uniform_B_effective_disk": 0.9679437349213371,
+   "kappa_inflow_1.05": [
+    1.013411295841393,
+    0.8263026149439413
+   ],
+   "kappa_inflow_1.10": [
+    0.9764861608295218,
+    0.8211474977872826
+   ],
+   "kappa_inflow_1.15": [
+    0.941168115508865,
+    0.8151230746299433
+   ],
+   "kappa_inflow_1.20": [
+    0.9073852439385572,
+    0.8083598850390394
+   ]
   },
   {
    "table": "table_III",
@@ -442,13 +849,30 @@
    "theta_deg": 9,
    "theta_over_sigma": 1.8505508252042544,
    "ct_meas": 0.00591,
+   "cq_meas": 0.000581,
    "asserted": true,
    "uniform": 1.0255113930532476,
    "annular_prandtl": 1.0131744143010992,
    "annular_section": 1.024742409918756,
    "annular_section_prandtl": 0.9880693806698052,
    "uniform_B_full_disk": 0.9550150307683518,
-   "uniform_B_effective_disk": 0.9376409878955562
+   "uniform_B_effective_disk": 0.9376409878955562,
+   "kappa_inflow_1.05": [
+    0.9897036153998272,
+    0.7780217969069452
+   ],
+   "kappa_inflow_1.10": [
+    0.9553690591612897,
+    0.7743511805288958
+   ],
+   "kappa_inflow_1.15": [
+    0.922446631361056,
+    0.7697405898192217
+   ],
+   "kappa_inflow_1.20": [
+    0.890877283314816,
+    0.764316394902785
+   ]
   },
   {
    "table": "table_III",
@@ -457,13 +881,30 @@
    "theta_deg": 10,
    "theta_over_sigma": 2.0561675835602826,
    "ct_meas": 0.00691,
+   "cq_meas": 0.0006975,
    "asserted": true,
    "uniform": 1.011000868177271,
    "annular_prandtl": 0.9963810948373955,
    "annular_section": 1.0178149367847193,
    "annular_section_prandtl": 0.9784606578920083,
    "uniform_B_full_disk": 0.9362713000997142,
-   "uniform_B_effective_disk": 0.918897534080944
+   "uniform_B_effective_disk": 0.918897534080944,
+   "kappa_inflow_1.05": [
+    0.9772600279897087,
+    0.7625886781833714
+   ],
+   "kappa_inflow_1.10": [
+    0.9448374603504245,
+    0.7601778136014385
+   ],
+   "kappa_inflow_1.15": [
+    0.9136817643496482,
+    0.756749850625847
+   ],
+   "kappa_inflow_1.20": [
+    0.8837431129475949,
+    0.7524296273096716
+   ]
   },
   {
    "table": "table_III",
@@ -472,13 +913,30 @@
    "theta_deg": 11,
    "theta_over_sigma": 2.261784341916311,
    "ct_meas": 0.00798,
+   "cq_meas": 0.000855,
    "asserted": false,
    "uniform": 0.9940698869887954,
    "annular_prandtl": 0.9776147677805512,
    "annular_section": 1.0105369818543166,
    "annular_section_prandtl": 0.9700082988420846,
    "uniform_B_full_disk": 0.9156982155580077,
-   "uniform_B_effective_disk": 0.8984237497883955
+   "uniform_B_effective_disk": 0.8984237497883955,
+   "kappa_inflow_1.05": [
+    0.9622403555813468,
+    0.7245327604171887
+   ],
+   "kappa_inflow_1.10": [
+    0.9315971353867377,
+    0.7233503401465338
+   ],
+   "kappa_inflow_1.15": [
+    0.9020964935196172,
+    0.7211289900408357
+   ],
+   "kappa_inflow_1.20": [
+    0.8736959313304745,
+    0.7179867196788098
+   ]
   },
   {
    "table": "table_III",
@@ -487,13 +945,30 @@
    "theta_deg": 12,
    "theta_over_sigma": 2.4674011002723395,
    "ct_meas": 0.008725,
+   "cq_meas": 0.000955,
    "asserted": false,
    "uniform": 1.0198503487283905,
    "annular_prandtl": 1.0011083712523652,
    "annular_section": 1.0421484284863467,
    "annular_section_prandtl": 1.0017585406818126,
    "uniform_B_full_disk": 0.9346529144077452,
-   "uniform_B_effective_disk": 0.9167739662907817
+   "uniform_B_effective_disk": 0.9167739662907817,
+   "kappa_inflow_1.05": [
+    0.9884202076833867,
+    0.7481784070194905
+   ],
+   "kappa_inflow_1.10": [
+    0.9581117841132011,
+    0.7480568945250675
+   ],
+   "kappa_inflow_1.15": [
+    0.9288857994730423,
+    0.7468030423695011
+   ],
+   "kappa_inflow_1.20": [
+    0.9007040032536295,
+    0.7445370725721996
+   ]
   },
   {
    "table": "table_IV",
@@ -502,13 +977,30 @@
    "theta_deg": 2,
    "theta_over_sigma": 0.32898681336964525,
    "ct_meas": 0.0005905,
+   "cq_meas": 0.000135,
    "asserted": false,
    "uniform": 1.1831679359614036,
    "annular_prandtl": 1.2353224364422946,
    "annular_section": 1.265836177121683,
    "annular_section_prandtl": 1.243184364047073,
    "uniform_B_full_disk": 1.162839557906744,
-   "uniform_B_effective_disk": 1.1514420979335174
+   "uniform_B_effective_disk": 1.1514420979335174,
+   "kappa_inflow_1.05": [
+    1.1072060379445905,
+    1.202096660953954
+   ],
+   "kappa_inflow_1.10": [
+    1.0376582175359848,
+    1.1975435474579401
+   ],
+   "kappa_inflow_1.15": [
+    0.9738912820699144,
+    1.193224932934868
+   ],
+   "kappa_inflow_1.20": [
+    0.915339752387444,
+    1.1891382487704132
+   ]
   },
   {
    "table": "table_IV",
@@ -517,13 +1009,30 @@
    "theta_deg": 4,
    "theta_over_sigma": 0.6579736267392905,
    "ct_meas": 0.00181,
+   "cq_meas": 0.000198,
    "asserted": true,
    "uniform": 1.174569935043899,
    "annular_prandtl": 1.1962212756051736,
    "annular_section": 1.182081963337435,
    "annular_section_prandtl": 1.1534636008773398,
    "uniform_B_full_disk": 1.1377971982259403,
-   "uniform_B_effective_disk": 1.1224101650297207
+   "uniform_B_effective_disk": 1.1224101650297207,
+   "kappa_inflow_1.05": [
+    1.11336534238736,
+    1.0961453787333215
+   ],
+   "kappa_inflow_1.10": [
+    1.0561806858643004,
+    1.0852742685111485
+   ],
+   "kappa_inflow_1.15": [
+    1.002723140056172,
+    1.0744700714545263
+   ],
+   "kappa_inflow_1.20": [
+    0.9527211107811471,
+    1.0638030672027272
+   ]
   },
   {
    "table": "table_IV",
@@ -532,13 +1041,30 @@
    "theta_deg": 6,
    "theta_over_sigma": 0.9869604401089358,
    "ct_meas": 0.00347,
+   "cq_meas": 0.00034,
    "asserted": true,
    "uniform": 1.1259136363122448,
    "annular_prandtl": 1.1316525589757662,
    "annular_section": 1.1253826596077345,
    "annular_section_prandtl": 1.0923964099573171,
    "uniform_B_full_disk": 1.0771472530562942,
-   "uniform_B_effective_disk": 1.0603876231549776
+   "uniform_B_effective_disk": 1.0603876231549776,
+   "kappa_inflow_1.05": [
+    1.0752242979515505,
+    0.9384630424314613
+   ],
+   "kappa_inflow_1.10": [
+    1.0273354229480807,
+    0.9277209984029278
+   ],
+   "kappa_inflow_1.15": [
+    0.9820815249297431,
+    0.9165913135741213
+   ],
+   "kappa_inflow_1.20": [
+    0.9393061942133978,
+    0.905196898121585
+   ]
   },
   {
    "table": "table_IV",
@@ -547,13 +1073,30 @@
    "theta_deg": 8,
    "theta_over_sigma": 1.315947253478581,
    "ct_meas": 0.005515,
+   "cq_meas": 0.000543,
    "asserted": true,
    "uniform": 1.0712357534877008,
    "annular_prandtl": 1.0676998068562447,
    "annular_section": 1.0716717080155698,
    "annular_section_prandtl": 1.0367841706311387,
    "uniform_B_full_disk": 1.0135570805912792,
-   "uniform_B_effective_disk": 0.9964716843793585
+   "uniform_B_effective_disk": 0.9964716843793585,
+   "kappa_inflow_1.05": [
+    1.0281473219671597,
+    0.8598210493006605
+   ],
+   "kappa_inflow_1.10": [
+    0.9871458657104927,
+    0.8514030597610814
+   ],
+   "kappa_inflow_1.15": [
+    0.9481261481051158,
+    0.8422452566641242
+   ],
+   "kappa_inflow_1.20": [
+    0.9109875743784043,
+    0.8324902358612346
+   ]
   },
   {
    "table": "table_IV",
@@ -562,13 +1105,30 @@
    "theta_deg": 10,
    "theta_over_sigma": 1.6449340668482262,
    "ct_meas": 0.00774,
+   "cq_meas": 0.0008175,
    "asserted": true,
    "uniform": 1.0416967913927415,
    "annular_prandtl": 1.032150054098926,
    "annular_section": 1.0472896505558673,
    "annular_section_prandtl": 1.0096439973987676,
    "uniform_B_full_disk": 0.9757747380231228,
-   "uniform_B_effective_disk": 0.9584471939173794
+   "uniform_B_effective_disk": 0.9584471939173794,
+   "kappa_inflow_1.05": [
+    1.0034686704824867,
+    0.8049894454981176
+   ],
+   "kappa_inflow_1.10": [
+    0.9669058096876574,
+    0.7993239402131737
+   ],
+   "kappa_inflow_1.15": [
+    0.9319342713523486,
+    0.79270306231664
+   ],
+   "kappa_inflow_1.20": [
+    0.8984828451063155,
+    0.7852702755911648
+   ]
   },
   {
    "table": "table_IV",
@@ -577,13 +1137,30 @@
    "theta_deg": 12,
    "theta_over_sigma": 1.9739208802178716,
    "ct_meas": 0.01,
+   "cq_meas": 0.00114,
    "asserted": false,
    "uniform": 1.033310240708922,
    "annular_prandtl": 1.019325743591586,
    "annular_section": 1.0565852358899155,
    "annular_section_prandtl": 1.015505259301507,
    "uniform_B_full_disk": 0.9590371371835299,
-   "uniform_B_effective_disk": 0.9413734247265145
+   "uniform_B_effective_disk": 0.9413734247265145,
+   "kappa_inflow_1.05": [
+    0.9982128666425993,
+    0.7810031546177769
+   ],
+   "kappa_inflow_1.10": [
+    0.9645145804018866,
+    0.7777684974806446
+   ],
+   "kappa_inflow_1.15": [
+    0.9321595091789644,
+    0.7734336499566816
+   ],
+   "kappa_inflow_1.20": [
+    0.9010935511383766,
+    0.7681383929857007
+   ]
   }
  ]
 }

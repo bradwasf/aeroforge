@@ -2,12 +2,16 @@
 
 Harness: validation/scripts/rotor_tn626_rootcause.py. It uses the same a-priori inputs and the
 same pre-registered band as tests/verify_dynamics_rotor.py (|C_T,model/C_T,meas − 1| ≤ 0.12,
-4° ≤ θ ≤ 10°, 19 points). The tests check the study's solver and then record its outcome. No
-candidate correction from public physics brings every point into the band: Prandtl tip loss
-(annular, or the factor B with either inflow convention), the TN 626 Table VI section curve,
-and tip loss with the section curve together. The excess decreases with θ/σ, and the tip-loss
-factor does the opposite. The counts below are the measured outcomes, so that a change in the
-study or in the data shows up here.
+4° ≤ θ ≤ 10°, 19 points). The tests check the study's solver and then record its outcome.
+Uniform momentum inflow with κ = 1 underpredicts the inflow at low θ/σ. None of the candidate
+corrections with a-priori inputs brings every point into the band: Prandtl tip loss (annular,
+or the factor B with either inflow convention) and the TN 626 Table VI section curve each leave
+1–4 points outside; together they leave one, the 5-bladed rotor at 4°, at 1.153 (3.3 % outside).
+The thrust fraction tip loss removes grows with θ/σ, while the excess falls. Applying the
+induced-power factor to the thrust inflow as well (λ = κ√(C_T/2)) puts all 19 points in the
+band for κ = 1.05–1.20, with the 5-bladed rotor's torque at 4° still above its band; it is a
+sensitivity, not an a-priori correction. The counts below are the measured outcomes, so that a
+change in the study or in the data shows up here.
 """
 
 from __future__ import annotations
@@ -90,6 +94,12 @@ def test_no_candidate_correction_closes_the_band(model):
     assert any(nb == 5 and th == 4 and ratio > 1.12 for nb, th, ratio in s["outside"])
 
 
+def test_tip_loss_with_the_section_curve_leaves_one_point_3_percent_out():
+    """The closest candidate leaves only the 5-bladed rotor at 4°, at 1.153."""
+    s = _run()["summary"]["annular_section_prandtl"]
+    assert [tuple(x) for x in s["outside"]] == [(5, 4, 1.153)]
+
+
 def test_excess_falls_with_theta_over_sigma():
     """Uniform-inflow ratio against θ/σ for θ ≤ 10°: Spearman rank correlation below −0.85
     for θ/σ ≤ 2.5 (measured −0.975), and every row with θ/σ ≥ 1.5 lies within 6 % of the data."""
@@ -102,27 +112,81 @@ def test_excess_falls_with_theta_over_sigma():
     assert all(abs(r["uniform"] - 1) <= 0.06 for r in rows if r["theta_over_sigma"] >= 1.5)
 
 
-def test_measured_ct_over_sigma2_depends_on_theta_over_sigma():
-    """Rows at equal θ/σ (σ ∝ N_b, so 2° on 2 blades = 4° on 4 blades) have measured
-    C_T/σ² within 4 %, although their blade angles of attack differ by N_b ratio (2–2.5)."""
+def test_equal_theta_over_sigma_collapse_does_not_separate_the_candidates():
+    """Rows at equal θ/σ (σ ∝ N_b, so 2° on 2 blades = 4° on 4 blades) have measured C_T/σ²
+    within 4 % (measured 3.3 % and 1.8 %). Uniform inflow makes C_T/σ² a function of θ/σ only,
+    but so nearly does the Table VI section-curve model (spread 2.2–2.6 % at the same rows,
+    with or without tip loss), so the collapse is a property of the data and not evidence for
+    one candidate over another."""
     rows = {(r["blades"], r["theta_deg"]): r for r in _run()["rows"]}
     for group in (((2, 2), (4, 4)), ((2, 4), (3, 6), (4, 8), (5, 10))):
-        tsig = [rows[k]["ct_meas"] / rows[k]["sigma"] ** 2 for k in group]
-        assert max(tsig) / min(tsig) - 1 <= 0.04, (group, tsig)
+
+        def spread(model: str | None, group=group) -> float:
+            v = [
+                rows[k]["ct_meas"] * (rows[k][model] if model else 1.0) / rows[k]["sigma"] ** 2
+                for k in group
+            ]
+            return max(v) / min(v) - 1
+
+        assert spread(None) <= 0.04, group
+        assert spread("uniform") <= 1e-9
+        for model in ("annular_section", "annular_section_prandtl"):
+            assert 0.015 <= spread(model) <= 0.04, (group, model, spread(model))
 
 
-def test_tip_loss_factor_scales_against_the_excess():
-    """B = 1 − √(2C_T)/N_b on the measured C_T: at equal θ/σ it is the same for every blade
-    count (within 2 %), and 1 − B grows with θ/σ, while the excess falls."""
-    rows = {(r["blades"], r["theta_deg"]): r for r in _run()["rows"]}
+def test_tip_loss_removes_a_thrust_fraction_that_grows_with_theta_over_sigma():
+    """The thrust fraction Prandtl's B removes from the uniform-inflow element,
+    1 − C_T(B)/C_T(uniform), on every row of each rotor (both inflow conventions): it is the
+    same for every blade count at equal θ/σ (within 1e-6) and grows with θ/σ (4 blades:
+    1.1 % at θ/σ = 0.21 to 8.4 % at 2.47 over the full disk), while the excess falls."""
+    by = {(r["blades"], r["theta_deg"]): r for r in _run()["rows"]}
 
-    def loss(k):
-        return math.sqrt(2 * rows[k]["ct_meas"]) / k[0]
+    def removed(k, effective_disk: bool) -> float:
+        r = by[k]
+        th = math.radians(r["theta_deg"])
+        return 1.0 - RC.uniform_b(th, r["sigma"], k[0], effective_disk) / RC.uniform(th, r["sigma"])
 
-    eq = [loss(k) for k in ((2, 4), (3, 6), (4, 8), (5, 10))]
-    assert max(eq) / min(eq) - 1 <= 0.02, eq
-    for nb, thetas in ((4, (2, 4, 6, 8, 10)), (5, (2, 4, 6, 8, 10))):
-        losses = [loss((nb, t)) for t in thetas]
-        excess = [rows[(nb, t)]["uniform"] for t in thetas]
-        assert np.all(np.diff(losses) > 0)
-        assert excess[0] > excess[-1]
+    for eff in (False, True):
+        eq = [removed(k, eff) for k in ((2, 4), (3, 6), (4, 8), (5, 10))]
+        assert max(eq) - min(eq) <= 1e-6, eq
+        for nb in (2, 3, 4, 5):
+            keys = sorted(k for k in by if k[0] == nb)
+            frac = [removed(k, eff) for k in keys]
+            assert np.all(np.diff(frac) > 0), (nb, eff, frac)
+    four = [removed((4, t), False) for t in (1, 12)]
+    assert four[0] == pytest.approx(0.0111, abs=5e-4)
+    assert four[1] == pytest.approx(0.0835, abs=5e-4)
+    excess = [by[(nb, t)]["uniform"] for nb, t in ((4, 2), (4, 4), (4, 8), (4, 12))]
+    assert np.all(np.diff(excess) < 0), excess
+
+
+#: measured: (C_T max |ratio − 1|, C_Q ratio of the 5-bladed rotor at 4°) for each κ
+KAPPA_INFLOW = {
+    "1.05": (0.113, 1.096),
+    "1.10": (0.060, 1.085),
+    "1.15": (0.086, 1.074),
+    "1.20": (0.116, 1.064),
+}
+
+
+@pytest.mark.parametrize("kappa", sorted(KAPPA_INFLOW))
+def test_kappa_in_the_thrust_inflow_is_recorded_as_a_sensitivity(kappa):
+    """λ = κ√(C_T/2) in the thrust as well as in the power: every asserted C_T point is inside
+    the 12 % band for κ = 1.05–1.20, and the only torque point outside 0.70–1.05 is the
+    5-bladed rotor at 4° (the one already outside with κ = 1)."""
+    s = _run()["kappa_inflow"][kappa]
+    ct_dev, cq_5_4 = KAPPA_INFLOW[kappa]
+    assert s["ct_outside"] == []
+    assert s["ct_max_abs_dev"] == pytest.approx(ct_dev, abs=6e-4)
+    assert [tuple(x) for x in s["cq_outside"]] == [(5, 4, cq_5_4)]
+
+
+def test_kappa_inflow_at_one_is_the_element():
+    """κ = 1 in the sensitivity model gives the element's C_T and C_Q (1e-9)."""
+    by_key = {(r["table"], r["theta_deg"]): r for r in _run()["rows"]}
+    for r in RT.run_r1()["rows"]:
+        if r["asserted"]:
+            row = by_key[(r["table"], r["theta_deg"])]
+            ct, cq = RC.kappa_inflow(math.radians(r["theta_deg"]), row["sigma"], 1.0)
+            assert ct / row["ct_meas"] == pytest.approx(r["ct_ratio"], rel=1e-9)
+            assert cq / row["cq_meas"] == pytest.approx(r["cq_ratio"], rel=1e-9)

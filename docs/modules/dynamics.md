@@ -415,21 +415,29 @@ Rotor speed dynamics (motor/engine) are not modelled beyond the control's first-
 
 **Hover thrust at low blade loading (NACA TN 626, issue #177).** Against the static-thrust
 tests of Knight & Hefner (NACA TN 626, untwisted NACA 0015 rotors with 2–5 blades,
-`tests/verify_dynamics_rotor.py`), the element is within 12 % for 15 of the 19 points with
-4° ≤ θ ≤ 10°. It overpredicts the 4-bladed rotor at 4° and 5° and the 5-bladed rotor at 4° and
-6° by 12–18 %. The excess falls with θ/σ, from 1.39 at θ/σ = 0.21 to about 1.0 above
-θ/σ ≈ 2. Under uniform inflow C_T/σ² is a function of θ/σ only. At equal θ/σ = 0.82 and 1.64
-the measured C_T/σ² of rotors with different blade counts agree within 3.4 % and 2.2 %,
-although the blade angles of attack differ by up to a factor of 2.5 between those rows.
-`validation/scripts/rotor_tn626_rootcause.py` tests the candidate
-corrections with the same a-priori inputs: Prandtl's tip-loss function in an annular BEMT,
-the TN 626 Table VI section curve, both together, and the tip-loss factor
-B = 1 − √(2C_T)/N_b with the inflow taken over the full disk or over the effective disk
-B²A. Each one leaves 1–4 of the 19 points outside the band. At fixed θ/σ, Prandtl's B does not
-depend on the blade count, and it removes more thrust as θ/σ grows, which is the opposite of
-the measured trend. The excess is therefore an inflow effect at low θ/σ that momentum theory,
-uniform or annular, does not capture. A wake model is needed to remove it. The element is
-unchanged.
+`tests/verify_dynamics_rotor.py`), the element with κ = 1 is within 12 % for 15 of the 19 points
+with 4° ≤ θ ≤ 10°. It overpredicts the 4-bladed rotor at 4° and 5° and the 5-bladed rotor at 4°
+and 6° by 12–18 %: uniform momentum inflow with κ = 1 underpredicts the inflow at low θ/σ. Over
+all rows with θ ≥ 2° the model/data ratio is 1.13–1.24 for θ/σ ≤ 0.66 and 0.99–1.08 for
+θ/σ ≥ 2 (the 1.06 and 1.08 are at θ = 12°, above the asserted range). The 1.39 at θ/σ = 0.21 is
+θ = 1°, where a pitch error of 0.05° is already 5 % of θ. TN 626 (PDF p. 20, printed p. 18)
+attributes the excess of its own analysis at θ_σ < 3.5 to "neglecting the slipstream
+contraction". `validation/scripts/rotor_tn626_rootcause.py` evaluates candidate corrections with
+the same a-priori inputs and the same bands:
+
+- Prandtl's tip-loss function in an annular BEMT, the TN 626 Table VI section curve, and the
+  tip-loss factor B = 1 − √(2C_T)/N_b with the inflow over the full disk or over B²A each leave
+  1–4 of the 19 points outside. Tip loss with the section curve leaves one, the 5-bladed rotor at
+  4°, at 1.153 (3.3 % outside the band). The thrust fraction B removes is the same for every
+  blade count at equal θ/σ and grows with θ/σ (4 blades: 1.1 % at θ/σ = 0.21, 8.4 % at 2.47),
+  the opposite of the measured trend.
+- The induced-power factor applied to the thrust inflow as well, λ_i = κ√(C_T/2), with the
+  induced power T·v_i (κ counted once), puts all 19 thrust points inside the band for
+  κ = 1.05–1.20 (largest deviation 11.3 %, 6.0 %, 8.6 % and 11.6 % at κ = 1.05, 1.10, 1.15 and
+  1.20). The 5-bladed rotor's torque at 4° stays above its band (1.07–1.10 against ≤ 1.05).
+  This is recorded as a sensitivity: no κ was taken from a source that was read, and the
+  element uses κ only in the power. Moving it into the thrust inflow would change the thrust
+  of every rotor with κ > 1 in every flight state. The element is unchanged.
 
 ## 7. Buoyancy element
 `F_ned = −ρ(h)·Vol·g_ned`, applied at the centre of buoyancy, so `M = r_cb × F`. Added (apparent)

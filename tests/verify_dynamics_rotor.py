@@ -11,9 +11,9 @@ Tolerances (fixed before the comparisons were run):
   uniform inflow, lift-slope value, thrust/rpm/incidence precision of the tests);
 * TN 626 torque, same points: 0.70 ≤ C_Q,model/C_Q,meas ≤ 1.05 (constant c_d0 omits the drag
   rise of Table VI, κ = 1 omits non-ideal induced power).
-Points outside these bands are strict xfails with the measured value: a model-form limit of the
-momentum-theory inflow at low θ/σ (bradwasf/aeroforge#177). Neither Prandtl tip loss nor the
-TN 626 section curve removes it (tests/verify_dynamics_rotor_tn626_rootcause.py).
+Points outside these bands are strict xfails with the measured value: uniform momentum inflow
+with κ = 1 underpredicts the inflow at low θ/σ (bradwasf/aeroforge#177). Prandtl tip loss with the
+TN 626 section curve leaves one of them outside (tests/verify_dynamics_rotor_tn626_rootcause.py).
 """
 
 from __future__ import annotations
@@ -120,11 +120,11 @@ def _r1() -> dict:
 
 
 #: Points outside the pre-registered bands on the first run (measured ratio model/data). The
-#: element overpredicts thrust most at low θ/σ (low collective, high solidity). The root-cause
-#: study (validation/scripts/rotor_tn626_rootcause.py, bradwasf/aeroforge#177) finds that the
-#: excess falls with θ/σ, and that Prandtl tip loss and the TN 626 Table VI section curve, alone or
-#: together, each leave at least one of these points outside the band: an inflow (wake)
-#: effect that momentum theory does not model.
+#: element overpredicts thrust most at low θ/σ (low collective, high solidity), where uniform
+#: momentum inflow with κ = 1 underpredicts the inflow. The root-cause study
+#: (validation/scripts/rotor_tn626_rootcause.py, bradwasf/aeroforge#177) finds that the excess
+#: falls with θ/σ, and that Prandtl tip loss and the TN 626 Table VI section curve, alone or
+#: together, each leave at least one of these points outside the band.
 CT_OUT = {
     ("table_III", 4): 1.130,
     ("table_III", 5): 1.122,
@@ -156,7 +156,7 @@ def _xf(table: dict, key: str, theta: float, what: str):
             marks=pytest.mark.xfail(
                 strict=True,
                 reason=f"TN 626 {key} θ={theta}°: {what} ratio {table[(key, theta)]}"
-                " outside the pre-registered band (momentum-theory inflow at low θ/σ;"
+                " outside the pre-registered band (uniform momentum inflow, κ = 1, at low θ/σ;"
                 " bradwasf/aeroforge#177)",
             ),
         )

@@ -23,6 +23,15 @@ thrust band, |C_T,model/C_T,meas − 1| ≤ 0.12 for 4° ≤ θ ≤ 10°:
     B = 1 − √(2C_T)/N_b: C_T = (σa/2)(θB³/3 − λB²/2), with the inflow from momentum over the
     whole disk (λ = √(C_T/2)) or over the effective disk B²A (λ = √(C_T/2)/B).
 
+It also records one sensitivity that is not a candidate with an a-priori input:
+
+``kappa_inflow``
+    the induced-power factor κ applied to the thrust inflow too, λ = κ√(C_T/2), so that
+    C_T = (σa/2)(θ/3 − κ√(C_T/2)/2) and, with the induced power T·v_i (κ counted once),
+    C_Q = κ C_T √(C_T/2) + σ c_d0/8, for κ = 1.05, 1.10, 1.15 and 1.20 against the thrust band
+    and the torque band 0.70 ≤ C_Q,model/C_Q,meas ≤ 1.05 of ``rotor_naca_tn626.py``. The element
+    uses κ in the power only. No κ is chosen here: the values only show the sensitivity.
+
 Formulas: Prandtl's tip-loss function and its approximation B are the standard forms given in
 J. G. Leishman, *Principles of Helicopter Aerodynamics*, 2nd ed. (2006), ch. 3 (SOURCES.md
 [LEISHMAN2006]). The annular solver is checked against the closed form of the ideally twisted
@@ -125,6 +134,16 @@ def uniform_b(theta: float, sigma: float, blades: int, effective_disk: bool) -> 
     return _bisect(resid, 1e-14, 0.1)
 
 
+KAPPAS = (1.05, 1.10, 1.15, 1.20)
+
+
+def kappa_inflow(theta: float, sigma: float, kappa: float) -> tuple[float, float]:
+    """Hover (C_T, C_Q) with λ = κ√(C_T/2) in the blade-element thrust and P_i = T·v_i."""
+    k = 0.5 * sigma * A
+    ct = _bisect(lambda c: c - k * (theta / 3.0 - 0.5 * kappa * math.sqrt(c / 2.0)), 1e-14, 1.0)
+    return ct, kappa * ct * math.sqrt(ct / 2.0) + sigma * RT.KH_CD0 / 8.0
+
+
 def model_ct(name: str, theta: float, sigma: float, blades: int) -> float:
     const = lambda r: theta  # noqa: E731 - untwisted blade
     if name == "uniform":
@@ -171,6 +190,7 @@ def rows() -> list[dict[str, Any]]:
                     "theta_deg": r[0],
                     "theta_over_sigma": th / sigma,
                     "ct_meas": r[1] / 2.0,
+                    "cq_meas": r[2] / 2.0,
                     "asserted": RT.R1_THETA_MIN <= r[0] <= RT.R1_THETA_MAX,
                 }
             )
@@ -190,7 +210,33 @@ def run() -> dict[str, Any]:
             "n_outside": len(out),
             "outside": [(r["blades"], r["theta_deg"], round(float(r[m]), 3)) for r in out],
         }
-    return {"ct_tol": RT.R1_CT_TOL, "n_annuli": N_ANNULI, "summary": summary, "rows": rs}
+    sens = {}
+    for kap in KAPPAS:
+        ct_out, cq_out, dev = [], [], 0.0
+        for r in rs:
+            ct, cq = kappa_inflow(math.radians(r["theta_deg"]), r["sigma"], kap)
+            rt, rq = ct / r["ct_meas"], cq / r["cq_meas"]
+            r[f"kappa_inflow_{kap:.2f}"] = (rt, rq)
+            if not r["asserted"]:
+                continue
+            dev = max(dev, abs(rt - 1.0))
+            if abs(rt - 1.0) > RT.R1_CT_TOL:
+                ct_out.append((r["blades"], r["theta_deg"], round(rt, 3)))
+            if not RT.R1_CQ_BAND[0] <= rq <= RT.R1_CQ_BAND[1]:
+                cq_out.append((r["blades"], r["theta_deg"], round(rq, 3)))
+        sens[f"{kap:.2f}"] = {
+            "ct_max_abs_dev": dev,
+            "ct_outside": ct_out,
+            "cq_outside": cq_out,
+        }
+    return {
+        "ct_tol": RT.R1_CT_TOL,
+        "cq_band": RT.R1_CQ_BAND,
+        "n_annuli": N_ANNULI,
+        "summary": summary,
+        "kappa_inflow": sens,
+        "rows": rs,
+    }
 
 
 def main() -> int:
@@ -199,6 +245,11 @@ def main() -> int:
     for m, s in res["summary"].items():
         print(
             f"{m:26s} max|ratio-1| {s['max_abs_dev']:.3f}  outside {s['n_outside']}: {s['outside']}"
+        )
+    for k, s in res["kappa_inflow"].items():
+        print(
+            f"kappa_inflow {k}  C_T max|ratio-1| {s['ct_max_abs_dev']:.3f} outside "
+            f"{s['ct_outside']}  C_Q outside {s['cq_outside']}"
         )
     print("\nθ/σ   N  θ   ratio(uniform)")
     for r in sorted(res["rows"], key=lambda r: r["theta_over_sigma"]):
