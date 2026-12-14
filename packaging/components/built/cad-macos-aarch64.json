@@ -26,7 +26,7 @@
    "tree_sha256": "1e4637cd0b4cc4084265b69477f345eac5c8b5356d5a6971ce2c89ac850b8c3a"
   }
  ],
- "built_at": "2026-12-14T20:15:20Z",
+ "built_at": "2026-12-14T21:08:19Z",
  "component": "cad",
  "licence": {
   "expression": "Apache-2.0 AND BSD-3-Clause",
@@ -361,7 +361,7 @@
     },
     {
      "path": "python/aeroforge/components/archive.py",
-     "sha256": "1d23e16030add3ccb0afea0a5a32e8bab8ff4b0a3f393b6b3ab05b11e0f1351d"
+     "sha256": "aefba15beb4d800d0ad86154155ddf4b3e72f50e8a7adb8e3f97b607472a547a"
     },
     {
      "path": "packaging/components/platform-policy.json",

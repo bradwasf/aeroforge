@@ -40,7 +40,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-14T20:15:40Z",
+ "built_at": "2026-12-14T21:09:25Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -67,7 +67,7 @@
    "binary_minos": "26.0",
    "binary_sha256": "ac5bcd1998548dbc9ed586065075995cc995bf4e48ad54043614d4c920a4e1f2",
    "binary_size": 1095664,
-   "build_seconds": 2.6,
+   "build_seconds": 3.7,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -176,7 +176,7 @@
     },
     {
      "path": "python/aeroforge/components/archive.py",
-     "sha256": "1d23e16030add3ccb0afea0a5a32e8bab8ff4b0a3f393b6b3ab05b11e0f1351d"
+     "sha256": "aefba15beb4d800d0ad86154155ddf4b3e72f50e8a7adb8e3f97b607472a547a"
     },
     {
      "path": "packaging/components/platform-policy.json",

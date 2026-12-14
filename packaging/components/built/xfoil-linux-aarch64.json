@@ -41,7 +41,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-14T20:15:47Z",
+ "built_at": "2026-12-14T21:09:32Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -69,13 +69,13 @@
   "facts": {
    "binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "binary_size": 1292280,
-   "build_seconds": 3.4,
+   "build_seconds": 4.1,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffb5a3c000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffb5940000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffb5780000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffb59f0000)"
+    "linux-vdso.so.1 (0x0000ffffbc1bc000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffbc0c0000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffbbf00000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffbc170000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -170,7 +170,7 @@
     },
     {
      "path": "python/aeroforge/components/archive.py",
-     "sha256": "1d23e16030add3ccb0afea0a5a32e8bab8ff4b0a3f393b6b3ab05b11e0f1351d"
+     "sha256": "aefba15beb4d800d0ad86154155ddf4b3e72f50e8a7adb8e3f97b607472a547a"
     },
     {
      "path": "packaging/components/platform-policy.json",
