@@ -241,9 +241,20 @@ the panel says why, and Settings can repair or reset it.
   name object, a name → value map, an `mcp` object mapping server names to calls) must be
   `aeroforge`, compared without case. Plural keys (`availableServers`, an `mcpServers` map,
   `server_names`) are inventories of what the agent has configured, not the server of the
-  call, and are skipped: they stopped legitimate turns (#101). An agent could hide another
-  server's call in an inventory or a shape the walk does not know, so the walk only adds
-  to the real check, the gateway, which runs every AeroForge tool under the chat's tier.
+  call: an entry's own name (a map entry's key, a list entry's `name`/`server_name`) is not
+  read, because inventories stopped legitimate turns (#101). Inside an inventory the walk
+  still reads (#114): an object with a tool key (a call attribution such as
+  `{"availableServers": [{"server_name": "github", "tool_name": …}]}`), a singular server key
+  that names another server than its entry (`{"mcpServers": {"x": {"server_name":
+  "github"}}}`), and a plural key holding one string (`{"servers": "github"}`). A plural key
+  under a singular one (`{"server": {"servers": ["github"]}}`) names the call's server.
+  **What the walk does not see:** an inventory entry that names only itself, even if the
+  call went to it (`{"availableServers": [{"server_name": "github"}]}` and nothing else); an
+  `mcp` map inside an inventory; a map entry whose value is a list (read as a nested
+  inventory); a scalar under an `mcp` key (`{"mcp": {"github": "search"}}`, read as an
+  attribute); and any shape it has no rule for. The meta field is written by the agent CLI,
+  not the model, so the walk only adds to the real check, the gateway, which runs every
+  AeroForge tool under the chat's tier.
 - **Partial-restriction providers run as the user.** Antigravity keeps its own tools and could
   read anything the user can, including the AeroForge API token file — the same-OS-user residual
   risk documented in [mcp.md](../mcp.md) and [modules/graph.md](../modules/graph.md#deployment-separating-ai-agents-from-approval-power). That is why it needs the explicit consent; run agents under a

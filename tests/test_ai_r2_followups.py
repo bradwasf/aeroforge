@@ -303,6 +303,51 @@ def test_issue_101_meta_shapes_still_missed_are_seen(meta):
     assert why is not None and "github" in why, (meta, why)
 
 
+# --- issue #114: shapes missed after #101 made inventories skip-whole ---------------------
+@pytest.mark.parametrize("meta", [
+    # a singular server key inside an inventory entry, naming a server other than the entry
+    {"mcpServers": {"x": {"server_name": "github"}}},
+    {"mcpServers": {"aeroforge": {"server_name": "github"}}},
+    {"mcpServers": {"x": {"detail": {"serverName": "github"}}}},
+    # an inventory entry that names a tool is a call attribution, not an inventory entry
+    {"availableServers": [{"server_name": "github", "tool_name": "list_projects"}]},
+    {"availableServers": [{"server_name": "github", "tool_name": "search"}]},
+    {"availableServers": [{"name": "github", "toolName": "list_projects"}]},
+    {"mcpServers": {"github": {"tool": "list_projects"}}},
+    {"x": [{"servers": [{"server_id": "github", "tool": "list_projects"}]}]},
+    # a plural key under a singular server key names the call's server
+    {"server": {"servers": ["github"]}},
+    {"mcp_server": {"server_names": ["aeroforge", "github"]}},
+    # a plural key holding one string is read like a singular key
+    [{"servers": "github"}],
+    {"availableServers": "github"},
+    {"mcp": {"servers": "github"}},
+    # still seen through deep nesting (iterative)
+    _deep(5000, {"mcpServers": {"x": {"server_name": "github"}}}),
+])
+def test_issue_114_meta_shapes_inside_inventories_are_seen(meta):
+    why = acp_tool_violation({"kind": "other", "_meta": meta})
+    assert why is not None and "github" in why.casefold(), (meta, why)
+
+
+@pytest.mark.parametrize("meta", [
+    # #101 non-regression: inventory entries that name only themselves stay inventories
+    {"availableServers": [{"server_name": "github"}]},
+    {"availableServers": [{"server_name": "github", "version": "1", "tools": ["search"]}]},
+    {"mcpServers": {"github": {"server_name": "GitHub", "command": "gh-mcp"}}},
+    {"mcpServers": {"gh": {"name": "github", "serverName": "github"}}},
+    {"mcpServers": {"github": {"env": {"SERVER_NAME": "github"}}}},
+    {"x": [{"servers": [{"id": "github", "health": {"server_id": "github"}}]}]},
+    # an inventory entry whose call attribution is AeroForge's own
+    {"availableServers": [{"server_name": "aeroforge", "tool_name": "list_projects"}]},
+    {"availableServers": ["github", {"name": "aeroforge", "tool": "list_projects"}]},
+    # a plural key holding AeroForge's name
+    {"servers": "AeroForge"},
+])
+def test_issue_114_inventories_that_name_only_themselves_are_not_flagged(meta):
+    assert acp_tool_violation({"kind": "other", "_meta": meta}) is None, meta
+
+
 def test_issue_101_wrapped_call_server_compares_case_insensitively():
     ok = {"kind": "other", "rawInput": {"server": "AeroForge", "tool": "list_projects",
                                         "arguments": {}}}

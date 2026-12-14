@@ -21,8 +21,10 @@ ACP is JSON-RPC 2.0 over the agent's stdin/stdout (newline-delimited). Per turn 
      list, an object's name keys, or a name → value map; an ``mcp`` object mapping server
      names to calls) must be ``aeroforge``, compared without case (#53, #89, #101).
      Plural keys (``availableServers``, an ``mcpServers`` map) are inventories of what the
-     agent has configured, not the server of the call, and are skipped (#101). The walk is
-     a backstop; the gateway is the real check;
+     agent has configured, not the server of the call: an entry's own name is not read
+     (#101), but inside an entry a tool key, or a server key naming another server, is a
+     call attribution and is read, and a plural key holding one string is a name (#114). The
+     walk is a backstop; the gateway is the real check;
    * a tool the call names (a ``…tool`` / ``…tool name`` key in the meta field, the ``tool``
      of a wrapped call, or the name an earlier ``tool_call`` with the same id gave) must be an
      AeroForge tool, and every name must agree;
@@ -166,8 +168,9 @@ def _key_role(key: Any) -> tuple[str, bool] | None:
       :data:`_SERVER_ID_WORDS` (also run together, ``servername``);
     * ``("server", True)``: an *inventory* of servers (``servers``, ``availableServers``,
       ``mcpServers``, ``server_names``, …): what an agent has configured or offers, not
-      the server one tool call went to, which is one server. Inventories are neither read
-      nor walked into (issue #101: they stopped legitimate turns);
+      the server one tool call went to, which is one server. An inventory entry's own name
+      is not read (issue #101: they stopped legitimate turns); see :func:`_reported` for
+      what is read inside one (issue #114);
     * ``("tool", False)``: ``…tool``, ``…tool name|id``. A plain ``tools`` list is not
       one: it may be what an agent offers, not what it calls;
     * ``("mcp", False)``: a key that is just ``mcp`` (see :func:`_mcp_map_names`).
@@ -200,6 +203,15 @@ def _key_role(key: Any) -> tuple[str, bool] | None:
     return None
 
 
+def _is_server_key(key: Any) -> bool:
+    r = _key_role(key)
+    return r is not None and r[0] == "server"
+
+
+def _is_singular_server_key(key: Any) -> bool:
+    return _key_role(key) == ("server", False)
+
+
 def _server_names(x: Any) -> list[str]:
     """The server names the value of a (singular) server key gives (iteratively, at most
     :data:`_NAME_DEPTH` levels; deeper fails closed): a string; each item of a list; an
@@ -207,7 +219,10 @@ def _server_names(x: Any) -> list[str]:
     {"value": "github"}}`` gives ``github``; and an object without a name key is a name →
     value map (``{"server": {"github": "https://…"}}``): its keys are names, except the
     attribute keys of :data:`_SERVER_ATTRS` (``{"server": {"version": "1.2"}}`` names
-    nothing) and other meta keys. Numbers, booleans and null name nothing."""
+    nothing) and other meta keys. A server key inside it, plural or not, names the call's
+    server too: under a singular key a ``servers`` list is not an inventory (``{"server":
+    {"servers": ["github"]}}`` gives ``github``; issue #114). Numbers, booleans and null
+    name nothing."""
     out: list[str] = []
     stack: list[tuple[Any, int]] = [(x, 0)]
     while stack:
@@ -219,6 +234,7 @@ def _server_names(x: Any) -> list[str]:
         elif isinstance(v, list):
             stack.extend((i, depth + 1) for i in v)
         elif isinstance(v, dict):
+            stack.extend((v[k], depth + 1) for k in v if _is_server_key(k))
             ids = [k for k in v if _joined(k) in _SERVER_ID_SUBKEYS]
             if ids:
                 stack.extend((v[k], depth + 1) for k in ids)
@@ -261,37 +277,87 @@ def is_aeroforge_server(name: str) -> bool:
     return name.strip().casefold() == SERVER
 
 
+def _entry_identity(entry: Any, key: str | None) -> frozenset[str]:
+    """The names an inventory entry is known by, folded for comparison: a map entry's key
+    and its own name keys (``{"mcpServers": {"github": {"name": "github"}}}``); a list
+    entry, which has no key, also by its singular server keys (``{"availableServers":
+    [{"server_name": "github"}]}``: such a list entry names itself, issue #101)."""
+    names = [] if key is None else [key]
+    if isinstance(entry, dict):
+        for k, x in entry.items():
+            if _joined(k) in _SERVER_ID_SUBKEYS or (key is None and _is_singular_server_key(k)):
+                names += _server_names(x)
+    return frozenset(n.strip().casefold() for n in names)
+
+
 def _reported(meta: Any) -> tuple[list[str], list[str]]:
     """MCP server names and tool names an agent put anywhere in a tool call's ACP meta field
     (any depth, dicts and lists, iteratively so no nesting is too deep to see), by
     :func:`_key_role`: a server key's value read by :func:`_server_names`, an ``mcp``
-    object by :func:`_mcp_map_names`, a tool key's by :func:`_tool_names`. Inventories
-    (plural server keys) are skipped whole (issue #101). This walk is a backstop: the
-    agent gateway, which runs every AeroForge tool, is the real check."""
+    object by :func:`_mcp_map_names`, a tool key's by :func:`_tool_names`.
+
+    Inventories (plural server keys: what the agent has configured or offers) are not the
+    call's server, so their entries' own names are not read (issue #101). They are still
+    walked, and inside one (issue #114):
+
+    * a plural key holding one string is read like a singular key (``{"servers":
+      "github"}``): an inventory is a list or a map, a lone string names one server;
+    * an object with a tool key is a call attribution, not a description of a server: its
+      server keys (singular or plural) are read, or, if it has none, the names of the entry
+      it is in (``{"availableServers": [{"server_name": "github", "tool_name": …}]}``),
+      and its tool keys are read as anywhere else;
+    * a singular server key that names a server other than the entry it is in is read (a
+      map entry is named by its key: ``{"mcpServers": {"x": {"server_name": "github"}}}``;
+      see :func:`_entry_identity`). An entry that names only itself is an inventory entry.
+
+    An ``mcp`` map inside an inventory is not read (it would describe a configured server).
+    This walk is a backstop: the agent gateway, which runs every AeroForge tool, is the real
+    check."""
     servers: list[str] = []
     tools: list[str] = []
-    stack = [meta]
+    # (value, where): where is None outside an inventory, "inv" for an inventory's own value
+    # (its items or map values are its entries), or the folded names of the entry it is in
+    stack: list[tuple[Any, Any]] = [(meta, None)]
     while stack:
-        v = stack.pop()
+        v, where = stack.pop()
+        if where == "inv":
+            if isinstance(v, list):
+                stack.extend((i, "inv" if isinstance(i, list) else _entry_identity(i, None))
+                             for i in v)
+            elif isinstance(v, dict):
+                stack.extend((x, "inv" if isinstance(x, list) else _entry_identity(x, k))
+                             for k, x in v.items() if isinstance(x, (dict, list)))
+            continue
         if isinstance(v, list):
-            stack.extend(v)
+            stack.extend((i, where) for i in v)
             continue
         if not isinstance(v, dict):
             continue
+        if where is not None and any(_key_role(k) == ("tool", False) for k in v):
+            own = [n for k, x in v.items() if _is_server_key(k) for n in _server_names(x)]
+            servers += own if any(_is_server_key(k) for k in v) else sorted(where)
         for k, x in v.items():
             r = _key_role(k)
             if r is not None:
                 role, inventory = r
+                if role == "server" and isinstance(x, str) and inventory:
+                    servers.append(x)  # a plural key holding one name (#114)
+                    continue
                 if inventory:
-                    continue  # neither read nor walked into
+                    stack.append((x, "inv"))  # entries walked, their own names not read
+                    continue
                 if role == "server":
-                    servers += _server_names(x)
+                    if where is None:
+                        servers += _server_names(x)
+                    elif not any(_key_role(j) == ("tool", False) for j in v):
+                        servers += [n for n in _server_names(x)
+                                    if n.strip().casefold() not in where]
                 elif role == "tool":
                     tools += _tool_names(x)
-                else:
+                elif where is None:
                     servers += _mcp_map_names(x)
             if isinstance(x, (dict, list)):
-                stack.append(x)
+                stack.append((x, where))
     return servers, tools
 
 
