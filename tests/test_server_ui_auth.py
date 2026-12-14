@@ -327,3 +327,22 @@ def test_report_html_carries_its_own_csp_and_the_header_forbids_framing(app, svc
             "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">"
             in head)
     assert "<script" not in r.text
+
+
+def test_router_errors_under_api_use_the_envelope_with_the_ui_served(served):
+    # issue #182: with the UI mounted at "/", a path or method no API route serves still
+    # answers the documented envelope; Allow lists every method routed at the path
+    c = api_client(served)
+    r = c.delete("/api/projects")
+    assert r.status_code == 405, r.text
+    assert r.json()["error"]["code"] == "method_not_allowed"
+    assert r.headers["allow"] == "GET, HEAD, POST"
+    r = c.delete("/api/settings")
+    assert r.status_code == 405 and r.headers["allow"] == "GET, HEAD, PUT"
+    r = c.head("/api/settings")  # RFC 9110 9.1: HEAD wherever GET is served
+    assert r.status_code == 200 and r.content == b""
+    r = c.get("/api/no-such-route")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+    assert set(r.json()["error"]) == {"code", "message", "details"}
+    # the UI's own paths are not API paths: their 404 stays FastAPI's
+    assert TestClient(served, base_url=BASE_URL).get("/assets/missing.js").status_code == 404

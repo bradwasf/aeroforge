@@ -23,10 +23,14 @@ Two modes:
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import logging
+import os
 import sys
-from typing import Any
+from collections.abc import AsyncIterator, Iterator
+from typing import Any, BinaryIO
 
 import anyio
 import mcp_types as types
@@ -157,12 +161,196 @@ def main(argv: list[str] | None = None) -> None:
     _serve(build_server(AgentGateway(svc, svc.agent(args.agent_name), perms)))
 
 
+# Lines the session cannot take as a message are answered here, before the SDK's stdio
+# transport reads them (issue #183): its transport passes a line it cannot validate on as an
+# exception, which its dispatcher drops, so a client waiting on that line's id would wait
+# forever. JSON-RPC 2.0 section 5: "If there was an error in detecting the id in the Request
+# object (e.g. Parse error/Invalid Request), it MUST be Null."
+_JSON_WHITESPACE = " \t\r\n"  # RFC 8259 section 2: the only insignificant whitespace
+
+
+def _not_json(name: str) -> Any:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _error_response(code: int, message: str, rid: str | int | None = None,
+                    data: str | None = None) -> types.JSONRPCError:
+    err = (types.ErrorData(code=code, message=message) if data is None
+           else types.ErrorData(code=code, message=message, data=data))
+    return types.JSONRPCError(jsonrpc="2.0", id=rid, error=err)
+
+
+def _screen_line(line: str) -> tuple[bool, types.JSONRPCError | None]:
+    """Whether to pass a stdin line on to the SDK's transport, and else the JSON-RPC 2.0
+    error response to send for it (None: no answer). JSON-RPC 2.0 sections 4, 5.1 and 6, and
+    the MCP base protocol (a request id is a string or an integer, never null):
+
+    * only JSON whitespace (RFC 8259): no message, no answer;
+    * a valid message passes on, except a notification that carries an ``id`` member: that
+      is a request whose id is invalid (null, an object, a fraction, a boolean), which the
+      SDK would take as a notification and never answer: ``-32600``, id null;
+    * not JSON: ``-32700`` Parse error, id null;
+    * an array (a batch): ``-32600``, id null, as one response. MCP 2025-06-18 removed
+      batching; this server does not dispatch the items of a batch for the earlier protocol
+      versions either;
+    * other JSON that is no valid message: ``-32600`` Invalid Request. Its id is echoed only
+      when the object is shaped as a request (a ``method`` member and no ``result`` or
+      ``error`` member) with a string or integer id: the id of a malformed *response* names
+      a request of this server, and a client would read an error carrying it as the answer
+      to its own request with that id; such a line gets id null.
+
+    A line too deeply nested to read gets ``-32600``, id null."""
+    if not line.strip(_JSON_WHITESPACE):
+        return False, None
+    try:
+        msg = types.jsonrpc_message_adapter.validate_json(line, by_name=False)
+    except ValueError:  # pydantic's ValidationError
+        msg = None
+    if msg is not None and not isinstance(msg, types.JSONRPCNotification):
+        return True, None
+    try:
+        value = json.loads(line, parse_constant=_not_json)
+    except RecursionError:
+        return False, _error_response(types.INVALID_REQUEST, "Invalid Request", None,
+                                      "the message is nested too deeply")
+    except ValueError:
+        return False, _error_response(types.PARSE_ERROR, "Parse error")
+    if msg is not None:  # a notification
+        if isinstance(value, dict) and "id" in value:
+            return False, _error_response(types.INVALID_REQUEST, "Invalid Request", None,
+                                          "a request id must be a string or an integer")
+        return True, None
+    if isinstance(value, list):
+        return False, _error_response(types.INVALID_REQUEST, "Invalid Request", None,
+                                      "JSON-RPC batches are not supported")
+    rid = None
+    if (isinstance(value, dict) and "method" in value
+            and "result" not in value and "error" not in value):
+        rid = value.get("id")
+        if isinstance(rid, bool) or not isinstance(rid, int | str):
+            rid = None
+    return False, _error_response(types.INVALID_REQUEST, "Invalid Request", rid)
+
+
+class _ScreenedLines:
+    """The session's stdin lines as the SDK's stdio transport reads them (``async for line
+    in stdin``), each screened by :func:`_screen_line` first: a line that is no message is
+    answered on the session's write stream (bound with :meth:`bind` once the transport
+    yields it) and not passed on."""
+
+    def __init__(self, lines: Any) -> None:
+        self._lines = lines
+        self._write: Any = None
+        self._bound = anyio.Event()
+
+    def bind(self, write: Any) -> None:
+        self._write = write
+        self._bound.set()
+
+    async def __aiter__(self) -> AsyncIterator[str]:
+        from mcp.shared.message import SessionMessage
+
+        async for line in self._lines:
+            forward, reply = _screen_line(line)
+            if forward:
+                yield line
+            elif reply is not None:
+                await self._bound.wait()
+                try:
+                    await self._write.send(SessionMessage(reply))
+                except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+                    return  # the session is ending: nobody to answer
+
+
+class _UnownedText(io.TextIOWrapper):
+    """A text layer whose close leaves the binary stream open: it is not this layer's."""
+
+    def close(self) -> None:
+        with contextlib.suppress(ValueError):
+            self.detach()
+
+
+def _dup_above_std(fd: int) -> int:
+    if sys.platform == "win32":
+        dup = os.dup(fd)  # not inheritable
+        if dup <= 2:
+            os.close(dup)
+            raise OSError(f"a duplicate of fd {fd} landed on a standard descriptor")
+        return dup
+    import fcntl
+
+    return fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 3)
+
+
+def _rebind_std_input() -> None:
+    """Windows: point the process's standard input handle at fd 0's current file (child
+    processes inherit the handle, not the C runtime's fd 0)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    set_std_handle = ctypes.WinDLL("kernel32", use_last_error=True).SetStdHandle
+    set_std_handle.argtypes = (wintypes.DWORD, wintypes.HANDLE)
+    set_std_handle.restype = wintypes.BOOL
+    if not set_std_handle(0xFFFFFFF6, msvcrt.get_osfhandle(0)):  # STD_INPUT_HANDLE = -10
+        raise OSError(ctypes.get_last_error(), "SetStdHandle failed")
+
+
+@contextlib.contextmanager
+def _claimed_stdin() -> Iterator[BinaryIO]:
+    """The wire's input for the session. As the SDK's transport does with a stdin it opens
+    itself, fd 0 points at the null device while serving, so tool handlers and child
+    processes read end-of-file instead of taking protocol bytes, and points back at the wire
+    after. The wire is read through a private duplicate that is never closed (a worker
+    thread may still block on it). If fd 0 cannot be duplicated, the wire is read in place."""
+    stdin = sys.stdin
+    try:
+        backed = stdin.buffer.fileno() == 0
+    except (AttributeError, OSError, ValueError):
+        backed = False
+    if not backed:
+        yield stdin.buffer
+        return
+    try:
+        private = _dup_above_std(0)
+    except OSError:
+        yield stdin.buffer
+        return
+    diverted = False
+    try:
+        nul = os.open(os.devnull, os.O_RDONLY)
+        try:
+            os.dup2(nul, 0)
+            diverted = True
+        finally:
+            os.close(nul)
+    except OSError:
+        with contextlib.suppress(OSError):  # a failed Windows dup2 can close its target
+            os.dup2(private, 0)
+    with contextlib.suppress(OSError):
+        _rebind_std_input()
+    try:
+        yield os.fdopen(private, "rb", closefd=False)
+    finally:
+        if diverted:
+            with contextlib.suppress(OSError):
+                os.dup2(private, 0)
+                _rebind_std_input()
+
+
 def _serve(server: Server[Any]) -> None:
     async def run() -> None:
         from mcp.server.stdio import stdio_server
 
-        async with stdio_server() as (read, write):
-            await server.run(read, write, server.create_initialization_options())
+        with _claimed_stdin() as wire:
+            lines = _ScreenedLines(anyio.wrap_file(
+                _UnownedText(wire, encoding="utf-8", errors="replace")))
+            # the SDK's transport reads the screened lines and still claims stdout itself
+            async with stdio_server(stdin=lines) as (read, write):  # type: ignore[arg-type]
+                lines.bind(write)
+                await server.run(read, write, server.create_initialization_options())
 
     anyio.run(run)
 

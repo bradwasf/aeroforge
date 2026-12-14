@@ -161,12 +161,13 @@ def test_h3_every_405_carries_allow_with_routed_methods(env):
     api_routes = [r for r in app.routes if isinstance(r, APIRoute)]
 
     def supported(url: str) -> set[str]:
-        """Methods some route serves for this concrete URL (several templates can match)."""
+        """Methods some route serves for this concrete URL (several templates can match),
+        HEAD wherever GET is (RFC 9110 9.1)."""
         out: set[str] = set()
         for r in api_routes:
             if r.path_regex.match(url):
                 out |= r.methods
-        return out
+        return out | ({"HEAD"} if "GET" in out else set())
 
     checked, incomplete, missing = 0, [], []
     for path, methods in routes.items():
@@ -191,28 +192,55 @@ def test_h3_every_405_carries_allow_with_routed_methods(env):
             listed = {x.strip().upper() for x in allow[0].split(",") if x.strip()}
             assert listed, f"{m} {path}: empty Allow"
             served = supported(url)
-            assert listed <= served | {"HEAD", "OPTIONS"}, f"{m} {url}: Allow {listed} vs {served}"
-            if not served - {"HEAD"} <= listed:
+            assert listed <= served | {"OPTIONS"}, f"{m} {url}: Allow {listed} vs {served}"
+            if not served <= listed:
                 incomplete.append((url, sorted(listed), sorted(served)))
     print(f"H3: {checked} 405 responses; Allow lists a subset of the routed methods for "
           f"{len(incomplete)}: {incomplete[:5]}; without Allow: {missing}")
     assert checked > 10
     assert missing == [], "RFC 9110 15.5.6: a 405 response MUST carry Allow"
+    # issue #182 (comment): Allow lists every method of every route serving the URL
+    assert incomplete == [], incomplete[:5]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "H7: router-level 404 (no such route) and 405 (method not routed) answer FastAPI's "
-    "default body {'detail': ...}, not the {'error': {code, message, details}} envelope that "
-    "docs/api.md 'Conventions' states for errors (only 422 validation is documented as "
-    "FastAPI's own); app.py _http_error converts HTTPException only under /api/components. "
-    "Issue #182"))
-@pytest.mark.parametrize("method, path", [("POST", "/api/health"), ("DELETE", "/api/projects"),
-                                          ("GET", "/api/no-such-route")])
-def test_h7_router_errors_use_the_documented_envelope(env, method, path):
+@pytest.mark.parametrize("method, path, status, code", [
+    ("POST", "/api/health", 405, "method_not_allowed"),
+    ("DELETE", "/api/projects", 405, "method_not_allowed"),
+    ("GET", "/api/no-such-route", 404, "not_found")])
+def test_h7_router_errors_use_the_documented_envelope(env, method, path, status, code):
+    # issue #182: router-level 404/405 use the documented envelope, not FastAPI's {"detail"}
     resp = asgi(env["app"], method, path, [("host", f"127.0.0.1:{P}"),
                                            ("authorization", f"Bearer {env['tok']}")])
-    assert resp["status"] in (404, 405)
+    assert resp["status"] == status
     _check_error_body(resp, f"{method} {path}")
+    assert json.loads(resp["body"])["error"]["code"] == code
+
+
+def test_h8_head_is_served_wherever_get_is(env):
+    # RFC 9110 9.1 (a server serving GET on a resource serves HEAD on it) and 9.3.2 (HEAD: the
+    # status and header fields of GET, no content)
+    app, pid, rid, tok = env["app"], env["pid"], env["rid"], env["tok"]
+    base = [("host", f"127.0.0.1:{P}"), ("authorization", f"Bearer {tok}")]
+    checked = 0
+    for path, methods in _routes(app).items():
+        if not path.startswith("/api") or "GET" not in methods:
+            continue
+        url = _fill(path, pid, rid)
+        get, head = asgi(app, "GET", url, base), asgi(app, "HEAD", url, base)
+        assert head["status"] == get["status"], f"HEAD {url}: {head['status']} vs {get['status']}"
+        assert head["body"] == b"", f"HEAD {url}"
+        assert hdr(head, "content-type") == hdr(get, "content-type"), f"HEAD {url}"
+        checked += 1
+    assert checked > 20
+    get, head = asgi(app, "GET", "/api/health", base), asgi(app, "HEAD", "/api/health", base)
+    assert head["status"] == 200 and head["body"] == b""
+    assert hdr(head, "content-length") == [str(len(get["body"]))]
+    # a resource without GET has no HEAD either: 405, Allow without HEAD, no content
+    post = asgi(app, "HEAD", "/api/auth/exchange", base)
+    assert post["status"] == 405 and post["body"] == b""
+    assert hdr(post, "allow") == ["POST"]
+    # HEAD needs the token like GET
+    assert asgi(app, "HEAD", "/api/projects", base[:1])["status"] == 401
 
 
 # --- H6 / H7 -----------------------------------------------------------------------------------

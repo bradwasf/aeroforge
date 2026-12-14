@@ -322,15 +322,9 @@ def test_p7_schema_violating_arguments_are_never_a_success(session):
 
 
 # --- JSON-RPC error handling ----------------------------------------------------------------------
-UPSTREAM_SILENT = pytest.mark.xfail(strict=True, reason=(
-    "upstream mcp SDK 2.3.0: the stdio transport (mcp/server/stdio.py) turns a line that does "
-    "not parse as a JSON-RPC message into an exception, and the dispatcher "
-    "(mcp/shared/jsonrpc_dispatcher.py, 'transport yielded exception') logs it at debug level "
-    "and drops it: no -32700 / -32600 response (JSON-RPC 2.0 sections 5 and 5.1). The server "
-    "stays up; AeroForge does not override the transport. Issue #183"))
-
-
-@UPSTREAM_SILENT
+# The mcp SDK's stdio transport (2.3.0) passes a line that is not a JSON-RPC message on as an
+# exception, which its dispatcher drops; aeroforge.mcp.server wraps the transport's read stream
+# and answers such lines itself (issue #183; JSON-RPC 2.0 sections 5 and 5.1).
 def test_p8_parse_error(session):
     r = session["parse_error"]
     assert session["alive_after_parse_error"][-1]["result"] == {}
@@ -344,13 +338,12 @@ def test_p9_method_not_found(session):
     assert r["id"] == 14 and r["error"]["code"] == -32601
 
 
-@UPSTREAM_SILENT
 def test_p12_invalid_request(session):
     assert session["alive_after_invalid"][-1]["result"] == {}
     r = session["invalid_request"]
     assert r is not None, "no response to an invalid Request object"
     assert r["error"]["code"] == -32600
-    assert r.get("id") in (5, None)
+    assert r.get("id") == 5  # detectable: the client waiting on id 5 gets its answer
 
 
 # --- schema ---------------------------------------------------------------------------------------
