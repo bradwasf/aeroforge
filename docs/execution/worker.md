@@ -39,7 +39,10 @@ On top of the transport, the service's token scheme is used, with no custom cryp
 
 The token file must be readable only by its owner. The client refuses group- or
 world-readable files on POSIX. To use a remote worker, copy its token file to the client
-machine over SSH (for example `scp`), keep it at mode 0600, and pass its path.
+machine over SSH (for example `scp`), keep it at mode 0600, and pass its path. Windows has
+no such mode bits, so neither `init-token` nor the client checks them there: the file relies
+on its directory's ACL. Keep it under your own profile (for example in `%LOCALAPPDATA%`), not
+in a shared directory.
 
 ## What the worker checks before it runs anything
 

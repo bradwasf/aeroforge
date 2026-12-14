@@ -18,6 +18,9 @@ validation/benchmarks/** text=auto eol=lf
 # Test inputs (fixtures, corpora, reference data): byte-exact, never converted.
 tests/fixtures/** -text
 tests/data/** -text
+# Validation reference data: byte-exact, never converted (PROVENANCE.json files record the
+# SHA-256 of third-party data files and of generated oracle files, checked by the tests).
+validation/reference/** -text
 # Patches and replacement sources applied to upstream tarballs: byte-exact, never converted.
 *.patch -text
 patches/** -text

@@ -666,13 +666,16 @@ def _install_dist(site: Path, name: str, version: str, files: dict[str, str]) ->
         shutil.rmtree(d)
     files = {**files, f"{name}-{version}.dist-info/METADATA":
              f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"}
-    _write(site, files)
+    for rel, text in files.items():  # the bytes RECORD hashes: no newline translation, which
+        p = site / rel  # write_text does on Windows (an installer writes the wheel's bytes)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text.encode())
     rows = []
     for rel, text in files.items():
         digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=")
         rows.append(f"{rel},sha256={digest.decode()},{len(text.encode())}")
     rows.append(f"{name}-{version}.dist-info/RECORD,,")
-    _write(site, {f"{name}-{version}.dist-info/RECORD": "\n".join(rows) + "\n"})
+    (site / f"{name}-{version}.dist-info/RECORD").write_bytes(("\n".join(rows) + "\n").encode())
 
 
 def _install(site: Path, version: str, sub_src: str) -> None:

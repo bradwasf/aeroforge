@@ -9,11 +9,14 @@ interpreter: the interpreter is a second process, it may start before the assign
 survives a kill of the launcher. ``multiprocessing`` bypasses the launcher the same way
 (``multiprocessing.popen_spawn_win32``). Elsewhere :data:`PYTHON` is ``sys.executable`` and
 :func:`python_env` returns the environment unchanged.
+
+:func:`hard_kill` ends a process the way ``kill -9`` does, on every platform.
 """
 
 from __future__ import annotations
 
 import os
+import signal
 import sys
 from collections.abc import Mapping
 
@@ -45,3 +48,16 @@ def python_env(env: Mapping[str, str] | None = None) -> dict[str, str] | None:
     if not VENV_LAUNCHER:
         return dict(env) if env is not None else None
     return {**(os.environ if env is None else env), **LAUNCHER_ENV}
+
+
+#: the return code of a process ended by :func:`hard_kill` (as ``Popen.returncode`` reports it)
+HARD_KILL_RETURNCODE: int = signal.SIGTERM if os.name == "nt" else -signal.SIGKILL
+
+
+def hard_kill(pid: int) -> None:
+    """End process ``pid`` at once: no signal handler, ``finally`` block, ``atexit`` hook or
+    buffer flush runs in it. POSIX: ``SIGKILL``. Windows: ``TerminateProcess`` (what
+    ``os.kill`` does for any signal but the two console events, with the signal number as the
+    exit code, so the return code tells this kill from a normal exit). Start the process with
+    :data:`PYTHON`: behind a venv launcher, ``pid`` must be the interpreter's."""
+    os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)

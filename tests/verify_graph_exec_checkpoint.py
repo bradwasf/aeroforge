@@ -1,7 +1,7 @@
 """Checks of checkpointing (docs/modules/execution.md, "Checkpointing"):
 the exact encoding (property tests with oracles built on ``struct``/``json``/NumPy bytes,
-not on the code under test) and bit-identical resume after ``kill -9`` of the engine
-process or of a node process.
+not on the code under test) and bit-identical resume after ``kill -9`` (Windows:
+``TerminateProcess``) of the engine process or of a node process.
 """
 
 from __future__ import annotations
@@ -11,10 +11,8 @@ import enum
 import json
 import math
 import os
-import signal
 import struct
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -23,6 +21,7 @@ import _verify_ge_nodes as V
 import numpy as np
 import psutil
 import pytest
+from _real_python import HARD_KILL_RETURNCODE, PYTHON, hard_kill, python_env
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -230,9 +229,11 @@ def _key(executor: str) -> str:
 
 
 def _start(store: Path, executor: str) -> subprocess.Popen:
-    return subprocess.Popen([sys.executable, "-c", "import _verify_ge_nodes as m; m.main()",
-                             str(store), executor, json.dumps(SETTINGS)], env=ENV, cwd=TESTS,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # the interpreter itself (tests/_real_python.py): behind a Windows venv launcher,
+    # proc.pid would be the launcher's and the engine would be among its children
+    return subprocess.Popen([PYTHON, "-c", "import _verify_ge_nodes as m; m.main()",
+                             str(store), executor, json.dumps(SETTINGS)], env=python_env(ENV),
+                            cwd=TESTS, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
 def _seq(path: Path) -> int:
@@ -249,7 +250,7 @@ def _kill_at(proc: subprocess.Popen, ref: Path, k: int, victim: str) -> int:
         assert time.monotonic() < deadline, "no checkpoint written"
         time.sleep(0.002)
     if victim == "engine":
-        os.kill(proc.pid, signal.SIGKILL)
+        hard_kill(proc.pid)
     else:  # the node process: the engine's spawned child running the node
         kids = [c for c in psutil.Process(proc.pid).children(recursive=True)
                 if "resource_tracker" not in " ".join(c.cmdline())]
@@ -269,7 +270,7 @@ def test_e7_resume_after_kill_9_is_bit_identical(tmp_path, executor, k, victim):
     killed_at = _kill_at(proc, ref, k, victim)
     out, err = proc.communicate(timeout=120)
     if victim == "engine":
-        assert proc.returncode == -signal.SIGKILL
+        assert proc.returncode == HARD_KILL_RETURNCODE
     else:  # the engine survived and recorded a failure
         assert json.loads(out.strip().splitlines()[-1])["outcome"] == "failed", err
     assert _seq(ref) >= killed_at >= k  # the checkpoint survives the kill
