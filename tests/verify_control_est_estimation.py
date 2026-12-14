@@ -1,6 +1,6 @@
 """Estimation benchmarks against independent implementations and published values.
 
-References (tolerances fixed before the comparison was run; reasons in each test):
+References (tolerances and their reasons are stated in each test):
 
 * filterpy 1.4.5 (``KalmanFilter``, ``ExtendedKalmanFilter``, ``UnscentedKalmanFilter``,
   ``MerweScaledSigmaPoints``, ``unscented_transform``), mpmath 1.4.1 at 50 digits (matrix
@@ -69,7 +69,7 @@ def _rel(a, b) -> float:
 
 
 # ---------------------------------------------------------------------------------------
-# EK1: linear KF vs filterpy
+# Linear KF vs filterpy
 # ---------------------------------------------------------------------------------------
 def test_kf_matches_filterpy():
     """x and P after each of 50 updates, 3 random problems: 1e-10 rel. Both use the Joseph
@@ -86,7 +86,7 @@ def test_kf_matches_filterpy():
 
 
 # ---------------------------------------------------------------------------------------
-# EK2-EK4: EKF / UKF on the strong range-bearing problem of verify_estimation_nonlinear.py
+# EKF / UKF on the strong range-bearing problem of verify_estimation_nonlinear.py
 # ---------------------------------------------------------------------------------------
 DT, QPSD = 1.0, 0.05
 F_RB = np.block([[np.eye(2), DT * np.eye(2)], [np.zeros((2, 2)), np.eye(2)]])
@@ -175,11 +175,9 @@ def _run_rng(seed: int, j: int) -> np.random.Generator:
 @pytest.mark.slow
 @pytest.mark.parametrize("alpha", [1e-3, 1.0])
 def test_h2_ukf_inconsistency_is_reproduced_by_filterpy(alpha):
-    """Re-judging H2 (tests/verify_estimation_nonlinear.py): per-run NEES at k = 1, 5, 30 of the
-    package UKF equals filterpy's (tolerance as above), so the Bonferroni verdict is the same
-    for an independent implementation: the first-update inconsistency is a property of the
-    scaled unscented transform on this problem, not an implementation defect (the epoch
-    averages are printed for the record)."""
+    """Monte Carlo of tests/verify_estimation_nonlinear.py (200 runs, seed 4242): per-run NEES
+    at k = 1, 5, 30 of the package UKF equals filterpy's (tolerance as above), and the
+    Bonferroni verdicts of the two implementations are identical (epoch averages printed)."""
     d = _load("h2_filterpy.json")
     epochs = d["epochs"]
     ref = np.array(d[f"{alpha:g}"])
@@ -216,7 +214,7 @@ def test_h2_ukf_inconsistency_is_reproduced_by_filterpy(alpha):
 
 
 # ---------------------------------------------------------------------------------------
-# EV1: Van Loan discretisation
+# Van Loan discretisation
 # ---------------------------------------------------------------------------------------
 def test_van_loan_brown_hwang_worked_example():
     """F = [[0, 1], [-1, 0]], G = [[0], [2]], unit PSD, dt = 0.1 (Brown & Hwang 2012,
@@ -271,7 +269,7 @@ def test_van_loan_and_declared_bounds_against_mpmath(i):
 
 
 # ---------------------------------------------------------------------------------------
-# EV2: declared-error bounds and the exact certificate
+# Declared-error bounds and the exact certificate
 # ---------------------------------------------------------------------------------------
 def _exact_psd(S: list[list[Fraction]]) -> bool:
     """Exact PSD test: symmetric elimination on the largest remaining diagonal pivot."""
@@ -432,7 +430,7 @@ def test_declared_check_acceptances_follow_documented_decision():
 
 
 # ---------------------------------------------------------------------------------------
-# EC1: chi-square intervals vs the NIST/SEMATECH e-Handbook table 1.3.6.7.4
+# Chi-square intervals vs the NIST/SEMATECH e-Handbook table 1.3.6.7.4
 # ---------------------------------------------------------------------------------------
 NIST = {  # dof: (0.025 quantile, 0.975 quantile)
     4: (0.484, 11.143),
@@ -455,7 +453,7 @@ def test_chi2_interval_matches_nist_table():
 
 
 # ---------------------------------------------------------------------------------------
-# ES1: Allan deviation vs allantools
+# Allan deviation vs allantools
 # ---------------------------------------------------------------------------------------
 def test_allan_deviation_matches_allantools():
     """Same (non-overlapping) estimator: 1e-10 rel at m = 1, 10, 100, 1000."""
@@ -475,7 +473,7 @@ def test_allan_deviation_matches_allantools():
 
 
 # ---------------------------------------------------------------------------------------
-# EQ1: quaternion utilities vs SciPy Rotation
+# Quaternion utilities vs SciPy Rotation
 # ---------------------------------------------------------------------------------------
 def _sf(q_xyzw):
     return np.array([q_xyzw[3], q_xyzw[0], q_xyzw[1], q_xyzw[2]])

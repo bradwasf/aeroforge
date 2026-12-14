@@ -21,13 +21,15 @@
   "files": [
     {
       "path": "margins_oracle.json",
-      "content": "Gain/phase crossings, GM, PM, Ms, Mt and symmetric disk margin of 53 SISO loops (30 continuous, 20 discrete, seed 20261214; Seiler 2020 Example 1, eq. (2), Example 5), from crossing polynomials solved with mpmath at 50 digits; H-infinity norms from harold 1.0.3 where applicable",
+      "content": "Gain/phase crossings, GM, PM, Ms, Mt and symmetric disk margin of 53 SISO loops (30 continuous, 20 discrete, seed 20261214; Seiler 2020 Example 1, eq. (2), Example 5), from crossing polynomials solved with mpmath at 50 digits (phase-crossing end points at omega = 0, the Nyquist frequency and, for continuous biproper loops, omega = inf, where L is real and negative); H-infinity norms from harold 1.0.3 where applicable",
       "generator": "validation/scripts/control_est_oracles.py",
       "job": "margins",
       "oracle": "mpmath, harold",
-      "sha256": "f509630df0412d10b4709387fc876fcc6a5d25056adcbc7dd344f5f90c358225",
+      "sha256": "7bc5e2dabeb413797b6fad61a3da14f746fbc94b4821ee5951f5074d6f873e22",
       "used_by": "tests/verify_control_est_control.py",
-      "licence": "computed data generated for this repository (same licence as the repository)"
+      "licence": "computed data generated for this repository (same licence as the repository)",
+      "problem_data_source": "Loop coefficients of Seiler, Packard & Gahinet 2020 (arXiv:2003.04771) Example 1, eq. (2) and Example 5, transcribed as individual published facts; the other 50 loops are seeded random draws",
+      "note": "harold output can differ by 1 ulp between runs or platforms (observed on the disk value of cont_04 and cont_19); the tests compare harold at 1e-7 relative, far above this"
     },
     {
       "path": "riccati_closed_forms.json",
@@ -37,7 +39,9 @@
       "oracle": "mpmath",
       "sha256": "e0301d546c3d460fda38497256e5cffb467aea7aa29915f30dac19e87986f518",
       "used_by": "tests/verify_control_est_control.py",
-      "licence": "computed data generated for this repository (same licence as the repository)"
+      "licence": "computed data generated for this repository (same licence as the repository)",
+      "problem_data_source": "Problem data (A, B, Q, R or G, and parameters) of CAREX/DAREX examples transcribed from SLICOT Working Notes 1999-14/16; the same examples are distributed as the SLICOT benchmark generators BB01AD (CAREX) and BB02AD (DAREX), https://github.com/SLICOT/SLICOT-Reference (src/BB01AD.f, src/BB02AD.f; BSD-3-Clause; commit 5eeb845d84f5a60f6069754b7819dad468951933 checked 2026-12-14)",
+      "problem_data_licence": "BSD-3-Clause (SLICOT); computed solutions: same licence as the repository"
     },
     {
       "path": "riccati_real_world.json",
@@ -47,7 +51,9 @@
       "oracle": "mpmath",
       "sha256": "726856f2b0da068d6bca5584c441dda8d89f048294520f413bedfcf2c9700c49",
       "used_by": "tests/verify_control_est_control.py",
-      "licence": "computed data generated for this repository (same licence as the repository)"
+      "licence": "computed data generated for this repository (same licence as the repository)",
+      "problem_data_source": "Problem data (A, B, Q, R or G, and parameters) of CAREX/DAREX examples transcribed from SLICOT Working Notes 1999-14/16; the same examples are distributed as the SLICOT benchmark generators BB01AD (CAREX) and BB02AD (DAREX), https://github.com/SLICOT/SLICOT-Reference (src/BB01AD.f, src/BB02AD.f; BSD-3-Clause; commit 5eeb845d84f5a60f6069754b7819dad468951933 checked 2026-12-14)",
+      "problem_data_licence": "BSD-3-Clause (SLICOT); computed solutions: same licence as the repository"
     },
     {
       "path": "lti_harold.json",

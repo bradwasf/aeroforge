@@ -1,6 +1,6 @@
 """Control benchmarks against published data and independent implementations.
 
-References (tolerances fixed before the comparison was run; reasons in each test):
+References (tolerances and their reasons are stated in each test):
 
 * P. Seiler, A. Packard, P. Gahinet, "An introduction to disk margins", IEEE Control
   Systems Magazine 40(5), 2020 (arXiv:2003.04771): Examples 1, 2, 3, 5, 6 and eq. (2).
@@ -126,18 +126,33 @@ def test_seiler2020_example6_loop_one_over_s():
 
 
 # ---------------------------------------------------------------------------------------
-# CM4/CM5: mpmath polynomial-root oracle (50 digits) and harold H-infinity norms
+# mpmath polynomial-root oracle (50 digits) and harold H-infinity norms
 # ---------------------------------------------------------------------------------------
 
 
 def _close(a: float, b: float, rel: float, abs_: float = 0.0) -> bool:
-    return abs(a - b) <= max(rel * abs(b), abs_)
+    return a == b or abs(a - b) <= max(rel * abs(b), abs_)
 
 
-@pytest.mark.parametrize("name", sorted(MARGINS))
+_INF_CROSSING_XFAIL = pytest.mark.xfail(
+    strict=True,
+    reason="https://github.com/bradwasf/aeroforge/issues/180: the oracle has a phase crossing "
+    "at omega = inf (L(inf) = -0.4731, GM 2.11355) that crossovers() does not report",
+)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param(k, marks=_INF_CROSSING_XFAIL) if k == "seiler_eq2" else k
+        for k in sorted(MARGINS)
+    ],
+)
 def test_crossings_margins_and_peaks_match_mpmath_oracle(name):
-    """Every crossing (count exact; frequency 1e-9 rel), PM (1e-9 deg), GM (1e-9 rel), and
-    Ms, Mt, disk alpha (1e-9 rel). AeroForge's exact path claims enclosures of ~1e-10."""
+    """Every crossing (count exact; frequency 1e-9 rel; end points at omega = 0, the Nyquist
+    frequency and, for continuous loops, omega = inf where L is real and negative), PM (1e-9
+    deg), GM (1e-9 rel), and Ms, Mt, disk alpha (1e-9 rel). AeroForge's exact path claims
+    enclosures of ~1e-10."""
     c = MARGINS[name]
     L = _tf(c["num"], c["den"], c["dt"])
     cr = crossovers(L)
@@ -188,7 +203,7 @@ def test_peaks_match_harold_hinf_norm(name):
 
 
 # ---------------------------------------------------------------------------------------
-# CR1-CR3: CAREX / DAREX
+# CAREX / DAREX
 # ---------------------------------------------------------------------------------------
 RIC = _load("riccati_closed_forms.json")
 RIC_RW = _load("riccati_real_world.json")
@@ -221,8 +236,9 @@ def _riccati_check(c, X, K_tab):
     else:
         K_ref = np.linalg.solve(R, B.T @ X)
         scale = n2(np.linalg.inv(R), 2) * n2(B, 2) * n2(X, 2)
-    # relative to max(||K||, the size of the terms forming K): K* = 0 in DAREX 2.3 and 4.1
-    err_k = float(n2(res.K - K_ref) / max(n2(K_ref), scale))
+    # relative to ||K*||; where K* = 0 (DAREX 2.3, 4.1) relative to the size of the terms
+    # forming K instead
+    err_k = float(n2(res.K - K_ref) / (n2(K_ref) if n2(K_ref) > 0 else scale))
     print(f"\nrel err P {err_p:.3g}, K {err_k:.3g}, tol {tol:.3g}")
     assert err_p <= tol
     assert err_k <= tol
@@ -232,14 +248,23 @@ def _riccati_check(c, X, K_tab):
 _REFINE_XFAIL = pytest.mark.xfail(
     strict=True,
     reason="https://github.com/bradwasf/aeroforge/issues/181: Newton refinement accepts a "
-    "rounding-level residual decrease and raises the error of P to 1.0e-9 (tolerance "
-    "100 u K = 4.2e-11; the unrefined Schur solution has 5.4e-11)",
+    "rounding-level residual decrease and raises the error of P from 5.4e-11 (unrefined "
+    "Schur solution) to 1.0e-9",
+)
+_CAREX_2_4_XFAIL = pytest.mark.xfail(
+    strict=True,
+    reason="rel error of P 1.0e-9 > 100 u K = 4.2e-11, raised by the refinement of "
+    "https://github.com/bradwasf/aeroforge/issues/181; the unrefined Schur solution (5.4e-11) "
+    "also exceeds this tolerance, so the case can still fail after a fix of #181",
 )
 
 
 @pytest.mark.parametrize(
     "name",
-    [pytest.param(k, marks=_REFINE_XFAIL) if k == "carex_2_4_eps1e-07" else k for k in sorted(RIC)],
+    [
+        pytest.param(k, marks=_CAREX_2_4_XFAIL) if k == "carex_2_4_eps1e-07" else k
+        for k in sorted(RIC)
+    ],
 )
 def test_carex_darex_closed_form_solutions(name):
     """rel error of P (and K) <= max(1e-12, 100 u K) with K the tabulated condition bound
@@ -286,7 +311,7 @@ def test_carex_darex_real_world_examples(name):
 
 
 # ---------------------------------------------------------------------------------------
-# CL1: LTI layer vs harold 1.0.3
+# LTI layer vs harold 1.0.3
 # ---------------------------------------------------------------------------------------
 LTI = _load("lti_harold.json")
 
@@ -321,7 +346,7 @@ def test_lti_zoh_frequency_and_step_match_harold(name):
 
 
 # ---------------------------------------------------------------------------------------
-# CS1: ARX and the Box-Pierce statistic vs statsmodels 0.15.0
+# ARX and the Box-Pierce statistic vs statsmodels 0.15.0
 # ---------------------------------------------------------------------------------------
 def test_arx_and_box_pierce_match_statsmodels():
     """Same estimators: theta 1e-10 rel, covariance 1e-9 rel, Box-Pierce Q and p 1e-9 rel."""
