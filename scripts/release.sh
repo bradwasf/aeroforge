@@ -129,9 +129,10 @@ check() {  # check <label> <command...>: run quietly, record PASS/FAIL with the 
 }
 warn() { say "  WARN  $*"; warnings+=("$*"); }
 warnings=()
-# cargo-cyclonedx, looked up exactly as scripts/generate_sbom.sh does (.tools/bin first, then PATH)
-have_cyclonedx() { [[ -x "$ROOT/.tools/bin/cargo-cyclonedx" ]] || command -v cargo-cyclonedx >/dev/null 2>&1; }
+# cargo-cyclonedx is found and its version checked by scripts/generate_sbom.sh itself (one
+# implementation: .tools/bin first, then PATH; at least 0.5.2, the first that writes CycloneDX 1.5)
 CYCLONEDX_INSTALL="cargo install --locked --root .tools --version 0.5.10 cargo-cyclonedx"
+sbom_tool_ok=0
 
 version=$(tr -d '[:space:]' < VERSION)
 [[ -n "$tag" ]] || tag="v$version"
@@ -191,9 +192,10 @@ check "version: tag = VERSION = Cargo = pyproject = tauri (and version.py check)
 check "release notes docs/release/notes/$version.md" test -s "docs/release/notes/$version.md"
 # the source SBOMs (scripts/generate_sbom.sh) are part of every release (issue #83): refuse before
 # the gate and the builds rather than finish without them; a TEST build only warns
-if have_cyclonedx; then say "  PASS  source SBOM tool cargo-cyclonedx"
-elif [[ $testkey == 1 ]]; then warn "cargo-cyclonedx not installed: the TEST build has no source SBOMs ($CYCLONEDX_INSTALL)"
-else say "  FAIL  source SBOM tool cargo-cyclonedx is not installed: $CYCLONEDX_INSTALL"; fails+=("cargo-cyclonedx"); fi
+if sbom_tool=$(bash scripts/generate_sbom.sh --check-tool 2>&1); then
+  say "  PASS  source SBOM tool: $sbom_tool"; sbom_tool_ok=1
+elif [[ $testkey == 1 ]]; then warn "source SBOM tool unusable, the TEST build has no source SBOMs: $sbom_tool"
+else say "  FAIL  source SBOM tool: $sbom_tool"; fails+=("cargo-cyclonedx"); fi
 if [[ $testkey == 0 ]]; then
   check "production updater public key desktop/updater/pubkey.txt" bash -c 'test -s desktop/updater/pubkey.txt || {
     echo "missing: the maintainer generates the updater key and commits its public half (docs/release/key-management.md)"; exit 1; }'
@@ -270,6 +272,28 @@ mkdir_out
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 # ---------------------------------------------------------------------------------------------
+hr; say "Source SBOMs (scripts/generate_sbom.sh), before the gate and the builds"
+# Generated from the checked-out tag (clean tree, preflight) before the long steps, so a failure
+# stops the run before hours of gate and builds. A release always has them (the preflight
+# required a usable tool); a failure stops the run with the log named. A TEST build without a
+# usable tool, or whose SBOM step fails, continues with a warning. They go to dist/<tag>/meta,
+# not to the assets: they are local build records, not uploaded and not in SHA256SUMS.
+sbom_state=""
+if [[ $sbom_tool_ok == 1 ]]; then
+  if bash scripts/generate_sbom.sh > "$logs/sbom-source.log" 2>&1 && cp -R sbom "$meta/sbom-source"; then
+    sbom_state="written to $meta/sbom-source"
+  elif [[ $testkey == 1 ]]; then
+    sbom_state="NOT written: scripts/generate_sbom.sh failed (log $logs/sbom-source.log)"; warn "source SBOMs: generate_sbom.sh failed (TEST build)"
+  else
+    say "source SBOMs FAILED: see $logs/sbom-source.log"; tail -n 5 "$logs/sbom-source.log" | sed 's/^/  /'; exit 1
+  fi
+else
+  sbom_state="NOT written: no usable cargo-cyclonedx ($CYCLONEDX_INSTALL). TEST build only; the per-installer SBOMs (sbom-<target>.cdx.json in assets) are complete."
+  warn "source SBOMs not written: no usable cargo-cyclonedx (TEST build)"
+fi
+say "  $sbom_state"
+
+# ---------------------------------------------------------------------------------------------
 hr; say "Licence report"
 uv run --locked --quiet python scripts/license_audit.py --output "$meta/python-licenses.json" 2>&1 | tee "$logs/license-audit.log"
 
@@ -339,24 +363,6 @@ fi
 py desktop/scripts/make_release.py --unsigned --dir "$assets" --version "$version" --notes "docs/release/notes/$version.md"
 mv "$assets"/artifacts-*.json "$meta/"
 py "$TOOLS" verify-sums --dir "$assets"
-
-hr; say "Source SBOMs (scripts/generate_sbom.sh)"
-# A release always has them (the preflight required the tool); a failure stops the run with the
-# log named. A TEST build without the tool, or whose SBOM step fails, continues with a warning.
-sbom_state=""
-if have_cyclonedx; then
-  if bash scripts/generate_sbom.sh > "$logs/sbom-source.log" 2>&1 && cp -R sbom "$meta/sbom-source"; then
-    sbom_state="written to $meta/sbom-source"
-  elif [[ $testkey == 1 ]]; then
-    sbom_state="NOT written: scripts/generate_sbom.sh failed (log $logs/sbom-source.log)"; warn "source SBOMs: generate_sbom.sh failed (TEST build)"
-  else
-    say "source SBOMs FAILED: see $logs/sbom-source.log"; exit 1
-  fi
-else
-  sbom_state="NOT written: cargo-cyclonedx is not installed ($CYCLONEDX_INSTALL). TEST build only; the per-installer SBOMs (sbom-<target>.cdx.json in assets) are complete."
-  warn "source SBOMs not written: cargo-cyclonedx missing (TEST build)"
-fi
-say "  $sbom_state"
 
 # ---------------------------------------------------------------------------------------------
 hr; say "Signing"
