@@ -30,16 +30,23 @@ STATUS_QUOTA_EXCEEDED = 0xC0000044  # exit status of a process the job's time li
 
 
 def test_a_job_object_cpu_limit_kill_names_the_limit():
-    res = SubprocessResult(args=["xfoil.exe"], returncode=STATUS_QUOTA_EXCEEDED, stdout="",
-                           stderr="", wall_time_s=31.0, cpu_limit_hit=True)
+    res = SubprocessResult(
+        args=["xfoil.exe"],
+        returncode=STATUS_QUOTA_EXCEEDED,
+        stdout="",
+        stderr="",
+        wall_time_s=31.0,
+        cpu_limit_hit=True,
+    )
     assert res.killed_by_signal is None
     with pytest.raises(SolverError, match=r"RunLimits\.cpu_seconds = 30 s reached"):
         raise_for_subprocess(res, "XFOIL", RunLimits(cpu_seconds=30))
 
 
 def test_any_other_abnormal_end_keeps_its_message():
-    res = SubprocessResult(args=["avl.exe"], returncode=3, stdout="", stderr="boom",
-                           wall_time_s=1.0)
+    res = SubprocessResult(
+        args=["avl.exe"], returncode=3, stdout="", stderr="boom", wall_time_s=1.0
+    )
     with pytest.raises(SolverError) as e:
         raise_for_subprocess(res, "AVL", RunLimits(cpu_seconds=30))
     assert str(e.value) == "AVL exited with status 3: boom"
@@ -80,8 +87,11 @@ def held_open(monkeypatch):
     def rmtree(path, *a, **k):
         if n[0] > 0:
             n[0] -= 1
-            e = PermissionError(errno.EACCES, "The process cannot access the file because it "
-                                "is being used by another process", str(Path(path) / "stderr.txt"))
+            e = PermissionError(
+                errno.EACCES,
+                "The process cannot access the file because it is being used by another process",
+                str(Path(path) / "stderr.txt"),
+            )
             e.winerror = 32  # type: ignore[attr-defined]
             raise e
         return real(path, *a, **k)
@@ -107,8 +117,10 @@ def test_a_briefly_held_output_file_is_waited_out(held_open, fail):
 def test_a_failed_run_keeps_its_error_when_the_folder_stays_held(held_open, caplog):
     held_open[0] = 10**9
     ad = _Adapter(fail=True)
-    with caplog.at_level(logging.WARNING, logger="aeroforge.solvers"), \
-            pytest.raises(SolverError, match="the solver's own error"):
+    with (
+        caplog.at_level(logging.WARNING, logger="aeroforge.solvers"),
+        pytest.raises(SolverError, match="the solver's own error"),
+    ):
         execute(ad, None, {})
     assert "not removed after a failed run" in caplog.text
     assert ad.workdir is not None
