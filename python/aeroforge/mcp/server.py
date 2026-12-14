@@ -157,12 +157,102 @@ def main(argv: list[str] | None = None) -> None:
     _serve(build_server(AgentGateway(svc, svc.agent(args.agent_name), perms)))
 
 
+def _malformed_line_error(exc: Exception) -> types.JSONRPCError | None:
+    """The JSON-RPC 2.0 error response for a line the stdio transport could not read as a
+    message (issue #183), or None to send nothing.
+
+    The SDK's transport (``mcp.server.stdio``) validates each line with
+    ``jsonrpc_message_adapter.validate_json`` and passes the ``ValidationError`` on instead
+    of a message; its dispatcher drops it. Here, per JSON-RPC 2.0 sections 5 and 5.1:
+
+    * a line that is not JSON: ``-32700`` Parse error, ``id`` null (a blank line is no
+      message and gets no answer);
+    * JSON that is not a valid Request (or other message): ``-32600`` Invalid Request, with
+      the object's ``id`` when it has a valid one (a string or an integer), else null, so a
+      client waiting on that id gets its answer.
+
+    Any other exception is not answered."""
+    from pydantic import ValidationError
+
+    if not isinstance(exc, ValidationError):
+        return None
+    errors = exc.errors()
+    raw = next((e.get("input") for e in errors if e.get("type") == "json_invalid"), None)
+    if errors and all(e.get("type") == "json_invalid" for e in errors):
+        if isinstance(raw, str) and not raw.strip():
+            return None
+        return types.JSONRPCError(jsonrpc="2.0", id=None, error=types.ErrorData(
+            code=types.PARSE_ERROR, message="Parse error"))
+    # the top-level value: the input of an error on a member's own shape (loc = (member,))
+    # or of a missing field of the top-level object (loc = (member, field))
+    top = next((e.get("input") for e in errors
+                if len(e.get("loc", ())) == 1
+                or (len(e.get("loc", ())) == 2 and e.get("type") == "missing")), None)
+    rid = top.get("id") if isinstance(top, dict) else None
+    if isinstance(rid, bool) or not isinstance(rid, int | str):
+        rid = None
+    return types.JSONRPCError(jsonrpc="2.0", id=rid, error=types.ErrorData(
+        code=types.INVALID_REQUEST, message="Invalid Request"))
+
+
+class _AnsweringReadStream:
+    """The stdio transport's read stream, answering each malformed line itself (issue #183):
+    a line the transport yields as an exception gets its JSON-RPC error response on the
+    write stream (:func:`_malformed_line_error`) and is not passed on; messages pass
+    unchanged. The SDK's transport is used as it is (its descriptor handling included)."""
+
+    def __init__(self, inner: Any, write: Any) -> None:
+        self._inner = inner
+        self._write = write
+
+    @property
+    def last_context(self) -> Any:  # the SDK reads the sender's context from here
+        return getattr(self._inner, "last_context", None)
+
+    async def receive(self) -> Any:
+        from mcp.shared.message import SessionMessage
+
+        while True:
+            item = await self._inner.receive()
+            if not isinstance(item, Exception):
+                return item
+            err = _malformed_line_error(item)
+            if err is None:
+                return item  # as before: the dispatcher logs and drops it
+            try:
+                await self._write.send(SessionMessage(err))
+            except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+                pass  # the session is ending: nobody to answer
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+    def close(self) -> None:
+        self._inner.close()
+
+    def __aiter__(self) -> _AnsweringReadStream:
+        return self
+
+    async def __anext__(self) -> Any:
+        try:
+            return await self.receive()
+        except anyio.EndOfStream:
+            raise StopAsyncIteration from None
+
+    async def __aenter__(self) -> _AnsweringReadStream:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+
 def _serve(server: Server[Any]) -> None:
     async def run() -> None:
         from mcp.server.stdio import stdio_server
 
         async with stdio_server() as (read, write):
-            await server.run(read, write, server.create_initialization_options())
+            await server.run(_AnsweringReadStream(read, write), write,
+                             server.create_initialization_options())
 
     anyio.run(run)
 

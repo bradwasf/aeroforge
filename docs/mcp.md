@@ -24,6 +24,11 @@ MCP client):
   "args": ["--directory", "/path/to/AeroForge", "run", "aeroforge-mcp",
            "--home", "/path/to/aeroforge-home"]}}}
 ```
+- **Malformed lines** (JSON-RPC 2.0 sections 5 and 5.1): a line that is not JSON gets
+  `-32700` Parse error with `id: null`; JSON that is not a valid message gets `-32600`
+  Invalid Request, with the object's `id` when it has a valid one (else `null`). A blank line
+  gets no answer. The SDK's stdio transport (2.3.0) drops such lines, so `aeroforge-mcp` wraps
+  its read stream and answers them itself.
 - `--home` selects the home directory: projects are in `<home>/projects/<id>`. Without it the
   default home is `<repo>/.aeroforge`, which git ignores.
 - **What the client may do is set in AeroForge, not here**: Settings → Advanced → *External AI
