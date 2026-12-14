@@ -1,0 +1,14 @@
+--- a/plotlib/plt_font.f	2026-12-14 00:00:00
++++ b/plotlib/plt_font.f	2026-12-14 00:00:00
+@@ -279,6 +279,11 @@
+       T1 = FPN
+       XX = XC
+       YY = YC
++C---- AeroForge patch: a non-finite FPN never leaves the digit-count loop
++C-    at label 60 (Infinity/10 = Infinity), so XFOIL hangs while it labels
++C-    a plot with, e.g., CD = Infinity from a diverged viscous iteration.
++C-    Plot nothing for a non-finite number.
++      IF (.NOT. (ABS(T1) .LE. HUGE(T1))) RETURN
+ C...Number negative? 
+       IF (T1 .LT. 0.0) THEN
+         CALL PLCHARABS(XX,YY,CHX,MINUS,ANGLE,1)

@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from aeroforge.solvers.aero.xfoil import XfoilAdapter, polar
+from aeroforge.solvers.aero.xfoil import FLAG_POINT_STOPPED, XfoilAdapter, polar
 from aeroforge.solvers.base import SolverError, SolverTimeoutError
 from aeroforge.solvers.execution import RunLimits
 from aeroforge.solvers.registry import execute
@@ -48,8 +48,9 @@ TOL_CD = {100000: 0.30, 200000: 0.20, 300000: 0.20, 460000: 0.20}
 REYNOLDS = (100000, 200000, 300000, 460000)
 SWEEP = np.arange(0.0, 16.0 + 1e-9, 0.25)
 #: The 0…16° sweep takes about 3 s of CPU; an XFOIL process past this CPU budget has hung
-#: (issue #200). CPU time, not wall time, so machine load cannot fail the check; the wall limit
-#: only backs it up.
+#: (issue #200; the adapter then keeps the other points and flags the stopped one, so X5 is
+#: still computed). CPU time, not wall time, so machine load cannot fail the check; the wall
+#: limit only backs it up.
 STALL_CPU_S = 30
 STALL_WALL_S = 900.0
 
@@ -62,8 +63,9 @@ OUTSIDE: dict[tuple[str, int], str] = {
                     "under-predicts cd at every compared point of every block",
     ("X4", 460000): "XFOIL −20.7 % at α = −0.50° (tol 20 %); −5 … −17 % at the other points",
     ("X5", 100000): "XFOIL 1.333 at 11° vs exp 1.207 at 9.02° (+10.4 %, tol 10 %)",
-    ("X5", 460000): "the sweep does not return: XFOIL hangs at α = 16° (boundary layer diverges, "
-                    "CD = Infinity) and the run is killed, so no polar is returned (issue #200)",
+    # ("X5", 460000) was here until #200: XFOIL hung at α = 16° (a plot label of CD = Infinity
+    # looped forever in plotlib) and no polar was returned. With the plotlib patch the sweep
+    # returns: cl_max 1.365 at 11.75° vs exp 1.284 at 11° (+6.3 %), inside the tolerance.
 }
 
 
@@ -139,6 +141,10 @@ def stall(re: int) -> dict:
     except SolverError as exc:
         if "cpu_seconds" not in str(exc):
             raise
+        return out | {"timeout": True, "cl_max_rel": math.nan}
+    if FLAG_POINT_STOPPED in [f.code for f in hi.flags]:
+        # pre-registered: a sweep whose XFOIL exceeds its CPU budget fails X5, also now that
+        # the adapter returns the other points (#200)
         return out | {"timeout": True, "cl_max_rel": math.nan}
     ch = np.asarray(hi["cl"], float)
     j = int(np.nanargmax(ch))

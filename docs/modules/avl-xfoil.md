@@ -51,6 +51,12 @@ Patches:
   back over the end-of-file marker before appending to a polar save file. Without it,
   gfortran's runtime aborts PACC appends with "Sequential READ or WRITE not allowed after
   EOF marker".
+- `patches/xfoil/0002-plnumbabs-nonfinite-number.patch`: plotlib's `PLNUMBABS` (plt_font.f)
+  returns without drawing when the number is not finite. Its digit-count loop divides by 10
+  until the value is below 10, which never happens for Infinity. XFOIL labels its plot after
+  every viscous iteration, so a diverged point (`CD = Infinity`) hung the process (#200).
+  LGPL-2.0-or-later, the licence of the file it patches. It changes only plotting: converged
+  polars are byte-identical with and without it.
 
 Licences: GPL-2.0-or-later programs, used strictly as separate programs through files and
 stdin. They are never linked and the binaries are not redistributed. See
@@ -569,6 +575,13 @@ The regime of each row is checked on every run (`benchmark_point`).
 - Points that still fail are reported as **NaN** with `converged = False`, a class in
   `nonconvergence`, the flag `xfoil.not_converged` (`unconverged`) and a warning.
   Unconverged values are never returned.
+- A point that never returns (#200): `RunLimits.cpu_seconds` applies to each XFOIL process.
+  When it stops one, the converged points already in its polar file are kept, the point it
+  was solving gets the class `stopped_by_cpu_limit` and the flag `xfoil.point_timeout`
+  (`unconverged`), and the rest of the sweep runs in a fresh process restarted at the
+  branch's last converged α. That point is not retried. `RunLimits.timeout_s` still bounds
+  the whole run and raises `SolverTimeoutError`. Without a CPU limit, nothing stops a point
+  early. The one hang known in XFOIL 6.99 is removed by patch 0002 (above).
 - `retried` marks points that converged only in the retry pass.
 - `naca_coordinates(designation, npan)` returns XFOIL-generated ordinates. They are used for
   AVL `AFILE`s.
@@ -591,6 +604,8 @@ carries:
   * `isolated`: converged points on both sides;
   * `post_cl_max`: beyond the c_l extreme of its branch;
   * `beyond_converged_range`: nothing converged further out and no extremum yet;
+  * `stopped_by_cpu_limit`: the process was stopped by the CPU limit while it solved the
+    point (above);
 * the flag `xfoil.not_converged` (status `unconverged`), which lists the classes.
 
 ### Model-form uncertainty

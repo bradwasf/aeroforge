@@ -1,8 +1,9 @@
 """XFOIL 6.99 (M. Drela, H. Youngren) subprocess adapter: 2-D viscous/inviscid airfoil polars.
 
 XFOIL runs as a separate program (GPL-2.0-or-later, built project-locally by
-``scripts/build_xfoil.sh`` with one patch: ``patches/xfoil/0001-…`` lets the polar save file be
-appended under gfortran ≥ 10). Behaviour described below was read from the 6.99 sources
+``scripts/build_xfoil.sh`` with two patches: ``patches/xfoil/0001-…`` lets the polar save file be
+appended under gfortran ≥ 10, ``0002-…`` keeps plotlib from looping forever on a non-finite plot
+label, #200). Behaviour described below was read from the 6.99 sources
 (``xoper.f``, ``xpol.f``, ``xfoil.f`` GETPAN, ``naca.f``) and ``xfoil_doc.txt``.
 
 * **Airfoil**: NACA 4-/5-digit designations use XFOIL's own ``NACA`` generator (``naca.f``,
@@ -23,6 +24,16 @@ appended under gfortran ≥ 10). Behaviour described below was read from the 6.9
   far side, so a retry stays on the branch the sweep followed; #62). A point that still fails is
   a **typed failure**: NaN values, ``converged = False``, a ``nonconvergence`` class
   (:func:`classify_nonconvergence`) and the flag :data:`FLAG_NOT_CONVERGED`.
+* **A point that never returns** (#200): an XFOIL process stopped by ``RunLimits.cpu_seconds``
+  (a per-process limit) loses only the point it was solving. The converged points already in
+  the polar file are kept, that point is reported as not converged with the class
+  ``stopped_by_cpu_limit`` and the flag :data:`FLAG_POINT_STOPPED`, and the rest of the sweep
+  runs in a fresh process, restarted at the last converged α of the branch. It is not
+  retried. The wall-clock limit ``RunLimits.timeout_s`` still bounds the whole run and raises
+  :class:`SolverTimeoutError` when it is exhausted. The one such hang known in XFOIL 6.99 (a
+  plot label of ``CD = Infinity`` that loops forever in plotlib's ``PLNUMBABS``) is removed by
+  ``patches/xfoil/0002-plnumbabs-nonfinite-number.patch``; this path is the safeguard for
+  binaries built without it and for any other point that does not terminate.
 * **Precision**: the polar file has fixed formats (α 3 decimals, CL/CM 4, CD 5); requested α
   are rounded to 0.001° and the rounded values are reported.
 * **Coordinates** are normalised before they are written (:func:`normalise_coordinates`):
@@ -37,6 +48,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
@@ -99,9 +111,14 @@ DEFAULTS: dict[str, Any] = {
 #: Typed failure (#62 item 3): points XFOIL did not converge, with their class in
 #: ``nonconvergence``. Status ``unconverged``: the affected values are NaN, never numbers.
 FLAG_NOT_CONVERGED = "xfoil.not_converged"
+#: Points whose XFOIL process was stopped by ``RunLimits.cpu_seconds`` while solving them
+#: (#200): not converged, not retried; the rest of the sweep ran in a fresh process.
+FLAG_POINT_STOPPED = "xfoil.point_timeout"
+#: ``nonconvergence`` class of a point whose process was stopped by the CPU limit (#200).
+STOPPED_CLASS = "stopped_by_cpu_limit"
 #: ``nonconvergence`` classes (from the converged points of the same run, see
-#: :func:`classify_nonconvergence`); ``""`` for a converged point.
-NONCONVERGENCE_CLASSES = ("post_cl_max", "isolated", "beyond_converged_range")
+#: :func:`classify_nonconvergence`, and :data:`STOPPED_CLASS`); ``""`` for a converged point.
+NONCONVERGENCE_CLASSES = ("post_cl_max", "isolated", "beyond_converged_range", STOPPED_CLASS)
 
 POLAR_COLUMNS = ("alpha_deg", "cl", "cd", "cdp", "cm", "top_xtr", "bot_xtr")
 
@@ -285,16 +302,46 @@ def parse_polar(text: str) -> np.ndarray:
 
 
 def _run_xfoil(exe: Path, script: str, workdir: Path, limits: RunLimits, cancel: CancelToken,
-               log_name: str) -> str:
+               log_name: str, *, allow_cpu_limit: bool = False) -> tuple[str, bool]:
+    """Run one XFOIL process. Returns its standard output and whether ``RunLimits.cpu_seconds``
+    stopped it; the latter only with ``allow_cpu_limit`` (otherwise, like every other abnormal
+    end, it raises). Standard output stays buffered by gfortran: a process whose boundary layer
+    has gone NaN can write ~10⁸ bytes of TRCHEK2 messages, which unbuffered output slows by an
+    order of magnitude. The log of a stopped process can therefore lack its last few kB."""
     res = run_subprocess([exe], cwd=workdir, limits=limits, cancel=cancel, stdin_text=script,
                          env={**os.environ, "DISPLAY": ""})
     (workdir / log_name).write_text(res.stdout)
-    raise_for_subprocess(res, "XFOIL", limits)
+    stopped = bool(allow_cpu_limit and limits.cpu_seconds is not None and res.cpu_exceeded
+                   and not (res.cancelled or res.timed_out or res.rss_exceeded))
+    if not stopped:
+        raise_for_subprocess(res, "XFOIL", limits)
     for bad in ("File OPEN error", "Unrecognized", "not recognized"):
         if bad in res.stdout:
             k = res.stdout.index(bad)
             raise SolverError(f"XFOIL reported {bad!r}: …{res.stdout[max(k - 300, 0):k + 300]}")
-    return res.stdout
+    return res.stdout, stopped
+
+
+#: VISCAL's iteration line (xoper.f FORMAT 2020: ``a = F7.3  CL = …``).
+_ITER_ALPHA = re.compile(r"\ba =\s*(-?\d+\.\d+)\s+CL =")
+
+
+def _stopped_alpha(log: str, sequence: Sequence[float], recorded: set[float]) -> float:
+    """The α a process stopped by the CPU limit was solving, from ``sequence`` (the angles it
+    was given, in order): the later of the α of its last iteration line in the log and the
+    angle after the last one it wrote to its polar file (``recorded``; XFOIL closes that file
+    after each point, so it is complete). The log can lack its buffered tail, so its last
+    iteration line can belong to an earlier angle; the polar file bounds that from below. An
+    angle between the two that did not converge is then taken as the stopped one (it is not
+    converged either way); the restart reaches the real one and stops again."""
+    seq = [round(v, 3) for v in sequence]
+    done = [i for i, v in enumerate(seq) if v in recorded]
+    i = min(done[-1] + 1, len(seq) - 1) if done else 0
+    hits = [round(float(h), 3) for h in _ITER_ALPHA.findall(log)]
+    if hits and hits[-1] in seq:
+        j = len(seq) - 1 - seq[::-1].index(hits[-1])  # last occurrence (a restart point recurs)
+        i = max(i, j)
+    return seq[i]
 
 
 def naca_coordinates(designation: str, npan: int = 160, *, timeout_s: float = 30.0) -> np.ndarray:
@@ -470,7 +517,8 @@ class XfoilAdapter:
             Quantity("converged", "-", "True where XFOIL converged; other points are NaN"),
             Quantity("retried", "-", "True where the point converged only in the retry pass"),
             Quantity("nonconvergence", "-", "class of a point that did not converge "
-                     "('post_cl_max', 'isolated', 'beyond_converged_range'), '' if converged"),
+                     "('post_cl_max', 'isolated', 'beyond_converged_range', "
+                     "'stopped_by_cpu_limit'), '' if converged"),
         ),
         conventions="α positive nose-up; cm about c/4 nose-up positive; x/c chord-normalised",
         valid_domain=_DOMAIN,
@@ -577,18 +625,7 @@ class XfoilAdapter:
         ctx.check_deadline()
         t0 = time.perf_counter()
         wd = Path(ctx.workdir)
-        up, down = self._branches(case.alpha_deg)
-        cmd = [*self._preamble(case, wd), "pacc", "polar.txt", ""]
-        cmd += [f"alfa {v:.3f}" for v in up]
-        if down:
-            cmd += ["init"] + [f"alfa {v:.3f}" for v in down]
-        cmd += ["pacc", "", "quit", ""]
-        script = "\n".join(cmd)
-        (wd / "commands.txt").write_text(script)
-        log = _run_xfoil(case.executable, script, wd, self._limits(ctx), ctx.cancel, "xfoil.log")
-        pol = parse_polar((wd / "polar.txt").read_text()) if (wd / "polar.txt").is_file() else (
-            np.zeros((0, 7)))
-        found = {round(r[0], 3): r for r in pol}
+        found, log, stopped = self._sweep(case, wd, ctx)
         retried: set[float] = set()
         if case.retry and case.viscous:
             steps = [case.retry_step_deg] + ([case.retry_fine_step_deg]
@@ -596,7 +633,8 @@ class XfoilAdapter:
             a0 = float(case.alpha_deg[int(np.argmin(np.abs(case.alpha_deg)))])
             k = 0
             for j, step in enumerate(steps):
-                todo = [float(v) for v in case.alpha_deg if round(v, 3) not in found]
+                todo = [float(v) for v in case.alpha_deg
+                        if round(v, 3) not in found and round(float(v), 3) not in stopped]
                 if j > 0:  # outward on each branch, so that a failed finer retry can end it
                     todo.sort(key=lambda v: (v < a0, abs(v - a0)))  # (first pass: as before)
                 dead: set[bool] = set()  # branches (v >= a0) whose finer retries stopped
@@ -624,9 +662,77 @@ class XfoilAdapter:
                 rows[i] = r
                 conv[i] = True
         ret = np.array([round(float(v), 3) in retried for v in case.alpha_deg])
+        stp = np.array([round(float(v), 3) in stopped for v in case.alpha_deg])
         return RawOutput(payload={"rows": rows, "converged": conv, "retried": ret,
+                                  "stopped": stp,
                                   "n_failed_first_pass": log.count("Convergence failed")},
                          wall_time_s=time.perf_counter() - t0, log=log)
+
+    def _sweep(self, case: XfoilCase, wd: Path, ctx: ExecutionContext
+               ) -> tuple[dict[float, Any], str, set[float]]:
+        """The first pass: outward from the α closest to 0, then (``INIT``) the negative branch,
+        in one process. If ``RunLimits.cpu_seconds`` stops the process (#200), the converged
+        points in its polar file are kept, the α it was solving is recorded as stopped, and the
+        rest of the sweep runs in a fresh process that restarts each unfinished branch at its
+        last converged α (whose new result is not used). Each restart removes at least one
+        angle from the sweep, so the number of processes is bounded by the number of angles.
+
+        Returns the converged rows by α, the concatenated logs and the stopped angles."""
+        up, down = self._branches(case.alpha_deg)
+        a0 = up[0]
+        pending: list[list[float]] = [[round(v, 3) for v in up], [round(v, 3) for v in down]]
+        warm: list[float | None] = [None, None]
+        requested = {round(float(v), 3) for v in case.alpha_deg}
+        found: dict[float, Any] = {}
+        stopped: set[float] = set()
+        logs: list[str] = []
+        k = 0
+        while pending[0] or pending[1]:
+            ctx.check_deadline()
+            sfx = "" if k == 0 else f".{k:02d}"
+            pol_name = f"polar{sfx}.txt"
+            cmd = [*self._preamble(case, wd), "pacc", pol_name, ""]
+            order: list[int] = []
+            seq: list[float] = []
+            for b in (0, 1):
+                if not pending[b]:
+                    continue
+                if order:
+                    cmd.append("init")
+                order.append(b)
+                path = ([warm[b]] if warm[b] is not None else []) + pending[b]
+                seq += path
+                cmd += [f"alfa {v:.3f}" for v in path]
+            cmd += ["pacc", "", "quit", ""]
+            script = "\n".join(cmd)
+            (wd / f"commands{sfx}.txt").write_text(script)
+            log, hit = _run_xfoil(case.executable, script, wd, self._limits(ctx), ctx.cancel,
+                                  f"xfoil{sfx}.log", allow_cpu_limit=True)
+            logs.append(log)
+            pf = wd / pol_name
+            rows = parse_polar(pf.read_text()) if pf.is_file() else np.zeros((0, 7))
+            recorded = {round(float(r[0]), 3) for r in rows}
+            for r in rows:
+                a = round(float(r[0]), 3)
+                if a in requested and a not in found:
+                    found[a] = r
+            if not hit:
+                break
+            h = _stopped_alpha(log, seq, recorded)
+            for b in order:
+                if warm[b] is not None and h == warm[b] and h not in pending[b]:
+                    warm[b] = None  # the restart point itself stopped: restart cold
+                    break
+                if h in pending[b]:
+                    stopped.add(h)
+                    pending[b] = pending[b][pending[b].index(h) + 1:]
+                    inner = [a for a in found
+                             if (a0 <= a < h if b == 0 else h < a < a0)]
+                    warm[b] = max(inner, key=lambda a: abs(a - a0)) if inner else None
+                    break
+                pending[b] = []  # this branch ran to its end before the stop
+            k += 1
+        return found, "\n".join(logs), stopped
 
     def _limits(self, ctx: ExecutionContext) -> RunLimits:
         lim = ctx.limits
@@ -649,7 +755,7 @@ class XfoilAdapter:
         cmd = [*self._preamble(case, wd), "pacc", name, ""]
         cmd += [f"alfa {v:.3f}" for v in path] + ["pacc", "", "quit", ""]
         _run_xfoil(case.executable, "\n".join(cmd), wd, self._limits(ctx), ctx.cancel,
-                   f"retry{k:03d}.log")
+                   f"retry{k:03d}.log", allow_cpu_limit=True)
         p = wd / name
         if not p.is_file():
             return None
@@ -667,7 +773,8 @@ class XfoilAdapter:
             "cl": rows[:, 1], "cd": rows[:, 2], "cdp": rows[:, 3], "cm": rows[:, 4],
             "top_xtr": rows[:, 5], "bot_xtr": rows[:, 6],
             "converged": conv, "retried": raw.payload["retried"],
-            "nonconvergence": classify_nonconvergence(case.alpha_deg, rows[:, 1], conv),
+            "nonconvergence": classify_nonconvergence(case.alpha_deg, rows[:, 1], conv,
+                                                      raw.payload.get("stopped")),
             "reynolds": np.full(conv.size, case.reynolds), "mach": np.full(conv.size, case.mach),
         }
         units = {k: "1" for k in vals}
@@ -694,6 +801,16 @@ class XfoilAdapter:
                         "both sides (a convergence difficulty, typically a transition jump); "
                         "beyond_converged_range: no converged point between it and the end of "
                         "its branch and no c_l maximum before it"))
+        stp = np.asarray(raw.payload.get("stopped", np.zeros(conv.size, bool)), bool)
+        if stp.any():
+            at = ", ".join(f"{v:g}" for v in case.alpha_deg[stp])
+            flags.append(ResultFlag(
+                code=FLAG_POINT_STOPPED, quantities=("cl", "cd", "cdp", "cm", "top_xtr",
+                                                     "bot_xtr"), status="unconverged",
+                message=f"the XFOIL process was stopped by the CPU-time limit "
+                        f"(RunLimits.cpu_seconds) while it solved α = {at}°: not converged, "
+                        "values NaN, not retried; the other points come from a fresh process "
+                        "restarted at the last converged α of the branch"))
         nr = int(raw.payload["retried"].sum())
         if nr:
             warnings.append(f"{nr} points converged only in the retry pass (approached in "
@@ -728,8 +845,8 @@ class XfoilAdapter:
         )
 
 
-def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndarray
-                            ) -> np.ndarray:
+def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndarray,
+                            stopped: np.ndarray | None = None) -> np.ndarray:
     """Class of each non-converged point from the converged points of the same run (#62).
 
     Branches as the sweep runs them: α ≥ α₀ and α < α₀, α₀ the requested angle closest to 0.
@@ -741,7 +858,9 @@ def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndar
       extreme (the maximum on the positive branch, the minimum on the negative one) before the
       last inner point, or the failure lies beyond that extreme (|c_l| stopped growing);
       XFOIL's own stall, a legitimate failure of its viscous solution;
-    * ``beyond_converged_range``: otherwise (no outer converged point and no extremum yet).
+    * ``beyond_converged_range``: otherwise (no outer converged point and no extremum yet);
+    * :data:`STOPPED_CLASS`: where ``stopped`` is True (the process was stopped by the CPU
+      limit while solving the point, #200), whatever the neighbours.
 
     Returns a string array of classes, ``""`` where converged. Uses only the run's own
     outputs: no threshold on α or Re.
@@ -749,11 +868,14 @@ def classify_nonconvergence(alpha_deg: np.ndarray, cl: np.ndarray, conv: np.ndar
     a = np.asarray(alpha_deg, dtype=float)
     cl = np.asarray(cl, dtype=float)
     conv = np.asarray(conv, dtype=bool)
+    stp = (np.zeros(a.size, bool) if stopped is None
+           else np.asarray(stopped, dtype=bool) & ~conv)
     out = np.full(a.size, "", dtype="<U24")
     if a.size == 0:
         return out
     a0 = a[int(np.argmin(np.abs(a)))]
-    for i in np.nonzero(~conv)[0]:
+    out[stp] = STOPPED_CLASS
+    for i in np.nonzero(~conv & ~stp)[0]:
         up = a[i] >= a0
         same = (a >= a0) if up else (a < a0)
         inner = same & conv & ((a < a[i]) if up else (a > a[i]))
