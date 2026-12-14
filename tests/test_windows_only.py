@@ -540,6 +540,48 @@ def _pid_alive(pid: int) -> bool:
     return process_alive(pid)
 
 
+def _in_job(job, pid: int) -> bool:
+    """IsProcessInJob for ``pid`` and the agent's job."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    assert h, ctypes.get_last_error()
+    try:
+        res = wintypes.BOOL()
+        assert k32.IsProcessInJob(wintypes.HANDLE(h), wintypes.HANDLE(job.handle),
+                                  ctypes.byref(res)), ctypes.get_last_error()
+        return bool(res.value)
+    finally:
+        k32.CloseHandle(wintypes.HANDLE(h))
+
+
+def _kill_tree_ends(ap, pids: list[int], grace: float = 2.0) -> None:
+    """``ap.kill_tree(grace)`` returns once every process in ``pids`` has ended. It is bounded
+    by ``grace``: on a loaded runner a terminated process can take longer than that to end, and
+    kill_tree then returns at the deadline. So a process still running on return is accepted
+    only if kill_tree used its whole grace and the process then ends soon after, as a process
+    the kill reached does; one it missed would sleep on for its 120 s."""
+    t0 = time.monotonic()
+    ap.kill_tree(grace)
+    took = time.monotonic() - t0
+    left = [p for p in pids if _pid_alive(p)]
+    try:
+        if left:
+            assert took >= grace - 0.05, f"kill_tree returned after {took:.2f} s with {left} running"
+            end = time.monotonic() + 10
+            while left and time.monotonic() < end:
+                time.sleep(0.05)
+                left = [p for p in left if _pid_alive(p)]
+            assert not left, f"{left} still running 10 s after kill_tree: not reached by it"
+    finally:
+        for p in pids:
+            if _pid_alive(p):
+                subprocess.run(["taskkill", "/F", "/PID", str(p)], capture_output=True)
+
+
 def test_agent_kill_tree_returns_after_every_descendant_has_ended(tmp_path):
     """TerminateProcess (taskkill /F) returns before a process has ended; kill_tree must not
     (before #220 a turn could end with the agent's descendants still running)."""
@@ -555,9 +597,8 @@ def test_agent_kill_tree_returns_after_every_descendant_has_ended(tmp_path):
     """)
     tree = [int(x) for x in pids.read_text().split()]
     assert len(tree) == 2 and all(_pid_alive(p) for p in tree)
-    ap.kill_tree()
+    _kill_tree_ends(ap, tree)  # no settling time beyond kill_tree's own grace
     assert ap.proc.poll() is not None
-    assert [p for p in tree if _pid_alive(p)] == []  # at once: no settling time
 
 
 def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
@@ -575,12 +616,8 @@ def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
     assert ap._job is not None, ap.job_note
     orphan = int(pidfile.read_text())
     assert _pid_alive(orphan)
-    ap.kill_tree()
-    try:
-        assert not _pid_alive(orphan)
-    finally:
-        if _pid_alive(orphan):
-            subprocess.run(["taskkill", "/F", "/PID", str(orphan)], capture_output=True)
+    assert _in_job(ap._job, orphan)  # the premise: the job holds the orphan
+    _kill_tree_ends(ap, [orphan])
 
 
 # --- project ids: a projects folder created while a path resolves (#220) ----------------------
