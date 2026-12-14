@@ -448,6 +448,61 @@ def test_e5g_node_processes_end_with_a_killed_engine_process(tmp_path):
         _kill_left(pid_file, node_file)
 
 
+PTY_SCRIPT = textwrap.dedent("""
+    import os, pty, select, sys, time
+    pid, fd = pty.fork()
+    if pid == 0:  # the engine, with the pty as its controlling terminal and fds 0, 1, 2
+        os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+    out, t0 = b"", time.monotonic()
+    while time.monotonic() - t0 < 60:
+        if select.select([fd], [], [], 0.5)[0]:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:  # EIO: the engine's side is closed
+                chunk = b""
+            if not chunk:
+                break
+            out += chunk
+    else:
+        import psutil  # stopped: kill the engine's session and the node's
+        for p in psutil.process_iter():
+            try:
+                if p.pid == pid or os.getsid(p.pid) == pid or p.ppid() == pid:
+                    p.kill()
+            except Exception:
+                pass
+    sys.stdout.write(out.decode("utf-8", "replace"))
+    print("STATUS", os.waitpid(pid, 0)[1])
+""")
+
+TTY_ENGINE = textwrap.dedent("""
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    import _verify_ge_nodes as V
+    from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+    if __name__ == "__main__":
+        rep = Engine(AnalysisGraph([NodeSpec("t", V.TtyUser)]), MemoryStore(),
+                     model_loader=None).run({})
+        print("RESULT", rep.records["t"].status, rep.records["t"].outputs, flush=True)
+""")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX terminals and sessions")
+def test_e5h_a_node_using_the_terminal_does_not_stop(tmp_path):
+    """Issue #186 review: in a background process group of the terminal's session, a node
+    whose code set a terminal's attributes was stopped (SIGTTOU) and the engine waited on it
+    forever. In a session of its own the node has no controlling terminal: fds 1 and 2 (the
+    terminal) work as on main, fd 0 is the null device, a process the node starts can call
+    os.setsid() as on main; the node process itself cannot (it leads a group: EPERM)."""
+    (tmp_path / "engine_main.py").write_text(TTY_ENGINE)
+    (tmp_path / "pty_main.py").write_text(PTY_SCRIPT)
+    r = subprocess.run([PY, str(tmp_path / "pty_main.py"), str(tmp_path / "engine_main.py"),
+                        str(TESTS)], capture_output=True, text=True, timeout=120)
+    assert "STATUS 0" in r.stdout, r.stdout + r.stderr
+    # fd 0 not a terminal, fds 1 and 2 set, setsid in a child, none in the node process
+    assert "RESULT ok {'n': 1110.0}" in r.stdout, r.stdout + r.stderr
+
+
 # --- R: the solver subprocess runner -------------------------------------------------------------
 from aeroforge.solvers.execution import (  # noqa: E402
     CancelToken,

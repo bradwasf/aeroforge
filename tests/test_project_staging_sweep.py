@@ -31,11 +31,17 @@ from verify_store_service_store import (
     _s3b_template,
 )
 
-from aeroforge.project import Project
-from aeroforge.project.store import STAGING_MIN_AGE_S, LogIntegrityError
+from aeroforge.project import Project, fsutil
+from aeroforge.project.fsutil import ProjectBusyError
+from aeroforge.project.store import (
+    STAGING_MIN_AGE_FLOOR_S,
+    STAGING_MIN_AGE_S,
+    LogIntegrityError,
+)
 
 POSIX = os.name == "posix"
 HOUR = 3600.0
+REV = "0" * 63 + "1"  # a revision id: the name of revisions/<id>.json
 
 
 def _age(root: Path, rels: list[str], seconds: float = 2 * HOUR) -> None:
@@ -65,6 +71,7 @@ def test_crash_leftovers_of_every_store_write_are_removed_once_stale(tmp_path):
     known = {f.relative_to(tpl).as_posix() for f in tpl.rglob("*")} | {
         f"reports/r1/{n}" for n in child.NEW_REPORT} | {"reports/r1/plots"}
     found: dict[str, int] = {}
+    found_kept: dict[str, int] = {}
     problems: list[str] = []
     with ThreadPoolExecutor(4) as pool:
         for op in S3B_OPS:
@@ -81,14 +88,16 @@ def test_crash_leftovers_of_every_store_write_are_removed_once_stale(tmp_path):
                     else:
                         assert rc == 9, f"{op} {k}: child ended {rc}: {out}"
                         problems += [f"{op} n={k}: {x}" for x in _sweep_case(
-                            case, known, op, base_events, found)]
+                            case, known, op, base_events, found, found_kept)]
                     shutil.rmtree(case)
                 assert n < 400, f"{op}: no completion after {n} crash points"
     print(f"#206: staging leftovers removed per kind: {found}")
     assert problems == [], problems[:10]
-    # the injection reaches every kind of leftover the issue lists
-    assert {".log.head.*.tmp", "revisions/.*.tmp", "approvals/.*.tmp", "notes/.*.tmp",
+    # the injection reaches every kind of leftover the issue lists in the store's own
+    # directories; notes/ is the test's own write_logged target, not one of them: kept
+    assert {".log.head.*.tmp", "revisions/.*.tmp", "approvals/.*.tmp",
             "reports/.build-*", "reports/.old-*"} <= set(found), found
+    assert "notes/.*.tmp" in found_kept, found_kept
 
 
 def _kind(rel: str) -> str:
@@ -102,7 +111,7 @@ def _kind(rel: str) -> str:
 
 
 def _sweep_case(case: Path, known: set[str], op: str, base_events: int,
-                found: dict[str, int]) -> list[str]:
+                found: dict[str, int], found_kept: dict[str, int]) -> list[str]:
     p = Project.open(case)  # recovery
     bad, left = _check_recovered(case, known)
     if bad:
@@ -114,13 +123,16 @@ def _sweep_case(case: Path, known: set[str], op: str, base_events: int,
     tops = sorted(x for x in left if not any(x.startswith(y + "/") for y in left))
     _age(case, tops)
     removed = p.sweep_staging()
+    outside = [x for x in tops if x.startswith("notes/")]  # not a store directory: kept
     out = []
-    if sorted(removed) != tops:
+    if sorted(removed) != [x for x in tops if x not in outside]:
         out.append(f"removed {sorted(removed)}, leftovers were {tops}")
     for rel in removed:
         found[_kind(rel)] = found.get(_kind(rel), 0) + 1
+    for rel in outside:
+        found_kept[_kind(rel)] = found_kept.get(_kind(rel), 0) + 1
     bad, left = _check_recovered(case, known)
-    out += bad + [f"left after the sweep: {x}" for x in left]
+    out += bad + [f"left after the sweep: {x}" for x in left if x not in outside]
     out += _check_invariants(case) + _check_effects(case, op, base_events)
     if list(Project.open(case).events()) != events:
         out.append("the sweep changed the log")
@@ -134,15 +146,32 @@ def _sweep_case(case: Path, known: set[str], op: str, base_events: int,
 def test_only_stale_staging_names_are_removed(tmp_path):
     p = _project(tmp_path)
     r = p.root
-    (r / "notes").mkdir()
+    for d in ("notes", "results/ab", "results/refs", "experiments/e1", "imports/" + "c" * 64,
+              "imports/" + "c" * 64 + "/.git", "data"):
+        (r / d).mkdir(parents=True, exist_ok=True)
     names = {
-        "notes/.a.txt.abcd_123.tmp": True,           # staged file of write_logged
         ".log.head.x1y2z3_4.tmp": True,              # atomic_write of log.head
-        "revisions/.0.json.zzzzzzzz.tmp": True,
-        "notes/.a.txt.ABCDEFGH.tmp": False,          # not an mkstemp name
-        "notes/.a.txt.abc.tmp": False,
-        "notes/a.txt.abcdefgh.tmp": False,           # not hidden
-        "notes/.a.txt.abcdefgh.tmpx": False,
+        ".project.json.abcdefgh.tmp": True,
+        ".log.jsonl.broken-20241212T000000Z.abcdefgh.tmp": True,  # a reseal's archive
+        f"revisions/.{REV}.json.zzzzzzzz.tmp": True,
+        f"approvals/.{REV}.json.abcd_123.tmp": True,
+        f"results/ab/.{'ab' + 'e' * 62}.json.abcdefgh.tmp": True,  # a result record
+        "results/refs/.latest.json.abcdefgh.tmp": True,
+        "experiments/e1/.definition.json.abcdefgh.tmp": True,
+        "imports/" + "c" * 64 + "/.wing.avl.abcdefgh.tmp": True,  # an imported file's copy
+        # a user's files, or names the store does not write there: kept
+        ".notes.20241212.tmp": False,                # issue #186 review: "notes" is no target
+        "results/.user.data_v01.tmp": False,
+        ".graph.json.ABCDEFGH.tmp": False,           # not an mkstemp name
+        ".graph.json.abc.tmp": False,
+        "graph.json.abcdefgh.tmp": False,            # not hidden
+        ".graph.json.abcdefgh.tmpx": False,
+        ".mine.json.abcdefgh.tmp": False,            # no such top-level file of the store
+        "revisions/.0.json.zzzzzzzz.tmp": False,     # not a revision id
+        "experiments/e1/.notes.json.abcdefgh.tmp": False,
+        "notes/.a.txt.abcd_123.tmp": False,          # not a directory of the store
+        "data/.x.csv.abcdefgh.tmp": False,
+        "imports/" + "c" * 64 + "/.git/.HEAD.abcdefgh.tmp": False,  # .git is never walked
         "notes/keep.txt": False,
     }
     for rel in names:
@@ -153,6 +182,7 @@ def test_only_stale_staging_names_are_removed(tmp_path):
         "reports/.aborted-fedcba9876543210": True,
         "reports/.build-r1": True,                   # any build directory in reports/
         "notes/.build-r1-0123456789abcdef": False,   # a build is only in reports/
+        "notes/.old-r1-0123456789abcdef": False,     # a swap's backup too
         "reports/.old-r1": False,                    # not a token_hex(8) suffix
         "reports/r1": False,
     }
@@ -169,6 +199,28 @@ def test_only_stale_staging_names_are_removed(tmp_path):
     assert p.verify_log() >= 1
 
 
+def test_the_sweep_walks_only_the_stores_directories(tmp_path, monkeypatch):
+    # issue #186 review: never a full walk of the project (a .git, a .venv, a user's data)
+    p = _project(tmp_path)
+    r = p.root
+    for d in (".git/objects/ab", ".venv/lib/site", "node_modules/x", "data/runs/1",
+              "imports/" + "c" * 64 + "/node_modules/y", "imports/" + "c" * 64 + "/.venv",
+              "results/ab", "experiments/e1/sub"):
+        (r / d).mkdir(parents=True)
+    walked: list[str] = []
+    real = fsutil._sweep_fd if POSIX else fsutil._sweep_path
+
+    def spy(where, parts, *a, **kw):
+        walked.append("/".join(parts))
+        return real(where, parts, *a, **kw)
+
+    monkeypatch.setattr(fsutil, "_sweep_fd" if POSIX else "_sweep_path", spy)
+    p.sweep_staging()
+    assert sorted(walked) == sorted([
+        "", "approvals", "experiments", "experiments/e1", "imports", "imports/" + "c" * 64,
+        "reports", "results", "results/ab", "revisions"]), walked
+
+
 def test_a_build_directory_still_being_written_is_kept(tmp_path):
     p = _project(tmp_path)
     build = p.root / "reports" / ".build-r1-0123456789abcdef"
@@ -178,7 +230,9 @@ def test_a_build_directory_still_being_written_is_kept(tmp_path):
     (build / "plots" / "b.svg").write_bytes(b"<svg/>")  # the build goes on
     assert p.sweep_staging() == []
     assert (build / "plots" / "a.svg").exists()
-    assert p.sweep_staging(min_age_s=0) == ["reports/.build-r1-0123456789abcdef"]
+    _age(p.root, ["reports/.build-r1-0123456789abcdef"], 2 * STAGING_MIN_AGE_FLOOR_S)
+    assert p.sweep_staging(min_age_s=STAGING_MIN_AGE_FLOOR_S) == [
+        "reports/.build-r1-0123456789abcdef"]
 
 
 def test_the_sweep_waits_for_a_writer_holding_the_project_lock(tmp_path):
@@ -208,6 +262,31 @@ def test_the_sweep_waits_for_a_writer_holding_the_project_lock(tmp_path):
     assert result == [[]]
 
 
+def test_the_sweep_need_not_wait_for_the_project_lock(tmp_path):
+    # issue #186 review: the server's start-up sweep skips a project whose lock is held (a
+    # stopped or stuck holder in another process), at once
+    p = _project(tmp_path)
+    tmp = p.root / ".project.json.abcdefgh.tmp"
+    tmp.write_bytes(b"x")
+    _age(p.root, [tmp.name])
+    holder = subprocess.Popen(
+        [sys.executable, "-c", "import sys, time\nfrom aeroforge.project import Project\n"
+         "with Project.open(sys.argv[1])._lock():\n    print('held', flush=True)\n"
+         "    time.sleep(120)\n", str(p.root)], stdout=subprocess.PIPE, text=True,
+        env={k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"})
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        t0 = time.monotonic()
+        with pytest.raises(ProjectBusyError):
+            p.sweep_staging(wait=False)
+        assert time.monotonic() - t0 < 5
+        assert tmp.exists()
+    finally:
+        holder.kill()
+        holder.wait(10)
+    assert p.sweep_staging(wait=False) == [".project.json.abcdefgh.tmp"]
+
+
 @pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
 def test_the_sweep_never_follows_or_removes_a_symlink(tmp_path):
     p = _project(tmp_path)
@@ -234,9 +313,9 @@ def test_the_sweep_never_follows_or_removes_a_symlink(tmp_path):
 
 def test_a_damaged_log_keeps_its_leftovers(tmp_path):
     p = _project(tmp_path)
-    tmp = p.root / "revisions" / ".0.json.abcdefgh.tmp"
+    tmp = p.root / "revisions" / f".{REV}.json.abcdefgh.tmp"
     tmp.write_bytes(b"x")
-    _age(p.root, ["revisions/.0.json.abcdefgh.tmp"])
+    _age(p.root, [f"revisions/.{REV}.json.abcdefgh.tmp"])
     with (p.root / "log.jsonl").open("ab") as f:
         f.write(b'{"event": "forged"}\n')
     with pytest.raises(LogIntegrityError):
@@ -244,8 +323,9 @@ def test_a_damaged_log_keeps_its_leftovers(tmp_path):
     assert tmp.exists()
 
 
-@pytest.mark.parametrize("bad", [-1, float("nan"), float("inf"), True, "60"])
-def test_the_minimum_age_must_be_a_finite_non_negative_number(tmp_path, bad):
+@pytest.mark.parametrize("bad", [-1, 0, 59.9, float("nan"), float("inf"), True, "60"])
+def test_the_minimum_age_must_be_a_finite_number_of_at_least_the_floor(tmp_path, bad):
+    # issue #186 review: below the floor a live writer outside the lock could lose its file
     with pytest.raises(ValueError):
         _project(tmp_path).sweep_staging(min_age_s=bad)
 
@@ -253,23 +333,37 @@ def test_the_minimum_age_must_be_a_finite_non_negative_number(tmp_path, bad):
 def test_cli_and_service_start_up_sweep(tmp_path):
     from aeroforge.service import AeroForgeService
 
-    assert STAGING_MIN_AGE_S == HOUR
+    assert STAGING_MIN_AGE_S == HOUR and STAGING_MIN_AGE_FLOOR_S == 60.0
     svc = AeroForgeService(tmp_path / "home")
     me = svc.local_session("h")
     svc.create_project("Sweep me", project_id="s1", by=me)
+    svc.create_project("Busy", project_id="s2", by=me)
     root = svc.projects_dir / "s1"
     (root / ".graph.json.abcdefgh.tmp").write_bytes(b"x")
     (root / ".graph.json.ijklmnop.tmp").write_bytes(b"x")
     _age(root, [".graph.json.abcdefgh.tmp"])
-    assert svc.sweep_staging() == {"s1": [".graph.json.abcdefgh.tmp"]}
+    _age(root, [".graph.json.ijklmnop.tmp"], 2 * STAGING_MIN_AGE_FLOOR_S)
     env = {k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"}
+    busy = svc.projects_dir / "s2"
+    holder = subprocess.Popen(
+        [sys.executable, "-c", "import sys, time\nfrom aeroforge.project import Project\n"
+         "with Project.open(sys.argv[1])._lock():\n    print('held', flush=True)\n"
+         "    time.sleep(120)\n", str(busy)], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        assert svc.sweep_staging() == {"s1": [".graph.json.abcdefgh.tmp"], "s2": None}
+    finally:
+        holder.kill()
+        holder.wait(10)
     r = subprocess.run([sys.executable, "-m", "aeroforge.project", "sweep-staging",
-                        "--min-age", "0", str(root)], capture_output=True, text=True, env=env,
+                        "--min-age", "60", str(root)], capture_output=True, text=True, env=env,
                        timeout=60)
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == [".graph.json.ijklmnop.tmp",
                                      "removed 1 staging leftover(s)"]
-    r = subprocess.run([sys.executable, "-m", "aeroforge.project", "sweep-staging",
-                        "--min-age", "-1", str(root)], capture_output=True, text=True, env=env,
-                       timeout=60)
-    assert r.returncode == 2 and "min_age_s" in r.stderr
+    assert "warning: --min-age 60 is below the default" in r.stderr
+    for bad in ("0", "-1"):
+        r = subprocess.run([sys.executable, "-m", "aeroforge.project", "sweep-staging",
+                            "--min-age", bad, str(root)], capture_output=True, text=True,
+                           env=env, timeout=60)
+        assert r.returncode == 2 and "min_age_s must be finite and >= 60" in r.stderr

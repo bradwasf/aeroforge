@@ -455,6 +455,34 @@ def test_token_file_keeps_aeroforges_own_directory_owner_only(tmp_path):
     mine.chmod(0o700)
 
 
+@pytest.mark.skipif(not POSIX, reason="POSIX owners")
+@pytest.mark.parametrize("caller", [0, "other"])
+def test_token_file_refuses_a_directory_another_user_owns(tmp_path, monkeypatch, caller):
+    # issue #186 review: a directory's owner can rename or delete its entries whatever its
+    # mode, so a --token-file directory owned by someone other than the caller and root is
+    # refused (here: the test user's directory, seen by root or by another user)
+    mine = tmp_path / "mine"
+    mine.mkdir(mode=0o700)
+    me = os.geteuid()
+    if me == 0:
+        pytest.skip("needs an ordinary user: root owns what it makes")
+    other = 0 if caller == 0 else me + 4242
+    monkeypatch.setattr(os, "geteuid", lambda: other)
+    with pytest.raises(PermissionError, match="belongs to another user"):
+        write_token_file(mine / "tok", "t0k", private_dir=False)
+    assert not (mine / "tok").exists()
+    # a directory root owns (sticky, as /tmp) or the caller owns is accepted
+    shared = Path(os.path.realpath("/tmp"))
+    if os.stat(shared).st_uid == 0 and os.stat(shared).st_mode & 0o1000:
+        monkeypatch.setattr(os, "geteuid", lambda: me)
+        tok = shared / f"aeroforge-test-{os.getpid()}-{caller}.tok"
+        try:
+            write_token_file(tok, "t0k", private_dir=False)
+            assert tok.read_text().strip() == "t0k"
+        finally:
+            tok.unlink(missing_ok=True)
+
+
 @pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
 def test_token_file_never_writes_through_a_planted_symlink(tmp_path):
     victim = tmp_path / "victim"

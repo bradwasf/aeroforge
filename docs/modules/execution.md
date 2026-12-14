@@ -245,9 +245,15 @@ under "Gaps".
   a note, not only one with limits: "...: the node's process tree is not ended by the system
   if the service is killed". Solver subprocesses are in their own kill-on-close jobs
   (`run_subprocess`). Windows has no reaper: closing a job ends the whole tree.
-* **Process groups** (POSIX, issue #186): each node process leads a process group of its
-  own. Everything it starts joins that group unless it leaves it (the solver runner's
-  subprocesses start their own sessions).
+* **Process groups** (POSIX, issue #186): each node process leads a session, and so a
+  process group, of its own. Everything it starts joins that group unless it leaves it (the
+  solver runner's subprocesses start their own sessions).
+  * *Terminal.* A session of its own, not only a group: a background group of the
+    terminal's session is stopped (`SIGTTOU`) when it sets the terminal's attributes, and
+    the engine would wait on it forever. The node has no controlling terminal; its standard
+    input is the null device, and its output still goes where the engine's goes. Processes it
+    starts can call `os.setsid()`; the node process itself cannot (`EPERM`: it leads its
+    group already).
   * *Before the result.* The node process kills its remaining descendants (own-session
     ones included) before it sends its result.
   * *After the node process.* On every exit path the engine kills what is left of the
@@ -257,7 +263,7 @@ under "Gaps".
     another process holds the node's PID, the group is gone and nothing is signalled.
   * *Signals.* Out of the engine's group, a node process no longer gets a terminal's Ctrl-C.
     `Engine.run` cancels its running nodes when it ends with an exception
-    (`KeyboardInterrupt` included). A watcher thread in each node process waits on the
+    (`KeyboardInterrupt` included); this cancellation runs on every platform. A watcher thread in each node process waits on the
     multiprocessing parent sentinel; once the engine's process has exited (its parent PID
     has changed), it kills its descendants and its group, itself included.
 

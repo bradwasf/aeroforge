@@ -514,6 +514,11 @@ def main(argv: list[str] | None = None) -> None:
                   f"{printable(problem)}", file=sys.stderr, flush=True)
         # staging files of writes a crash cut short, unmodified for an hour (#206)
         for pid, removed in service.sweep_staging().items():
+            if removed is None:  # skipped, never waited for
+                print(f"project '{printable(pid)}': another process holds the project lock; "
+                      "staging leftovers not swept (python -m aeroforge.project "
+                      "sweep-staging sweeps them later)", file=sys.stderr, flush=True)
+                continue
             print(f"project '{printable(pid)}': removed {len(removed)} staging leftover(s) "
                   "of interrupted writes", file=sys.stderr, flush=True)
         # Installing, updating or removing components over the API needs a confirmation

@@ -81,6 +81,7 @@ __all__ = [
     "SHARING_RETRY_S",
     "WRITE_ERRNOS",
     "LockFileError",
+    "ProjectBusyError",
     "ProjectLock",
     "ProjectWriteError",
     "SharingTimeoutError",
@@ -260,13 +261,22 @@ def read_regular_under(root: Path, *parts: str) -> bytes:
 SWEEP_MAX_DEPTH = 32
 
 
+#: Directories :func:`sweep_stale` never walks into, whatever ``descend`` says.
+SWEEP_NEVER_WALK = frozenset({".git", ".venv", "node_modules"})
+
+
 def sweep_stale(root: Path, matches: Callable[[tuple[str, ...], bool], bool],
-                min_age_s: float, *, now: float | None = None) -> list[str]:
+                min_age_s: float, *, descend: Callable[[tuple[str, ...]], bool],
+                now: float | None = None) -> list[str]:
     """Remove the entries below ``root`` that ``matches(parts, is_dir)`` (``parts``: the path
     below ``root`` as names) once nothing in them has been modified for ``min_age_s`` seconds
     (a file's ``st_mtime``; a directory's newest ``st_mtime`` of itself and everything in
     it). Returns the removed paths relative to ``root``, POSIX-style. Best effort: an entry
     that cannot be read or removed is skipped.
+
+    Only the directories that ``descend(parts)`` accepts are walked into (``root`` always),
+    never one named in :data:`SWEEP_NEVER_WALK`, and never deeper than
+    :data:`SWEEP_MAX_DEPTH`.
 
     Only a regular file or a real directory matches; a symlink is never followed, never
     removed and never walked through. Directories are walked through descriptors, each
@@ -281,16 +291,21 @@ def sweep_stale(root: Path, matches: Callable[[tuple[str, ...], bool], bool],
     if _DIR_FD and os.scandir in os.supports_fd and shutil.rmtree.avoids_symlink_attacks:
         fd = os.open(root, os.O_RDONLY | _O_DIRECTORY)
         try:
-            _sweep_fd(fd, (), matches, min_age_s, t, removed)
+            _sweep_fd(fd, (), matches, descend, min_age_s, t, removed)
         finally:
             os.close(fd)
     else:  # pragma: no cover - Windows
-        _sweep_path(Path(root), (), matches, min_age_s, t, removed)
+        _sweep_path(Path(root), (), matches, descend, min_age_s, t, removed)
     return removed
 
 
+def _walks_into(descend: Callable[[tuple[str, ...]], bool], sub: tuple[str, ...]) -> bool:
+    return sub[-1] not in SWEEP_NEVER_WALK and len(sub) <= SWEEP_MAX_DEPTH and descend(sub)
+
+
 def _sweep_fd(dfd: int, parts: tuple[str, ...], matches: Callable[[tuple[str, ...], bool], bool],
-              min_age_s: float, now: float, removed: list[str]) -> None:
+              descend: Callable[[tuple[str, ...]], bool], min_age_s: float, now: float,
+              removed: list[str]) -> None:
     if len(parts) > SWEEP_MAX_DEPTH:
         return
     try:
@@ -312,6 +327,9 @@ def _sweep_fd(dfd: int, parts: tuple[str, ...], matches: Callable[[tuple[str, ..
             continue
         if not stat.S_ISDIR(st.st_mode):
             continue
+        is_staging = matches(sub, True)
+        if not is_staging and not _walks_into(descend, sub):
+            continue
         try:
             cfd = os.open(e.name, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW, dir_fd=dfd)
         except OSError:
@@ -320,8 +338,8 @@ def _sweep_fd(dfd: int, parts: tuple[str, ...], matches: Callable[[tuple[str, ..
             here = os.fstat(cfd)
             if (here.st_dev, here.st_ino) != (st.st_dev, st.st_ino):
                 continue  # replaced since the scan
-            if not matches(sub, True):
-                _sweep_fd(cfd, sub, matches, min_age_s, now, removed)
+            if not is_staging:
+                _sweep_fd(cfd, sub, matches, descend, min_age_s, now, removed)
                 continue
             if now - _newest_mtime_fd(cfd, here.st_mtime, 0) >= min_age_s:
                 with contextlib.suppress(OSError):
@@ -360,7 +378,8 @@ def _newest_mtime_fd(dfd: int, newest: float, depth: int) -> float:
 
 
 def _sweep_path(d: Path, parts: tuple[str, ...],
-                matches: Callable[[tuple[str, ...], bool], bool], min_age_s: float, now: float,
+                matches: Callable[[tuple[str, ...], bool], bool],
+                descend: Callable[[tuple[str, ...]], bool], min_age_s: float, now: float,
                 removed: list[str]) -> None:  # pragma: no cover - Windows (no openat)
     if len(parts) > SWEEP_MAX_DEPTH:
         return
@@ -383,7 +402,8 @@ def _sweep_path(d: Path, parts: tuple[str, ...],
                     removed.append("/".join(sub))
         elif stat.S_ISDIR(st.st_mode):
             if not matches(sub, True):
-                _sweep_path(path, sub, matches, min_age_s, now, removed)
+                if _walks_into(descend, sub):
+                    _sweep_path(path, sub, matches, descend, min_age_s, now, removed)
             elif now - _newest_mtime_path(path, st.st_mtime, 0) >= min_age_s:
                 with contextlib.suppress(OSError):
                     shutil.rmtree(path)
@@ -520,6 +540,11 @@ def as_write_error(e: OSError) -> ProjectWriteError:
     return ProjectWriteError(e.errno, e.strerror or str(e), name)
 
 
+class ProjectBusyError(RuntimeError):
+    """Another thread or process holds the project lock and the caller chose not to wait
+    (``ProjectLock()(wait=False)``)."""
+
+
 class LockFileError(ProjectWriteError):
     """``<project>/.lock`` cannot be opened as a regular file (a planted symlink, a FIFO or a
     directory, or no permission), or cannot be locked (``ENOLCK`` on some network file
@@ -562,41 +587,55 @@ class ProjectLock:
         return self._key
 
     @contextlib.contextmanager
-    def __call__(self) -> Iterator[None]:
-        with self._rlock:
-            depths: dict[str, int] = _depth.__dict__.setdefault("d", {})
-            depth = depths.get(self._key, 0)
-            fd = None
-            flock, wlock = fcntl, msvcrt  # read once: tests may clear them
-            if depth == 0 and (flock is not None or wlock is not None):
-                # open_regular: a planted .lock symlink is never followed, so taking the
-                # lock cannot create a file outside the project; LockFileError if
-                # .lock is not a regular file (callers then report only, never repair).
-                try:
-                    fd = open_regular(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
-                except OSError as e:
-                    raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
-                try:
-                    _lock_fd(fd, flock, wlock)
-                except OSError as e:  # e.g. ENOLCK: typed, never a 500
-                    os.close(fd)
-                    raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
-                except BaseException:
-                    os.close(fd)
-                    raise
-            depths[self._key] = depth + 1
-            try:
+    def __call__(self, *, wait: bool = True) -> Iterator[None]:
+        """Hold the lock. ``wait=False``: :class:`ProjectBusyError` at once if another thread
+        or process holds it (a holder that is stopped or stuck never blocks the caller)."""
+        if not self._rlock.acquire(blocking=wait):
+            raise ProjectBusyError("another writer holds the project lock")
+        try:
+            with self._held(wait):
                 yield
+        finally:
+            self._rlock.release()
+
+    @contextlib.contextmanager
+    def _held(self, wait: bool) -> Iterator[None]:
+        depths: dict[str, int] = _depth.__dict__.setdefault("d", {})
+        depth = depths.get(self._key, 0)
+        fd = None
+        flock, wlock = fcntl, msvcrt  # read once: tests may clear them
+        if depth == 0 and (flock is not None or wlock is not None):
+            # open_regular: a planted .lock symlink is never followed, so taking the
+            # lock cannot create a file outside the project; LockFileError if
+            # .lock is not a regular file (callers then report only, never repair).
+            try:
+                fd = open_regular(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
             except OSError as e:
-                # A write refused by the file system (a read-only project whose .lock already
-                # exists, a full disk) is a typed ProjectWriteError, never a 500.
-                if isinstance(e, ProjectWriteError) or e.errno not in WRITE_ERRNOS:
-                    raise
-                raise as_write_error(e) from e
-            finally:
-                depths[self._key] = depth
-                if fd is not None:
-                    try:
-                        _unlock_fd(fd, flock, wlock)
-                    finally:
-                        os.close(fd)
+                raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
+            try:
+                if wait:
+                    _lock_fd(fd, flock, wlock)
+                elif not _locks.try_lock(fd, flock=flock, wlock=wlock):
+                    raise ProjectBusyError("another process holds the project lock")
+            except OSError as e:  # e.g. ENOLCK: typed, never a 500
+                os.close(fd)
+                raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
+            except BaseException:
+                os.close(fd)
+                raise
+        depths[self._key] = depth + 1
+        try:
+            yield
+        except OSError as e:
+            # A write refused by the file system (a read-only project whose .lock already
+            # exists, a full disk) is a typed ProjectWriteError, never a 500.
+            if isinstance(e, ProjectWriteError) or e.errno not in WRITE_ERRNOS:
+                raise
+            raise as_write_error(e) from e
+        finally:
+            depths[self._key] = depth
+            if fd is not None:
+                try:
+                    _unlock_fd(fd, flock, wlock)
+                finally:
+                    os.close(fd)

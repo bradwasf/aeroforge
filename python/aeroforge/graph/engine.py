@@ -842,22 +842,35 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
 
 
 def _own_process_group() -> None:  # pragma: no cover - runs in the node process
-    """POSIX (issue #186): make this node process the leader of a process group of its own.
+    """POSIX (issue #186): make this node process the leader of a session, and so of a
+    process group, of its own.
 
     Every process it starts joins that group unless it leaves it (a new session or group,
     as the solver runner's subprocesses do), so the engine can kill what the node leaves
-    behind even after the node process has exited (:func:`_kill_node_group`). Out of the
-    engine's group, the node no longer gets the signals sent to it (a terminal's Ctrl-C, a
-    ``killpg`` of the engine's group): a watcher thread kills this process's descendants and
-    its group, this process included, once the engine's process has exited (the multiprocessing parent sentinel,
-    confirmed by the parent PID changing), and the engine cancels its running nodes when
-    :meth:`Engine.run` ends with an exception."""
+    behind even after the node process has exited (:func:`_kill_node_group`). A new
+    session, not only a new group: a background group of the terminal's session is stopped
+    (``SIGTTOU``, ``SIGTTIN``) when one of its processes sets the terminal's attributes or
+    reads from it, and the engine would wait on it forever; in a session of its own the node
+    has no controlling terminal. Standard input becomes the null device (the terminal is
+    not the node's to read). The node process itself cannot call ``os.setsid()`` (it leads
+    a group already: ``EPERM``); processes it starts can.
+
+    Out of the engine's group, the node no longer gets the signals sent to it (a terminal's
+    Ctrl-C, a ``killpg`` of the engine's group): a watcher thread kills this process's
+    descendants and its group, this process included, once the engine's process has exited
+    (the multiprocessing parent sentinel, confirmed by the parent PID changing), and the
+    engine cancels its running nodes when :meth:`Engine.run` ends with an exception."""
     if os.name != "posix":
         return
     try:
-        os.setpgid(0, 0)
+        os.setsid()
     except OSError:
         return
+    with contextlib.suppress(OSError):
+        nul = os.open(os.devnull, os.O_RDONLY)
+        if nul != 0:
+            os.dup2(nul, 0)
+            os.close(nul)
     parent = multiprocessing.parent_process()
     if parent is None or parent.pid is None:
         return

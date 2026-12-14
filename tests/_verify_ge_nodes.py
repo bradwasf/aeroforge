@@ -316,6 +316,42 @@ class Leaver(AnalysisNode):
         os._exit(0)
 
 
+_TTY_PROBE = ("import os, sys, termios\n"
+              "fd = int(sys.argv[1])\n"
+              "try:\n"
+              "    termios.tcsetattr(fd, termios.TCSANOW, termios.tcgetattr(fd))\n"
+              "except termios.error:\n"
+              "    sys.exit(3)\n")
+
+
+class TtyUser(AnalysisNode):
+    """Issue #186 review: what a node's code can do with the terminal and its session, run in
+    a node process. ``n`` packs, per standard descriptor 0, 1, 2, whether a child process
+    could set that descriptor's terminal attributes (1 set, 0 not a terminal there), then
+    (``* 10``) whether ``os.setsid()`` in a child process worked (1) and (``* 10``) whether
+    the node process itself could (1) or could not (0) call it. A node in a background
+    process group of the terminal's session stops at the first ``tcsetattr``."""
+
+    type_id = "verify.ge.ttyuser"
+    version = "1"
+    executor = "process"
+    produces = SpawnOut
+
+    def run(self, ctx: NodeContext) -> SpawnOut:
+        n = 0
+        for fd in (0, 1, 2):
+            r = subprocess.run([sys.executable, "-c", _TTY_PROBE, str(fd)], timeout=60)
+            n = n * 10 + (1 if r.returncode == 0 else 0)
+        r = subprocess.run([sys.executable, "-c", "import os; os.setsid()"], timeout=60)
+        n = n * 10 + (1 if r.returncode == 0 else 0)
+        try:
+            os.setsid()
+            own = 1
+        except OSError:
+            own = 0
+        return SpawnOut(n=float(n * 10 + own))
+
+
 class Burner(AnalysisNode):
     """Burns user CPU time for ``seconds`` (thread executor: limits move it to a process)."""
 

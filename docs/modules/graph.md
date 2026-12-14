@@ -967,17 +967,33 @@ status, and the domain-flag override to `unvalidated`. See
   Approvals whose entries were dropped are rejected until a human re-approves them.
 * **Staging leftovers** (issue #206). A writer killed mid-write can leave staging files that
   recovery does not need and no write removes: temporary files `.<name>.<8 characters>.tmp`
-  (`atomic_write`, `write_logged`, the result and data stores), a swap's backup
+  (`atomic_write`, `write_logged`, the result store), a swap's backup
   `.old-<name>-<16 hex>`, a discarded `.aborted-<16 hex>` and a report build
   `reports/.build-*`. None is read as data, so they only take disk space.
   `Project.sweep_staging(min_age_s=3600)` removes them, also as `python -m aeroforge.project
   sweep-staging [--min-age SECONDS] <project>`. `aeroforge-server` runs it for every project at
   start-up.
+  - It looks only where the store writes, and only at names the store gives there:
+    - a temporary file of a top-level file of the store (`project.json`, `graph.json`,
+      `log.jsonl`, `log.head`, `log.creating`, `log.intent`, a reseal's `log.jsonl.broken-*`);
+    - one of a `<revision id>.json` in `revisions/`, `approvals/` or `agent_applied/`;
+    - one of a `.json` record in `results/` and its subdirectories;
+    - one of `definition.json` or `results.json` in `experiments/<id>/` and
+      `optimisations/<id>/`;
+    - any file of `imports/<sha256>/`;
+    - the backup, discarded and build directories directly in `reports/`.
+
+    No other directory is walked, nor `.git`, `.venv` or `node_modules` anywhere. A file of
+    the same shape elsewhere, or for a name the store does not write there (a user's
+    `.notes.20241212.tmp`, `results/.user.data_v01.tmp`), is kept. So is a leftover of a
+    `write_logged` call outside these directories.
   - It works under the project lock, after recovery has settled every pending event, so no
-    store writer is mid-write and no armed intent still needs what it removes.
+    store writer is mid-write and no armed intent still needs what it removes. At server
+    start-up it does not wait for the lock: a project whose lock another process holds is
+    skipped, with a message.
   - It removes only entries unmodified for `min_age_s` (for a directory, nothing in it
     modified), so a report build or a result write outside the lock is left alone while it
-    works.
+    works. `min_age_s` is at least 60 s; the command warns below the default.
   - It never follows a symlink: directories are walked through descriptors opened with
     `O_NOFOLLOW`, only regular files and real directories match, and a removed directory's
     links are removed, not their targets.
