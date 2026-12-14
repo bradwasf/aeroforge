@@ -28,6 +28,7 @@ import re
 import socket
 import time
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -374,6 +375,130 @@ def test_h11b_report_directory_symlinked_outside_is_not_served(env, tmp_path):
         _no_marker(_get(env, f"/api/projects/{env['pid']}/reports"))
     finally:
         link.unlink()
+
+
+def _outside_copy(src: Path, dst: Path) -> list[str]:
+    """Copy the report tree ``src`` to ``dst`` with every file's content replaced by MARKER
+    (``evidence.json`` keeps its fields so a listing would show the row); returns the
+    report-relative file names."""
+    names = []
+    for f in src.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(src)
+            out = dst / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if f.name == "evidence.json":
+                ev = json.loads(f.read_bytes())
+                ev["marker"] = MARKER
+                out.write_text(json.dumps(ev))
+            else:
+                out.write_text(MARKER)
+            names.append(rel.as_posix())
+    return names
+
+
+def test_h11d_reports_directory_symlinked_outside_is_not_served(env, tmp_path):
+    proj = env["svc"].home / "projects" / env["pid"]
+    real = proj / "reports"
+    outside = tmp_path / "outside-reports"
+    names = [n.split("/", 1)[1] for n in _outside_copy(real, outside)
+             if n.startswith(env["rid"] + "/")]
+    aside = proj / "reports-real"
+    real.rename(aside)
+    real.symlink_to(outside, target_is_directory=True)
+    try:
+        assert names
+        for n in names:
+            r = _get(env, f"/api/projects/{env['pid']}/reports/{env['rid']}/{n}")
+            _no_marker(r)
+            assert r.status_code in (403, 404, 422), (n, r.status_code)
+        _no_marker(_get(env, f"/api/projects/{env['pid']}/reports"))
+    finally:
+        real.unlink()
+        aside.rename(real)
+    assert _get(env, f"/api/projects/{env['pid']}/reports/{env['rid']}/report.md").status_code == 200
+
+
+def test_h11e_plots_directory_symlinked_outside_is_not_served(env, tmp_path):
+    d = env["svc"].home / "projects" / env["pid"] / "reports" / env["rid"]
+    outside = tmp_path / "outside-plots"
+    outside.mkdir()
+    (outside / "x.svg").write_text(MARKER)
+    aside = d / "plots-real"
+    had = (d / "plots").exists()
+    if had:
+        (d / "plots").rename(aside)
+    (d / "plots").symlink_to(outside, target_is_directory=True)
+    try:
+        r = _get(env, f"/api/projects/{env['pid']}/reports/{env['rid']}/plots/x.svg")
+        _no_marker(r)
+        assert r.status_code in (403, 404, 422), r.status_code
+    finally:
+        (d / "plots").unlink()
+        if had:
+            aside.rename(d / "plots")
+
+
+def test_h11f_swapping_the_report_directory_never_serves_outside_files(env, tmp_path):
+    import threading
+
+    reports = env["svc"].home / "projects" / env["pid"] / "reports"
+    d, aside = reports / env["rid"], reports / f"{env['rid']}-real"
+    inside = (d / "report.md").read_bytes()
+    outside = tmp_path / "outside-flip"
+    _outside_copy(d, outside)
+    stop = threading.Event()
+
+    def flip() -> None:
+        while not stop.is_set():
+            d.rename(aside)
+            d.symlink_to(outside, target_is_directory=True)
+            d.unlink()
+            aside.rename(d)
+
+    # a server exception is a 500 here, not raised into the test, so every read is counted
+    client = TestClient(env["app"], base_url=BASE, raise_server_exceptions=False,
+                        headers={"Authorization": f"Bearer {env['tok']}"})
+    t = threading.Thread(target=flip, daemon=True)
+    t.start()
+    seen: dict[int, int] = {}
+    bad = wrong = 0
+    try:
+        for _ in range(2000):
+            r = client.get(f"/api/projects/{env['pid']}/reports/{env['rid']}/report.md")
+            seen[r.status_code] = seen.get(r.status_code, 0) + 1
+            if MARKER in r.text:
+                bad += 1
+            elif r.status_code == 200:
+                wrong += r.content != inside
+            elif r.status_code != 404:
+                wrong += 1
+    finally:
+        stop.set()
+        t.join(10)
+        if d.is_symlink():
+            d.unlink()
+        if aside.exists():
+            aside.rename(d)
+    print(f"H11f: 2000 reads during flips: {seen}, outside reads: {bad}, other: {wrong}")
+    assert bad == 0
+    assert wrong == 0
+
+
+def test_h11g_report_generation_into_symlinked_reports_is_refused(env, tmp_path):
+    proj = env["svc"].home / "projects" / env["pid"]
+    outside = tmp_path / "outside-gen"
+    outside.mkdir()
+    aside = proj / "reports-real"
+    (proj / "reports").rename(aside)
+    (proj / "reports").symlink_to(outside, target_is_directory=True)
+    try:
+        with pytest.raises(Exception):  # noqa: B017 - any refusal
+            env["svc"].generate_report(env["pid"], by=env["svc"].local_session("alice"))
+        assert list(outside.rglob("*")) == []
+    finally:
+        (proj / "reports").unlink()
+        aside.rename(proj / "reports")
 
 
 def test_h11c_project_directory_symlinked_outside_home_is_not_served(env, tmp_path):

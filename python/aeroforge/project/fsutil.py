@@ -206,6 +206,51 @@ def read_regular(path: Path) -> bytes:
         return f.read()
 
 
+_O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
+_DIR_FD = os.open in os.supports_dir_fd and bool(_O_NOFOLLOW and _O_DIRECTORY)
+
+
+def open_regular_under(root: Path, *parts: str) -> int:
+    """A read-only descriptor of the regular file ``root/parts[0]/…/parts[-1]``, reached
+    without following a symlink at any component below ``root``. Each directory is opened
+    relative to the descriptor of the one before it (``O_DIRECTORY | O_NOFOLLOW``) and the
+    file relative to the last one, so the checks are the opens: a component swapped for a
+    symlink meanwhile is refused, never followed. ``FileNotFoundError`` if a component is
+    missing; another ``OSError`` if one is a symlink or not a directory, or the file is not
+    regular. Hard links are not detected (a hard link is the file itself)."""
+    if not parts or any(not p or p in (".", "..") or "/" in p or os.sep in p for p in parts):
+        raise ValueError("path components must be plain names")
+    if not _DIR_FD:  # pragma: no cover - Windows: no openat; refuse symlinked components
+        cur = root
+        for part in parts[:-1]:
+            cur = cur / part
+            if not stat.S_ISDIR(os.lstat(cur).st_mode):
+                raise OSError(errno.ENOTDIR, "not a directory", part)
+        return open_regular(cur / parts[-1], os.O_RDONLY)
+    dirs: list[int] = []
+    try:
+        dirs.append(os.open(root, os.O_RDONLY | _O_DIRECTORY))
+        for part in parts[:-1]:
+            dirs.append(os.open(part, os.O_RDONLY | _O_DIRECTORY | _O_NOFOLLOW, dir_fd=dirs[-1]))
+        fd = os.open(parts[-1], os.O_RDONLY | _O_NOFOLLOW | _O_NONBLOCK, dir_fd=dirs[-1])
+    finally:
+        for d in dirs:
+            os.close(d)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", parts[-1])
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def read_regular_under(root: Path, *parts: str) -> bytes:
+    """The bytes of the file :func:`open_regular_under` opens."""
+    with os.fdopen(open_regular_under(root, *parts), "rb") as f:
+        return f.read()
+
+
 def fsync_dir(path: Path) -> None:
     """Persist directory entries (new or renamed files), best effort: called after a rename,
     when the new file is already in place, so it never raises. POSIX only: Windows has

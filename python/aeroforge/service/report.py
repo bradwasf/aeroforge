@@ -16,6 +16,7 @@ yield an identical hash. Plots are rendered with a fixed SVG hash salt and no da
 from __future__ import annotations
 
 import decimal
+import errno
 import hashlib
 import html
 import importlib.metadata
@@ -45,7 +46,14 @@ from aeroforge.model.derived import (
 )
 from aeroforge.portable.files import change_time_ns
 from aeroforge.project import Actor
-from aeroforge.project.fsutil import WRITE_ERRNOS, as_write_error, atomic_write
+from aeroforge.project.fsutil import (
+    WRITE_ERRNOS,
+    ProjectWriteError,
+    as_write_error,
+    atomic_write,
+    open_regular_under,
+    read_regular_under,
+)
 from aeroforge.service.errors import NotFoundError
 from aeroforge.service.paths import repo_root, validate_id
 from aeroforge.service.plugins import display_solver_version
@@ -900,6 +908,8 @@ def generate(
     stage("write")
     report_id = short if cmp_id is None else f"{short}-vs-{cmp_id[:12]}"
     reports = p.root / "reports"
+    if reports.is_symlink():  # reports are written (and served) only inside the project
+        raise ProjectWriteError(errno.ELOOP, "the project's reports directory is a symlink")
     reports.mkdir(exist_ok=True)
     out = reports / report_id
     # the whole report is built in a hidden directory and swapped in under the project
@@ -946,15 +956,23 @@ def generate(
     }
 
 
-def _report_dir(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
+def _read_report_file(root: Path, report_id: str, name: str) -> bytes:
+    """``reports/<report_id>/<name>`` of the project at ``root``, read through
+    descriptors that never follow a symlink below ``root`` (``read_regular_under``): a
+    ``reports/``, report directory, ``plots/`` or file that is a symlink is not served, even
+    one swapped in while it is read."""
+    return read_regular_under(root, "reports", report_id, *name.split("/"))
+
+
+def _report_root(svc: AeroForgeService, project_id: str, report_id: str) -> Path:
+    """The project root of an existing report (``NotFoundError`` if none)."""
     validate_id(report_id, kind="report id")
-    reports = svc._open(project_id, need_head=False).root / "reports"
-    d = reports / report_id
-    # a report directory that is a symlink (or reached through one) leading out of the
-    # project's reports/ is not served: every resolved path stays inside <home>/projects
-    if d.resolve().parent != reports.resolve() or not (d / "evidence.json").is_file():
-        raise NotFoundError(f"report {report_id!r} not found")
-    return d
+    root = svc._open(project_id, need_head=False).root
+    try:
+        _read_report_file(root, report_id, "evidence.json")
+    except OSError:
+        raise NotFoundError(f"report {report_id!r} not found") from None
+    return root
 
 
 def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
@@ -969,6 +987,8 @@ def list_reports(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]
     (e.g. a read-only project) the lock-free answer stands."""
     p = svc._open(project_id, need_head=False)
     root = p.root / "reports"
+    if root.is_symlink():  # nothing is listed through a symlinked reports/ (see read_file)
+        return []
     before = _dir_stamp(root)
     entries = sorted(root.iterdir()) if root.is_dir() else []
     if before != _dir_stamp(root) or any(d.name.startswith(".old-") for d in entries):
@@ -1012,13 +1032,12 @@ def _report_row(d: Path) -> dict[str, Any] | object | None:
     one that does not parse into a report's fields (one damaged report is left out of
     the listing instead of failing it; it is checked again under the lock like any other
     row that looks incomplete)."""
-    f = d / "evidence.json"
-    if not f.is_file():
-        return None if os.path.lexists(d) else _GONE  # moved aside by a swap, or deleted
     try:
-        raw = f.read_bytes()
+        raw = _read_report_file(d.parent.parent, d.name, "evidence.json")
     except (FileNotFoundError, NotADirectoryError):
-        return _GONE
+        return None if os.path.lexists(d) else _GONE  # moved aside by a swap, or deleted
+    except (OSError, ValueError):
+        return None  # a symlink or not a regular file: not a report
     try:
         ev = json.loads(raw)
         compare_to = ev.get("compare_to") or {}
@@ -1049,23 +1068,29 @@ def _missing_files(d: Path, evidence: dict[str, Any]) -> list[str]:
         f = m.get("file") if isinstance(m, dict) else None
         if isinstance(f, str) and _PLOT.match(f):
             names.append(f)
-    return [n for n in names if not (d / n).is_file()]
+    missing = []
+    for n in names:
+        try:
+            os.close(open_regular_under(d.parent.parent, "reports", d.name, *n.split("/")))
+        except OSError:
+            missing.append(n)
+    return missing
 
 
 def read_file(
     svc: AeroForgeService, project_id: str, report_id: str, name: str
 ) -> tuple[bytes, str]:
-    d = _report_dir(svc, project_id, report_id)
+    root = _report_root(svc, project_id, report_id)
     if name in _FILES:
         media = _FILES[name]
     elif _PLOT.match(name):
         media = "image/svg+xml"
     else:
         raise NotFoundError(f"no report file {name!r}")
-    f = (d / name).resolve()
-    if d.resolve() not in f.parents or not f.is_file():
-        if name in _FILES or _PLOT.match(name):
-            raise NotFoundError(f"report {report_id!r} has no file {name!r}: it is incomplete "
-                                "(the job writing it stopped); generate the report again")
-        raise NotFoundError(f"no report file {name!r}")
-    return f.read_bytes(), media
+    try:
+        return _read_report_file(root, report_id, name), media
+    except FileNotFoundError:
+        raise NotFoundError(f"report {report_id!r} has no file {name!r}: it is incomplete "
+                            "(the job writing it stopped); generate the report again") from None
+    except OSError:  # a symlink, a FIFO, a directory: not a report file
+        raise NotFoundError(f"no report file {name!r}") from None
