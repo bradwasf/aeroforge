@@ -25,7 +25,7 @@ dependencies = [
 # Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
 # on merge it becomes `aeroforge.cli:main`, which registers aeroforge.airfoil.cli.register.
 [project.optional-dependencies]
-server = ["fastapi>=0.166", "uvicorn>=0.32", "websockets>=13", "pydantic>=2.9"]
+server = ["fastapi>=0.167.0", "uvicorn>=0.32", "websockets>=13", "pydantic>=2.9"]
 ai = ["httpx>=0.28"]
 mcp = ["mcp>=2.3"]
 report = ["matplotlib>=3.9"]
@@ -52,8 +52,8 @@ dev = [
   "pytest-cov>=6",
   # parallel gate (scripts/check.sh runs pytest -n 4). MIT, as is its dependency execnet.
   "pytest-xdist>=3.8",
-  "hypothesis>=6.120",
-  "ruff>=0.8",
+  "hypothesis>=6.173.1",
+  "ruff>=0.17.7",
   "mypy>=1.13",
   "httpx>=0.28",
   "pip-audit>=2.7",
