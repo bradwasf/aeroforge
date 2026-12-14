@@ -38,7 +38,11 @@ from aeroforge.graph.engine import (
     _WorkdirFactory,
     restore_outputs,
 )
-from aeroforge.graph.node import SolverUnavailableError, implementation_identity
+from aeroforge.graph.node import (
+    SolverUnavailableError,
+    identity_after_lazy_links,
+    implementation_identity,
+)
 from aeroforge.model.canonical import exact_json, sha256_hex
 from aeroforge.project.fsutil import atomic_write, read_shared, write_once
 from aeroforge.worker.protocol import (
@@ -188,8 +192,9 @@ class Worker:
         if cls is None:
             raise WorkerRefusal("unknown_node_type",
                                 f"node type {kd.get('node_type')!r} is not installed here")
-        impl = implementation_identity(cls)
         want = (kd.get("impl") or {}).get("code")
+        # a project submodule the client had loaded is loaded here too before comparing
+        impl = identity_after_lazy_links(cls, implementation_identity(cls), want)
         if cls.version != kd.get("version") or impl.get("code") is None or impl["code"] != want:
             raise WorkerRefusal("implementation_mismatch",
                                 f"{cls.type_id}: the code installed here is not the code the key "

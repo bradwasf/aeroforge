@@ -365,10 +365,11 @@ def test_validator_counter_counts_exactly_one_call_per_production():
         "aeroforge.graph.key/8",
         "aeroforge.graph.key/9",
         "aeroforge.graph.key/10",
+        "aeroforge.graph.key/12",
     ],
 )
 def test_key_schema_is_v11_and_older_records_are_never_served(tmp_path, monkeypatch, old_schema):
-    assert KEY_SCHEMA == "aeroforge.graph.key/12"
+    assert KEY_SCHEMA == "aeroforge.graph.key/13"
     store = MemoryStore()
     eng = _engine(F.ReturnsInstance, store)
     ni = eng.compute_inputs({})[0]["up"]
@@ -376,7 +377,7 @@ def test_key_schema_is_v11_and_older_records_are_never_served(tmp_path, monkeypa
     # a /4 to /10 key document differs from the /11 one, so it hashes to a different key
     olds = ("aeroforge.graph.key/4", "aeroforge.graph.key/5", "aeroforge.graph.key/6")
     newer = ("aeroforge.graph.key/7", "aeroforge.graph.key/8", "aeroforge.graph.key/9")
-    for old in (*olds, *newer, "aeroforge.graph.key/10"):
+    for old in (*olds, *newer, "aeroforge.graph.key/10", "aeroforge.graph.key/12"):
         assert sha256_hex({**ni.doc, "schema": old}) != ni.key
     # persistent store: records written by a /5 engine (fix round 4), a /6 engine (fix round
     # 5), a /7 engine (fix round 6), a /8 engine (fix round 7), a /9 engine (fix round 8) or

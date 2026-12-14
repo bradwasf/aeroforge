@@ -45,6 +45,7 @@ from aeroforge.graph.node import (
     SolverUnavailableError,
     ValidityFlag,
     _identity_pass,
+    identity_after_lazy_links,
     implementation_identity,
     load_project_extensions,
     loaded_project_extension_files,
@@ -83,7 +84,7 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-KEY_SCHEMA = "aeroforge.graph.key/12"
+KEY_SCHEMA = "aeroforge.graph.key/13"
 """Version of the cache-key document layout; changing the layout invalidates all keys.
 
 History: ``/2`` added ``impl`` (class name + source hash, fixed at class creation). ``/3``
@@ -151,6 +152,14 @@ form; every loaded project extension is keyed by binary and namespace, also when
 not reach it; a bare ``object()`` sentinel is keyed by the order in which the walk met it; a
 project extension image whose module left ``sys.modules`` makes the node uncacheable. ``/11``
 keys could be shared by code that behaves differently, so no ``/11`` result may be reused.
+``/13`` (issue #185): a submodule met on an attribute chain (``np.random.default_rng``) of the
+stdlib, AeroForge or an installed distribution is keyed by its origin, read from its file, the
+same way whether or not it is imported (``/12`` keyed a submodule not imported yet as
+unresolved, and an imported one by the values the chain reached in it); a project submodule
+not imported yet, or a name only a module's ``__getattr__`` provides, makes the node
+uncacheable. A ``/12`` key computed before a lazily loaded project submodule was imported did
+not cover its code, so ``/12`` keys could be shared by code that behaves differently, and no
+``/12`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -789,7 +798,10 @@ def _child_main(conn: Any, p: _Payload, deadline: float | None,
             # the key covers the project extensions loaded in the engine's process:
             # load the same ones here, or fail (never run under a key for other code)
             load_project_extensions(p.extensions)
-            now = implementation_identity(p.node)
+            # a project submodule (or a name a module __getattr__ provides) the engine's
+            # process had loaded: load it here too, as the node's code is about to
+            now = identity_after_lazy_links(p.node, implementation_identity(p.node),
+                                            p.impl_code)
             if now.get("code") != p.impl_code:
                 raise RuntimeError(
                     f"{p.node.__qualname__}: the implementation loaded in the node process "

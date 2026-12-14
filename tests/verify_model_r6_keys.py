@@ -602,7 +602,7 @@ def test_i_schema_5_record_is_not_served_under_its_key_or_copied_to_the_6_key(
     monkeypatch.setattr(engine_mod, "KEY_SCHEMA", "aeroforge.graph.key/5")
     k5 = Engine(g, ResultStore(root), model_loader=None).run({"value": 1.0}).records["r"].key
     monkeypatch.undo()
-    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/12"  # fix round 6: /6 -> /7; round 7: /8; round 8: /9; round 9: /10; round 10: /11
+    assert engine_mod.KEY_SCHEMA == "aeroforge.graph.key/13"  # fix round 6: /6 -> /7; round 7: /8; round 8: /9; round 9: /10; round 10: /11
     eng = Engine(g, ResultStore(root), model_loader=None)
     k6 = eng.compute_inputs({"value": 1.0})[0]["r"].key
     assert k6 != k5
