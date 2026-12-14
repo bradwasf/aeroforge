@@ -120,7 +120,7 @@ def _crate_tableau():
 
 
 def test_dopri5_coefficients_equal_hairer_dopri5_exactly():
-    """Prereg C6a: nodes, coupling coefficients, b (row 7 of A, FSAL) and error weights."""
+    """C6a: nodes, coupling coefficients, b (row 7 of A, FSAL) and error weights."""
     c, a, b, e, _ = _crate_tableau()
     assert c == H_C
     for i, row in enumerate(H_A):
@@ -146,7 +146,7 @@ def _poly_add(*ps: list[Fr]) -> list[Fr]:
 
 
 def test_dopri5_dense_output_equals_hairer_contd5_exactly():
-    """Prereg C6b: y(θ) = y0 + θ(Δ + (1−θ)(B + θ(C + (1−θ)R5))) with Δ = hΣb_i k_i,
+    """C6b: y(θ) = y0 + θ(Δ + (1−θ)(B + θ(C + (1−θ)R5))) with Δ = hΣb_i k_i,
     B = h k1 − Δ, C = Δ − h k7 − B, R5 = hΣd_i k_i, expanded per stage k_i, equals the crate's
     Σ_j P[i][j] θ^(j+1)."""
     _, _, b, _, p = _crate_tableau()
@@ -167,7 +167,7 @@ def test_dopri5_dense_output_equals_hairer_contd5_exactly():
 
 
 def test_gauss_kronrod_constants_equal_quadpack_qk15():
-    """Prereg C7c: the f64 parse of the crate literals equals the f64 parse of qk15.f DATA."""
+    """C7c: the f64 parse of the crate literals equals the f64 parse of qk15.f DATA."""
     text = (SRC / "quadrature.rs").read_text()
     for name, ref in (("XGK", Q_XGK), ("WGK", Q_WGK), ("WG", Q_WG)):
         block = _const_block(text, name).strip()[1:-1]
