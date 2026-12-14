@@ -68,10 +68,15 @@ ACCESS_ALLOWED_ACE_TYPE = 0x0
 ACCESS_ALLOWED_OBJECT_ACE_TYPE = 0x5
 ACCESS_ALLOWED_CALLBACK_ACE_TYPE = 0x9
 ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE = 0xB
-_ALLOWED = frozenset({ACCESS_ALLOWED_ACE_TYPE, ACCESS_ALLOWED_OBJECT_ACE_TYPE,
-                      ACCESS_ALLOWED_CALLBACK_ACE_TYPE, ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE})
-_OBJECT_TYPES = frozenset({ACCESS_ALLOWED_OBJECT_ACE_TYPE,
-                           ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE})
+_ALLOWED = frozenset(
+    {
+        ACCESS_ALLOWED_ACE_TYPE,
+        ACCESS_ALLOWED_OBJECT_ACE_TYPE,
+        ACCESS_ALLOWED_CALLBACK_ACE_TYPE,
+        ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE,
+    }
+)
+_OBJECT_TYPES = frozenset({ACCESS_ALLOWED_OBJECT_ACE_TYPE, ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE})
 #: ACE flag: the entry only passes on to children, it does not apply to this object
 INHERIT_ONLY_ACE = 0x08
 
@@ -88,8 +93,18 @@ GENERIC_ALL = 0x1000_0000
 GENERIC_EXECUTE = 0x2000_0000
 GENERIC_WRITE = 0x4000_0000
 GENERIC_READ = 0x8000_0000
-ACCESS_RIGHTS = (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_EXECUTE | WRITE_DAC
-                 | WRITE_OWNER | GENERIC_ALL | GENERIC_EXECUTE | GENERIC_WRITE | GENERIC_READ)
+ACCESS_RIGHTS = (
+    FILE_READ_DATA
+    | FILE_WRITE_DATA
+    | FILE_APPEND_DATA
+    | FILE_EXECUTE
+    | WRITE_DAC
+    | WRITE_OWNER
+    | GENERIC_ALL
+    | GENERIC_EXECUTE
+    | GENERIC_WRITE
+    | GENERIC_READ
+)
 
 
 @dataclass(frozen=True)
@@ -123,7 +138,7 @@ def _sid_at(buf: bytes, off: int, end: int) -> str | None:
     n = buf[off + 1]
     if off + 8 + 4 * n > end:
         return None
-    return sid_string(buf[off:off + 8 + 4 * n])
+    return sid_string(buf[off : off + 8 + 4 * n])
 
 
 def parse_acl(buf: bytes) -> list[Ace]:
@@ -216,34 +231,66 @@ def _api() -> Any:  # pragma: no cover - Windows only
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     vp = ctypes.c_void_p
     adv.GetSecurityInfo.restype = wintypes.DWORD
-    adv.GetSecurityInfo.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.DWORD,
-                                    ctypes.POINTER(vp), ctypes.POINTER(vp), ctypes.POINTER(vp),
-                                    ctypes.POINTER(vp), ctypes.POINTER(vp))
+    adv.GetSecurityInfo.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+    )
     adv.GetNamedSecurityInfoW.restype = wintypes.DWORD
-    adv.GetNamedSecurityInfoW.argtypes = (wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD,
-                                          ctypes.POINTER(vp), ctypes.POINTER(vp),
-                                          ctypes.POINTER(vp), ctypes.POINTER(vp),
-                                          ctypes.POINTER(vp))
+    adv.GetNamedSecurityInfoW.argtypes = (
+        wintypes.LPCWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+        ctypes.POINTER(vp),
+    )
     adv.GetLengthSid.restype = wintypes.DWORD
     adv.GetLengthSid.argtypes = (vp,)
     adv.IsValidSid.restype = wintypes.BOOL
     adv.IsValidSid.argtypes = (vp,)
     adv.OpenProcessToken.restype = wintypes.BOOL
-    adv.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD,
-                                     ctypes.POINTER(wintypes.HANDLE))
+    adv.OpenProcessToken.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    )
     adv.GetTokenInformation.restype = wintypes.BOOL
-    adv.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, vp, wintypes.DWORD,
-                                        ctypes.POINTER(wintypes.DWORD))
+    adv.GetTokenInformation.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        vp,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )
     adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
     adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = (
-        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(vp), ctypes.POINTER(wintypes.ULONG))
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(vp),
+        ctypes.POINTER(wintypes.ULONG),
+    )
     k32.GetCurrentProcess.restype = wintypes.HANDLE
     k32.CloseHandle.argtypes = (wintypes.HANDLE,)
     k32.LocalFree.restype = vp
     k32.LocalFree.argtypes = (vp,)
     k32.CreateFileW.restype = wintypes.HANDLE
-    k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, vp,
-                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    k32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        vp,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
     k32.CreateDirectoryW.restype = wintypes.BOOL
     k32.CreateDirectoryW.argtypes = (wintypes.LPCWSTR, vp)
     return ctypes, wintypes, adv, k32
@@ -286,11 +333,18 @@ def user_sids() -> set[str]:  # pragma: no cover - Windows only
     return {user} | ({owner} if owner else set())
 
 
-def _security(ctypes: Any, adv: Any, k32: Any, call: Any
-              ) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover - Windows only
+def _security(
+    ctypes: Any, adv: Any, k32: Any, call: Any
+) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover - Windows only
     owner, dacl, sd = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
-    err = call(_OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION, ctypes.byref(owner),
-               None, ctypes.byref(dacl), None, ctypes.byref(sd))
+    err = call(
+        _OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION,
+        ctypes.byref(owner),
+        None,
+        ctypes.byref(dacl),
+        None,
+        ctypes.byref(sd),
+    )
     if err:
         raise ctypes.WinError(err)
     try:
@@ -312,8 +366,7 @@ def file_security(fd: int) -> tuple[str | None, list[Ace] | None]:  # pragma: no
 
     ctypes, _wintypes, adv, k32 = _api()
     handle = msvcrt.get_osfhandle(fd)
-    return _security(ctypes, adv, k32,
-                     lambda *a: adv.GetSecurityInfo(handle, _SE_FILE_OBJECT, *a))
+    return _security(ctypes, adv, k32, lambda *a: adv.GetSecurityInfo(handle, _SE_FILE_OBJECT, *a))
 
 
 def path_security(path: Path | str) -> tuple[str | None, list[Ace] | None]:  # pragma: no cover
@@ -321,8 +374,9 @@ def path_security(path: Path | str) -> tuple[str | None, list[Ace] | None]:  # p
     ``os.open`` cannot open on Windows."""
     ctypes, _wintypes, adv, k32 = _api()
     name = os.fspath(path)
-    return _security(ctypes, adv, k32,
-                     lambda *a: adv.GetNamedSecurityInfoW(name, _SE_FILE_OBJECT, *a))
+    return _security(
+        ctypes, adv, k32, lambda *a: adv.GetNamedSecurityInfoW(name, _SE_FILE_OBJECT, *a)
+    )
 
 
 def check_private_fd(fd: int, name: str, *, must_own: bool = False) -> None:
@@ -338,7 +392,8 @@ def check_private_fd(fd: int, name: str, *, must_own: bool = False) -> None:
     if others:
         raise PermissionError(
             f"{name} can be accessed by other accounts ({', '.join(others)}); it must be "
-            "private to you (its access list may name only you, SYSTEM and Administrators)")
+            "private to you (its access list may name only you, SYSTEM and Administrators)"
+        )
 
 
 def _security_attributes(ctypes: Any, adv: Any, sddl: str) -> tuple[Any, Any]:  # pragma: no cover
@@ -346,12 +401,16 @@ def _security_attributes(ctypes: Any, adv: Any, sddl: str) -> tuple[Any, Any]:  
 
     sd = ctypes.c_void_p()
     if not adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl, _SDDL_REVISION_1, ctypes.byref(sd), None):
+        sddl, _SDDL_REVISION_1, ctypes.byref(sd), None
+    ):
         raise ctypes.WinError(ctypes.get_last_error())
 
     class SECURITY_ATTRIBUTES(ctypes.Structure):
-        _fields_ = (("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
-                    ("bInheritHandle", wintypes.BOOL))
+        _fields_ = (
+            ("nLength", wintypes.DWORD),
+            ("lpSecurityDescriptor", ctypes.c_void_p),
+            ("bInheritHandle", wintypes.BOOL),
+        )
 
     sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), sd.value, False)
     return sa, sd
@@ -387,8 +446,15 @@ def _create_file_windows(path: str) -> int:  # pragma: no cover - Windows only
     ctypes, _wintypes, adv, k32 = _api()
     sa, sd = _security_attributes(ctypes, adv, owner_only_sddl(_token_sids()[0]))
     try:
-        h = k32.CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, ctypes.byref(sa), _CREATE_NEW,
-                            _FILE_ATTRIBUTE_NORMAL | _FILE_FLAG_OPEN_REPARSE_POINT, None)
+        h = k32.CreateFileW(
+            path,
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            ctypes.byref(sa),
+            _CREATE_NEW,
+            _FILE_ATTRIBUTE_NORMAL | _FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
         if h is None or h == ctypes.c_void_p(-1).value:
             err = ctypes.get_last_error()
             if err in (_ERROR_FILE_EXISTS, _ERROR_ALREADY_EXISTS):
@@ -405,8 +471,7 @@ def _create_file_windows(path: str) -> int:  # pragma: no cover - Windows only
 
 def _create_dir_windows(path: str) -> None:  # pragma: no cover - Windows only
     ctypes, _wintypes, adv, k32 = _api()
-    sa, sd = _security_attributes(ctypes, adv,
-                                  owner_only_sddl(_token_sids()[0], directory=True))
+    sa, sd = _security_attributes(ctypes, adv, owner_only_sddl(_token_sids()[0], directory=True))
     try:
         if not k32.CreateDirectoryW(path, ctypes.byref(sa)):
             err = ctypes.get_last_error()

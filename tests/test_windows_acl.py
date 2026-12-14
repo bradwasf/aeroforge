@@ -30,8 +30,7 @@ def sid_bytes(sid: str) -> bytes:
     parts = sid.split("-")
     assert parts[0] == "S"
     rev, auth, subs = int(parts[1]), int(parts[2]), [int(x) for x in parts[3:]]
-    return (bytes([rev, len(subs)]) + auth.to_bytes(6, "big")
-            + struct.pack(f"<{len(subs)}I", *subs))
+    return bytes([rev, len(subs)]) + auth.to_bytes(6, "big") + struct.pack(f"<{len(subs)}I", *subs)
 
 
 def ace(typ: int, flags: int, mask: int, sid: str, *, guids: int = 0, extra: bytes = b"") -> bytes:
@@ -61,12 +60,21 @@ def test_sid_strings_round_trip_well_known_and_account_sids():
 
 
 def test_parse_acl_reads_allow_deny_callback_and_object_entries():
-    raw = acl(ace(0, 0x10, FA, ME), ace(1, 0, READ, EVERYONE),
-              ace(9, 0, READ, USERS, extra=b"appdata!"),
-              ace(5, 0, READ, AUTH_USERS, guids=3), ace(5, 0, READ, OTHER, guids=1))
+    raw = acl(
+        ace(0, 0x10, FA, ME),
+        ace(1, 0, READ, EVERYONE),
+        ace(9, 0, READ, USERS, extra=b"appdata!"),
+        ace(5, 0, READ, AUTH_USERS, guids=3),
+        ace(5, 0, READ, OTHER, guids=1),
+    )
     got = W.parse_acl(raw)
-    assert got == [W.Ace(0, 0x10, FA, ME), W.Ace(1, 0, READ, None), W.Ace(9, 0, READ, USERS),
-                   W.Ace(5, 0, READ, AUTH_USERS), W.Ace(5, 0, READ, OTHER)]
+    assert got == [
+        W.Ace(0, 0x10, FA, ME),
+        W.Ace(1, 0, READ, None),
+        W.Ace(9, 0, READ, USERS),
+        W.Ace(5, 0, READ, AUTH_USERS),
+        W.Ace(5, 0, READ, OTHER),
+    ]
     with pytest.raises(ValueError):
         W.parse_acl(raw[:20])  # entries beyond the ACL
     with pytest.raises(ValueError):
@@ -78,17 +86,33 @@ def test_owner_only_acl_passes_and_the_defaults_of_a_profile_folder_pass():
     assert W.others_with_access(owner_only, ME, {ME}) == []
     # %LOCALAPPDATA% and CPython's os.mkdir(path, 0o700) on Windows: SYSTEM, Administrators
     # and the user (or OWNER RIGHTS), inherited
-    profile = W.parse_acl(acl(ace(0, 0x10, FA, W.SYSTEM), ace(0, 0x10, FA, W.ADMINISTRATORS),
-                              ace(0, 0x10, FA, ME), ace(0, 0x10, FA, W.OWNER_RIGHTS)))
+    profile = W.parse_acl(
+        acl(
+            ace(0, 0x10, FA, W.SYSTEM),
+            ace(0, 0x10, FA, W.ADMINISTRATORS),
+            ace(0, 0x10, FA, ME),
+            ace(0, 0x10, FA, W.OWNER_RIGHTS),
+        )
+    )
     assert W.others_with_access(profile, ME, {ME}) == []
     # an elevated administrator's file owned by Administrators, with the user's entry
     assert W.others_with_access(profile, W.ADMINISTRATORS, {ME, W.ADMINISTRATORS}) == []
 
 
-@pytest.mark.parametrize(("who", "mask"), [
-    (EVERYONE, READ), (USERS, READ), (AUTH_USERS, 0x00010000 | 0x0002),  # DELETE|WRITE_DATA
-    (OTHER, 0x80000000), (OTHER, 0x10000000), (USERS, 0x00040000), (USERS, 0x00080000),
-    (EVERYONE, 0x0020), (USERS, 0x0004)])
+@pytest.mark.parametrize(
+    ("who", "mask"),
+    [
+        (EVERYONE, READ),
+        (USERS, READ),
+        (AUTH_USERS, 0x00010000 | 0x0002),  # DELETE|WRITE_DATA
+        (OTHER, 0x80000000),
+        (OTHER, 0x10000000),
+        (USERS, 0x00040000),
+        (USERS, 0x00080000),
+        (EVERYONE, 0x0020),
+        (USERS, 0x0004),
+    ],
+)
 def test_another_account_with_any_read_write_run_or_control_right_is_named(who, mask):
     aces = W.parse_acl(acl(ace(0, 0, FA, ME), ace(0, 0, mask, who)))
     assert W.others_with_access(aces, ME, {ME}) == [who]
@@ -97,9 +121,14 @@ def test_another_account_with_any_read_write_run_or_control_right_is_named(who, 
 def test_harmless_rights_inherit_only_entries_and_deny_entries_are_not_access():
     # READ_CONTROL | READ_ATTRIBUTES | SYNCHRONIZE: what "List folder" style grants leave
     harmless = 0x00020000 | 0x0080 | 0x00100000
-    aces = W.parse_acl(acl(ace(0, 0, FA, ME), ace(0, 0, harmless, EVERYONE),
-                           ace(0, W.INHERIT_ONLY_ACE | 0x03, FA, USERS),
-                           ace(1, 0, FA, OTHER)))
+    aces = W.parse_acl(
+        acl(
+            ace(0, 0, FA, ME),
+            ace(0, 0, harmless, EVERYONE),
+            ace(0, W.INHERIT_ONLY_ACE | 0x03, FA, USERS),
+            ace(1, 0, FA, OTHER),
+        )
+    )
     assert W.others_with_access(aces, ME, {ME}) == []
 
 
