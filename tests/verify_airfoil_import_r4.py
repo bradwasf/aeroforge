@@ -3,8 +3,9 @@
 Criteria were fixed before the first run.
 Sections, files and the reference rows come from this verifier's own generators
 (``validation/scripts/airfoil_import_r4_study.py``); the reference distance is an own
-brute-force point-to-polygon distance. Follow-ups (not merge-blocking under the round-4 brief)
-are strict xfails whose reason starts with ``VD-F``.
+brute-force point-to-polygon distance. The two follow-ups it found (``VD-F1``, ``VD-F2``: issue
+#175, LE-start files with a near-repeated TE row or a sampled flatback base) are fixed and run as
+ordinary tests; ``tests/test_airfoil_import_le_base.py`` covers them with more crafted files.
 """
 
 from __future__ import annotations
@@ -23,10 +24,6 @@ import airfoil_import_r4_study as S  # noqa: E402
 from aeroforge.airfoil import AirfoilImportError, import_airfoil, repanel  # noqa: E402
 from aeroforge.airfoil.checks import _contour_distance, orientation_invariant  # noqa: E402
 from aeroforge.airfoil.normalise import normalise_coordinates  # noqa: E402
-
-
-def xfail(reason: str):
-    return pytest.mark.xfail(strict=True, reason=reason)
 
 
 def _outcome(txt: str, **kw):
@@ -98,13 +95,6 @@ def test_r4_tolerance_never_merges_distinct_printed_rows():
         assert np.array_equal(c[[0, -1]], printed[[0, -1]])
 
 
-@xfail("VD-F1 (issue #175; follow-up, not merge-blocking: rare file kind): in an LE-start "
-       "file with an open TE, a TE row listed twice with a one-unit difference (1e-6 c at 6 decimals) is a "
-       "distinct row, so the duplicate tolerance rightly keeps it; _split_le_start_loop then "
-       "scores the 1e-6 segment (steepness 0) as the TE gap. Result: ok=True, no warning, the TE "
-       "gap 1e-6 c instead of 2.52e-3 c and the real gap made a surface segment (the VC-1 "
-       "signature, one printed unit away from VC-1's exact repeat). NACA 0012 (own, 40 "
-       "intervals), LE-start rows, lower TE row repeated with y + 1e-6, 6 decimals")
 def test_vdf1_le_start_near_repeat_of_te_row_is_not_the_gap():
     loop, le = S.naca4(0, 0, 0.12, 40)
     idx = np.arange(len(loop))
@@ -132,18 +122,7 @@ def _ref(loop, le):
     return ((loop - loop[le]) @ rm.T) / c, o
 
 
-_VDF2 = xfail("VD-F2 (issue #175; follow-up, not merge-blocking: rare file kind; also on the "
-              "pre-fix-round-3 code 31077f5, so not a regression): an LE-start file of a flatback whose cut TE "
-              "is sampled with points (closed through the base; round nose, t = 25 %, base "
-              "0.05 c, 3 points per half + mid point), read forwards, 0° or 31°: "
-              "_split_le_start_loop takes a base panel next to the far corner as the TE gap, "
-              "so the base is split off-centre (gap 0.0062 c reported, true closed at the base "
-              "mid row) and the lower half of the base lands in the wrong place: ok=True, no "
-              "warning, 0.021 c from the TE-start import of the same rows")
-
-
-@pytest.mark.parametrize("sname", [pytest.param(n, marks=_VDF2) if n == "flatback25_5b3" else n
-                                   for n in sorted(S.BACK_SECTIONS)])
+@pytest.mark.parametrize("sname", sorted(S.BACK_SECTIONS))
 def test_r4_no_silent_reading_is_a_different_airfoil(sname):
     """Forward and backward (mirrored, 180°-rotated) files, TE-start and LE-start, at 0°, 31°
     and −64°, 6 decimals: a file imported without an error or a ``backwards_suspected``
