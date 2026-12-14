@@ -24,7 +24,9 @@
     2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
        Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
     3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
-       lock dispatch, process limits, parent watch, simulated-Windows imports).
+       lock dispatch, process limits, parent watch, simulated-Windows imports), and the
+       tests of files that processes replace while others read them (the result store,
+       #163; the component store, #160 and #161).
     4. REPORT: the whole suite, pytest -m "not slow and not network". Its failures are
        listed for triage (many POSIX-only tests are not yet marked); they make the exit
        code non-zero but do not stop the report.
@@ -248,6 +250,28 @@ if (-not $SuiteOnly) {
     "tests/test_home_lock_heartbeat.py",
     "tests/test_graph.py::test_concurrent_engines_share_a_project_store")
   if ($rs.code -ne 0) { $failed += "result-store-sharing: failures" }
+
+  # The component store under concurrent processes (#160, #161): removes while a file of the
+  # component is open or its program runs, index refreshes racing installs, crash recovery.
+  # Exactly two tests skip on Windows, both POSIX permission bits: the read-only object
+  # check in verify_components_r2_store.py and the chmod-0 record in
+  # test_components_store_integrity.py. Any other skip, or fewer tests, fails the gate.
+  $csSkips = 2
+  $csMinTests = 90
+  $cs = Run-Pytest "component-store-sharing" @("-n", "4", "--dist", "loadfile",
+    "tests/test_components_store.py", "tests/test_components_index_snapshot.py",
+    "tests/test_components_store_inuse.py", "tests/test_components_store_race.py",
+    "tests/test_components_store_integrity.py",
+    "tests/verify_components_r2_store.py", "tests/verify_components_r3_store.py")
+  if ($null -eq $cs.junit -or $cs.code -ne 0 -or $cs.junit.failures -ne 0 -or $cs.junit.errors -ne 0) {
+    $failed += "component-store-sharing: failures"
+  }
+  if ($null -ne $cs.junit -and $cs.junit.skipped -ne $csSkips) {
+    $failed += "component-store-sharing: $($cs.junit.skipped) skipped (expected exactly $csSkips)"
+  }
+  if ($null -ne $cs.junit -and $cs.junit.tests -lt $csMinTests) {
+    $failed += "component-store-sharing: only $($cs.junit.tests) tests ran (expected >= $csMinTests)"
+  }
 }  # -not $SuiteOnly
 
 # --- 4. REPORT: whole suite --------------------------------------------------------------------

@@ -35,6 +35,9 @@ _CHILD = textwrap.dedent("""
     sys.path[:0] = [sys.argv[1], sys.argv[2]]
     from aeroforge.components.manager import ComponentManager, RuntimeInfo
     store, trust, cafile, op, n = sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], int(sys.argv[7])
+    # "kill": the process dies at step n; "fail": step n fails (an I/O error, a file held open)
+    # and the operation goes on to handle the error
+    mode = sys.argv[8] if len(sys.argv) > 8 else "kill"
     m = ComponentManager(store, trust_root=trust, ssl_context=ssl.create_default_context(cafile=cafile),
                          runtime=RuntimeInfo.current())
     count = 0
@@ -42,6 +45,8 @@ _CHILD = textwrap.dedent("""
         global count
         count += 1
         if count == n:
+            if mode == "fail":
+                raise PermissionError(13, "injected failure (a file held open)")
             os._exit(77)
     def wrap(fn):
         def w(*a, **k):
@@ -62,18 +67,27 @@ _CHILD = textwrap.dedent("""
             tick()
         return _osopen(path, flags, *a, **k)
     os.open = osopen
-    if op == "install":
-        m.install("fakesolver")
-    else:
-        m.remove("fakesolver")
-    print(json.dumps({"count": count}))
+    error = None
+    try:
+        if op == "install":
+            m.install("fakesolver")
+        elif op == "refresh":
+            m.refresh()
+        else:
+            m.remove("fakesolver")
+    except OSError as e:
+        if mode != "fail":
+            raise
+        error = f"{type(e).__name__}: {e}"
+    print(json.dumps({"count": count, "error": error}))
 """)
 
 
-def _run_child(store: Path, pub: Publisher, ca: ThrowawayCA, op: str, n: int) -> subprocess.CompletedProcess[str]:
+def _run_child(store: Path, pub: Publisher, ca: ThrowawayCA, op: str, n: int,
+               mode: str = "kill") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-c", _CHILD, str(ROOT / "python"), str(ROOT / "tests"), str(store),
-         str(pub.trust_file), str(ca.ca_pem), op, str(n)],
+         str(pub.trust_file), str(ca.ca_pem), op, str(n), mode],
         capture_output=True, text=True, timeout=120)
 
 
@@ -147,12 +161,111 @@ def test_kill_at_every_filesystem_step(tmp_path: Path, ca: ThrowawayCA, op: str)
 
 
 @pytest.mark.slow
+def test_kill_at_every_filesystem_step_of_an_index_refresh(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """#161: a refresh replaces the trust snapshot (index, signature, origin, rollback state)
+    as one journaled step. Killed at any filesystem step, recovery leaves the whole old (v1) or
+    the whole new (v2) snapshot, which verifies, and the next refresh works."""
+    pub = Publisher(tmp_path)
+    pub.add_solver()
+    pub.publish(1)
+    with HttpsServer(pub.out, ca) as srv:
+        template = tmp_path / "template"
+        m = pub.manager(template, srv, ca)
+        m.refresh()
+        pub.publish(2)
+        probe = tmp_path / "probe"
+        shutil.copytree(template, probe)
+        done = _run_child(probe, pub, ca, "refresh", 10**9)
+        assert done.returncode == 0, done.stderr[-2000:]
+        total = json.loads(done.stdout.strip().splitlines()[-1])["count"]
+        assert total > 5
+        outcomes: dict[int, int] = {}
+        for n in range(1, total + 1):
+            store = tmp_path / f"s{n}"
+            shutil.copytree(template, store)
+            r = _run_child(store, pub, ca, "refresh", n)
+            assert r.returncode == 77, (n, r.returncode, r.stderr[-1500:])
+            mm = pub.manager(store, None, ca)
+            with mm.store.locked():  # recovery
+                pass
+            assert not any((store / "txn").iterdir())
+            srcs = mm.stored_sources()  # verifies signature, schema and rollback state
+            assert len(srcs) == 1, (n, srcs)
+            v = srcs[0].index.version
+            state = json.loads((store / "trust" / "index-state.json").read_text())
+            assert state["test-source"]["version"] == v, (n, v, state)
+            outcomes[v] = outcomes.get(v, 0) + 1
+            assert pub.manager(store, None, ca).refresh()[0]["version"] == 2
+            shutil.rmtree(store)
+    print(f"crash-injection refresh: {total} mutation points, outcomes {outcomes}")
+    assert set(outcomes) == {1, 2}, outcomes
+
+
+@pytest.mark.slow
+def test_fail_at_every_filesystem_step_of_an_index_refresh(tmp_path: Path, ca: ThrowawayCA) -> None:
+    """Review of #161: each filesystem step of a refresh fails in turn (an I/O error, or on
+    Windows a file held open past the retry) and the refresh handles the error. A failure after
+    the commit point leaves the update half applied: readers then complete it before reading,
+    never seeing part of v1 and part of v2; recovery completes it; and a later index (v3) is
+    never overwritten by the older v2, so rollback protection holds."""
+    from aeroforge.components.errors import RollbackError
+
+    pub = Publisher(tmp_path)
+    pub.add_solver()
+    pub.publish(1)
+    with HttpsServer(pub.out, ca) as srv:
+        template = tmp_path / "template"
+        m = pub.manager(template, srv, ca)
+        m.refresh()
+        v2 = pub.publish(2)
+        v2_sig = (pub.out / "index.json.minisig").read_bytes()
+        probe = tmp_path / "probe"
+        shutil.copytree(template, probe)
+        done = _run_child(probe, pub, ca, "refresh", 10**9, "fail")
+        assert done.returncode == 0, done.stderr[-2000:]
+        total = json.loads(done.stdout.strip().splitlines()[-1])["count"]
+        outcomes: dict[str, int] = {}
+        for n in range(1, total + 1):
+            pub.publish(2)  # the server serves v2 to the failing refresh
+            store = tmp_path / f"f{n}"
+            shutil.copytree(template, store)
+            r = _run_child(store, pub, ca, "refresh", n, "fail")
+            assert r.returncode == 0, (n, r.stderr[-1500:])
+            failed = json.loads(r.stdout.strip().splitlines()[-1])["error"] is not None
+            mm = pub.manager(store, None, ca)
+            pending = bool(mm.store.pending_index_txns())
+            srcs = mm.stored_sources()  # completes a half-applied update first
+            assert len(srcs) == 1, (n, srcs)
+            v = srcs[0].index.version
+            state = json.loads((store / "trust" / "index-state.json").read_text())
+            assert state["test-source"]["version"] == v, (n, v, state)
+            assert not pending or v == 2, (n, v)
+            with mm.store.locked():  # recovery
+                pass
+            assert not any((store / "txn").iterdir()), n
+            # a newer index, then the older one again: refused, and nothing moves v2 over v3
+            pub.publish(3)
+            assert pub.manager(store, srv, ca).refresh()[0]["version"] == 3
+            mm2 = pub.manager(store, None, ca)
+            with pytest.raises(RollbackError), mm2.store.locked():
+                mm2.verify_index(v2, v2_sig, {})
+            assert [s.index.version for s in mm2.stored_sources()] == [3]
+            key = f"{'failed' if failed else 'ok'}:{'pending' if pending else 'clean'}:v{v}"
+            outcomes[key] = outcomes.get(key, 0) + 1
+            shutil.rmtree(store)
+    print(f"failure-injection refresh: {total} mutation points, outcomes {outcomes}")
+    # failures before the commit point keep v1; after it the update is completed (v2)
+    assert any(k.startswith("failed:clean:v1") for k in outcomes), outcomes
+    assert any(k == "failed:pending:v2" for k in outcomes), outcomes
+
+
+@pytest.mark.slow
 def test_concurrent_installs_and_removes(tmp_path: Path, ca: ThrowawayCA) -> None:
     script = textwrap.dedent("""
         import random, ssl, sys
         sys.path[:0] = [sys.argv[1], sys.argv[2]]
         from aeroforge.components.manager import ComponentManager, RuntimeInfo
-        from aeroforge.components.errors import NotFoundError
+        from aeroforge.components.errors import ConflictError, NotFoundError
         m = ComponentManager(sys.argv[3], trust_root=sys.argv[4],
                              ssl_context=ssl.create_default_context(cafile=sys.argv[5]),
                              runtime=RuntimeInfo.current())
@@ -160,7 +273,13 @@ def test_concurrent_installs_and_removes(tmp_path: Path, ca: ThrowawayCA) -> Non
         for _ in range(12):
             cid = rnd.choice(["fakesolver", "testdata"])
             if rnd.random() < 0.5:
-                m.install(cid)
+                try:
+                    m.install(cid)
+                except ConflictError as e:
+                    # removed by the others on each of install's bounded retries: a designed
+                    # outcome of install/remove contention (seen on slower Windows runners)
+                    if "was removed by another process" not in str(e):
+                        raise
             else:
                 try:
                     m.remove(cid)
