@@ -193,7 +193,7 @@ without any change to the metadata).
 ## 8. Local tool setup
 
 - `cargo-deny`: required by the local gate (`scripts/check.sh`); use your existing install.
-- `cargo-cyclonedx`: `cargo install --locked --root .tools cargo-cyclonedx` (git-ignored
+- `cargo-cyclonedx` (0.5.2 or later; 0.5.10 is the version checked): `cargo install --locked --root .tools --version 0.5.10 cargo-cyclonedx` (git-ignored
   `.tools/`; `generate_sbom.sh` finds it there). 
 - `cyclonedx-py`: dev dependency (`cyclonedx-bom`), available after `uv sync`.
 

@@ -10,7 +10,8 @@
 # SOURCE_DATE_EPOCH is set to the HEAD commit time so timestamps are stable per commit.
 #
 # Requirements: uv; cargo-cyclonedx on PATH or in .tools/bin
-# (local: `cargo install --locked --root .tools cargo-cyclonedx`).
+# (local: `cargo install --locked --root .tools --version 0.5.10 cargo-cyclonedx`; 0.5.10 is the version
+# checked with this script, and scripts/release.sh refuses a release without it).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

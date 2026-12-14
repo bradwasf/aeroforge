@@ -852,3 +852,60 @@ def test_release_sh_passes_key_files_only_as_paths() -> None:
         for var in ("$updater_key", "$minisign_key", "${minisign_key"):
             if var in ln:
                 assert allowed.search(ln), ln
+
+
+# --- source SBOMs (issue #83) ------------------------------------------------------------------
+
+
+def test_release_sh_requires_cargo_cyclonedx_in_preflight_for_a_release() -> None:
+    """A release refuses in preflight (before hours of gate and builds) when cargo-cyclonedx is
+    missing; a TEST build only warns. The lookup is generate_sbom.sh's: .tools/bin, then PATH."""
+    pre = "\n".join(_release_sh_preflight())
+    assert 'if have_cyclonedx; then say "  PASS  source SBOM tool cargo-cyclonedx"' in pre
+    assert 'elif [[ $testkey == 1 ]]; then warn "cargo-cyclonedx not installed' in pre
+    assert 'fails+=("cargo-cyclonedx")' in pre
+    sbom = (REPO / "scripts/generate_sbom.sh").read_text()
+    assert '"$ROOT/.tools/bin/cargo-cyclonedx"' in sbom and "command -v cargo-cyclonedx" in sbom
+    release = (REPO / "scripts/release.sh").read_text()
+    assert 'have_cyclonedx() { [[ -x "$ROOT/.tools/bin/cargo-cyclonedx" ]] || command -v cargo-cyclonedx' in release
+
+
+def _sbom_step(tmp_path: Path, *, testkey: int, tool: bool, generate_ok: bool) -> subprocess.CompletedProcess[str]:
+    """Run release.sh's source-SBOM block on its own, with a stub generate_sbom.sh."""
+    code = (REPO / "scripts/release.sh").read_text()
+    start = code.index('hr; say "Source SBOMs (scripts/generate_sbom.sh)"')
+    end = code.index('say "  $sbom_state"', start) + len('say "  $sbom_state"')
+    defs = code[code.index("have_cyclonedx() {"):code.index("\n", code.index("CYCLONEDX_INSTALL="))]
+    root = tmp_path / "root"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "generate_sbom.sh").write_text(
+        "mkdir -p sbom && echo '{}' > sbom/x.cdx.json\n" if generate_ok else "echo boom >&2; exit 3\n")
+    if tool:
+        (root / ".tools" / "bin").mkdir(parents=True)
+        t = root / ".tools" / "bin" / "cargo-cyclonedx"
+        t.write_text("#!/bin/sh\n")
+        t.chmod(0o755)
+    script = tmp_path / "step.sh"
+    script.write_text(
+        "set -euo pipefail\n"
+        f'ROOT="{root}"; cd "$ROOT"; testkey={testkey}\n'
+        'logs="$ROOT/logs" meta="$ROOT/meta"; mkdir -p "$logs" "$meta"\n'
+        'say() { printf "%s\\n" "$*"; }; hr() { :; }; warnings=()\n'
+        'warn() { say "  WARN  $*"; warnings+=("$*"); }\n'
+        + defs + "\n" + code[start:end] + '\necho "STATE=$sbom_state"\n')
+    env = {**os.environ, "PATH": "/usr/bin:/bin"}  # no cargo-cyclonedx on PATH
+    return subprocess.run([bash(), str(script)], capture_output=True, text=True, env=env, timeout=60)
+
+
+def test_release_sh_source_sbom_step(tmp_path: Path) -> None:
+    ok = _sbom_step(tmp_path / "a", testkey=0, tool=True, generate_ok=True)
+    assert ok.returncode == 0 and "STATE=written to" in ok.stdout, ok.stderr
+    assert (tmp_path / "a" / "root" / "meta" / "sbom-source" / "x.cdx.json").is_file()
+    # a release whose SBOM step fails stops (it used to end with an unbound $sbom_state)
+    bad = _sbom_step(tmp_path / "b", testkey=0, tool=True, generate_ok=False)
+    assert bad.returncode == 1 and "source SBOMs FAILED" in bad.stdout, (bad.stdout, bad.stderr)
+    # a TEST build continues with a warning, with or without the tool
+    t1 = _sbom_step(tmp_path / "c", testkey=1, tool=True, generate_ok=False)
+    assert t1.returncode == 0 and "STATE=NOT written: scripts/generate_sbom.sh failed" in t1.stdout, t1.stderr
+    t2 = _sbom_step(tmp_path / "d", testkey=1, tool=False, generate_ok=True)
+    assert t2.returncode == 0 and "STATE=NOT written: cargo-cyclonedx is not installed" in t2.stdout, t2.stderr
