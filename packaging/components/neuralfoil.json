@@ -6,8 +6,8 @@
  "name": "NeuralFoil",
  "summary": "Neural-network airfoil polars (NeuralFoil 0.3.3 with its trained weights) and the AeroSandbox library it is driven through",
  "homepage": "https://github.com/peterdsharpe/NeuralFoil",
- "validation_status": "implemented",
- "validation_evidence": "validation/reports/components.md",
+ "validation_status": "numerically verified",
+ "validation_evidence": "tests/verify_asb_neuralfoil_xfoil.py; tests/test_cross_xfoil_neuralfoil.py; tests/verify_asb_neuralfoil_flags.py; validation/benchmarks/cases/ladson1988.naca0012.m015.free.json; validation/benchmarks/cases/ladson1988.naca0012.m015.grit80.json",
  "licence": {
   "redistribution": "redistributable",
   "requires_acceptance": false,

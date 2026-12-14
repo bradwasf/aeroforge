@@ -3,7 +3,7 @@
   {
    "files": 6021,
    "format": "wheelset.tar",
-   "installed_size": 235715429,
+   "installed_size": 235715381,
    "name": "neuralfoil-0.3.3-r1-macos-aarch64-cp313-testpolicy.wheelset.tar",
    "platform": {
     "arch": "aarch64",
@@ -15,11 +15,11 @@
    "size": 78745600
   }
  ],
- "built_at": "2026-12-13T06:26:59Z",
+ "built_at": "2026-12-14T15:06:02Z",
  "component": "neuralfoil",
  "licence": {
   "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
-  "policy_sha256": "a11f9a72ef663d4591d83c00d3c78debe2b159a759eed1a364d84d839930fc2e",
+  "policy_sha256": "a2aff48b709df006c0fd8464840948928efd6d8171906eb0e4ffeff35ad6e976",
   "reasons": [
    "AeroSandbox 4.2.10: pass (MIT)",
    "casadi 3.8.2: pass (LGPL-3.0-or-later)",
@@ -984,7 +984,7 @@
    }
   },
   "facts": {
-   "install_seconds": 2.3,
+   "install_seconds": 1.4,
    "modified_wheels": [
     "aerosandbox-4.2.10-py3-none-any.whl",
     "casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl",
@@ -993,7 +993,7 @@
    "removed_bytes": 58429494,
    "removed_files": 2550,
    "smoke_test": "CL=0.8086",
-   "tree_bytes": 235715429,
+   "tree_bytes": 235715381,
    "uncompressed_member_bytes": 235713542,
    "wheels": 18,
    "wheels_compressed_bytes": 77757059
@@ -2031,7 +2031,7 @@
     },
     {
      "path": "packaging/components/neuralfoil.json",
-     "sha256": "ff72387444007c1a51e512ef23b2e7e941c687580adb5f94e65a3430aa04bf54"
+     "sha256": "d1ecb55225f366a66e9ffe09fd02dc802403de8257ff34361d5e31bcb2598946"
     },
     {
      "path": "python/aeroforge/components/publish.py",

@@ -6,8 +6,8 @@
  "name": "AVL",
  "summary": "Athena Vortex Lattice: vortex-lattice aerodynamics and flight dynamics, headless build",
  "homepage": "https://web.mit.edu/drela/Public/web/avl/",
- "validation_status": "implemented",
- "validation_evidence": "validation/reports/components.md",
+ "validation_status": "numerically verified",
+ "validation_evidence": "tests/verify_avl_xfoil_wings.py; tests/verify_avl_xfoil_inserted_sections.py; tests/test_solvers_avl.py; tests/test_solvers_avl_parity_lattice.py; tests/test_solvers_avl_round2.py; tests/test_solvers_avl_round3.py; tests/test_solvers_avl_round4.py; tests/test_solvers_avl_round5.py; tests/test_solvers_avl_round6.py; tests/verify_avl_xfoil_r2_avl.py; tests/verify_avl_xfoil_r2_build.py; tests/verify_avl_xfoil_r2_crossval.py; tests/verify_avl_xfoil_r2_geometry.py; tests/verify_avl_xfoil_r2_lattice.py; tests/verify_avl_xfoil_r2_xfoil.py; tests/verify_avl_xfoil_r3_build.py; tests/verify_avl_xfoil_r3_lattice.py; tests/verify_avl_xfoil_r3_mirroring.py; tests/verify_avl_xfoil_r3_robustness.py; tests/verify_avl_xfoil_r4_overlap.py; tests/verify_avl_xfoil_r4_parse_identity.py; tests/verify_avl_xfoil_r5_overlap.py; tests/verify_avl_xfoil_r5_q9.py; tests/verify_avl_xfoil_r6.py; tests/verify_avl_xfoil_r7.py",
  "licence": {
   "override": {
    "ecosystem": "component",
