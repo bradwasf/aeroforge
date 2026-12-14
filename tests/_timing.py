@@ -47,8 +47,12 @@ def clock_step(clock: Callable[[], float] = time.perf_counter, samples: int = 3)
     return max(steps)
 
 
-def per_run(workload: Callable[[], object], clock: Callable[[], float] = time.perf_counter,
-            *, step: float | None = None) -> float:
+def per_run(
+    workload: Callable[[], object],
+    clock: Callable[[], float] = time.perf_counter,
+    *,
+    step: float | None = None,
+) -> float:
     """The time of one run of ``workload`` on ``clock`` [s]: the mean over as many runs as take
     at least :data:`MIN_STEPS` steps of the clock (one run where the clock is fine)."""
     step = clock_step(clock) if step is None else step
