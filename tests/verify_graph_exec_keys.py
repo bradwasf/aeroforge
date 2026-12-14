@@ -648,26 +648,31 @@ def test_g7e_a_process_node_runs_when_the_engine_had_loaded_a_lazy_project_submo
     assert res["impl"]["code"] is not None and res["v"] == 2.0
 
 
-def _install(site: Path, version: str, sub_src: str) -> None:
-    """A wheel-style install of the distribution ``lazydist`` into ``site`` (a ``--target``
-    directory): its package loads ``sub`` lazily (PEP 562) and ``RECORD`` lists each file
-    with its hash."""
+def _install_dist(site: Path, name: str, version: str, files: dict[str, str]) -> None:
+    """A wheel-style install of distribution ``name`` into ``site`` (a ``--target``
+    directory): ``files`` (paths relative to ``site``) and a ``RECORD`` listing each with its
+    hash. A previous install of it is removed first."""
     import base64
     import hashlib
     import shutil
 
-    for d in site.glob("lazydist*"):
+    for d in site.glob(f"{name}*"):
         shutil.rmtree(d)
-    files = {"lazydist/__init__.py": LAZY_PKG_INIT, "lazydist/sub.py": sub_src,
-             f"lazydist-{version}.dist-info/METADATA":
-                 f"Metadata-Version: 2.1\nName: lazydist\nVersion: {version}\n"}
+    files = {**files, f"{name}-{version}.dist-info/METADATA":
+             f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"}
     _write(site, files)
     rows = []
-    for name, text in files.items():
+    for rel, text in files.items():
         digest = base64.urlsafe_b64encode(hashlib.sha256(text.encode()).digest()).rstrip(b"=")
-        rows.append(f"{name},sha256={digest.decode()},{len(text.encode())}")
-    rows.append(f"lazydist-{version}.dist-info/RECORD,,")
-    _write(site, {f"lazydist-{version}.dist-info/RECORD": "\n".join(rows) + "\n"})
+        rows.append(f"{rel},sha256={digest.decode()},{len(text.encode())}")
+    rows.append(f"{name}-{version}.dist-info/RECORD,,")
+    _write(site, {f"{name}-{version}.dist-info/RECORD": "\n".join(rows) + "\n"})
+
+
+def _install(site: Path, version: str, sub_src: str) -> None:
+    """``lazydist``: its package loads ``sub`` lazily (PEP 562)."""
+    _install_dist(site, "lazydist", version,
+                  {"lazydist/__init__.py": LAZY_PKG_INIT, "lazydist/sub.py": sub_src})
 
 
 def test_g7f_a_lazy_submodule_of_an_installed_distribution_is_keyed_by_its_version(tmp_path):
@@ -750,29 +755,71 @@ def test_g7g_a_name_only_a_module_getattr_provides_makes_the_node_uncacheable(tm
     assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b}"
 
 
+NS_NODE = textwrap.dedent('''
+    from typing import Annotated
+    import ns1
+    from pydantic import BaseModel
+    from aeroforge.graph import AnalysisNode
+    from aeroforge.model.quantity import Q
+
+    class Out(BaseModel):
+        v: Annotated[float, Q("1")]
+
+    class NsNode(AnalysisNode):
+        type_id = "verify.ge.ns"
+        version = "1"
+        produces = Out
+
+        def run(self, ctx):
+            return Out(v=ns1.ns2.ns3.mod.f(1.0))
+
+    class NsProc(NsNode):
+        executor = "process"
+
+    class NsEnd(AnalysisNode):
+        type_id = "verify.ge.ns_end"
+        version = "1"
+        produces = Out
+
+        def run(self, ctx):
+            return Out(v=float(ns1.ns2 is not None))
+''')
+
+
 def test_g7h_a_chain_through_namespace_packages_not_imported_yet(tmp_path):
-    """``nspkg`` and ``nspkg.inner`` are namespace packages (no ``__init__.py``), only
-    ``nspkg`` is imported: the chain ``nspkg.inner.mod.f`` is resolved through their search
-    paths without importing anything, and reaches project code not imported yet, so the
-    node is uncacheable until it is."""
-    node = LAZY_PKG_NODE.replace("lazypkg.sub.f", "nspkg.inner.mod.f").replace(
-        "import lazypkg", "import nspkg")
-    _write(tmp_path, {"nspkg/inner/mod.py": "def f(x):\n    return 2.0 * x\n",
-                      "nsnode.py": node})
+    """``ns1``, ``ns1.ns2`` and ``ns1.ns2.ns3`` are namespace packages (no ``__init__.py``),
+    only ``ns1`` is imported: nothing is imported to key ``ns1.ns2.ns3.mod.f`` (a nested
+    namespace package cannot be located while its parent is not imported, and ``mod`` is
+    project code), so the node is uncacheable, naming the namespace; so is a chain ending at
+    a namespace package not imported. Once they are imported the node is cacheable, and a
+    process node whose engine had them loaded loads them, link after link, and runs."""
+    _write(tmp_path, {"ns1/ns2/ns3/mod.py": "def f(x):\n    return 2.0 * x\n",
+                      "nsnode.py": NS_NODE})
     res = _py(tmp_path, '''
         import json, sys
-        from nsnode import PkgNode
+        from nsnode import NsEnd, NsNode, NsProc
+        from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
         from aeroforge.graph.node import implementation_identity
-        before = implementation_identity(PkgNode)
-        post = sorted(n for n in sys.modules if n.startswith("nspkg"))
-        import nspkg.inner.mod
-        print(json.dumps({"before": before, "post": post,
-                          "after": implementation_identity(PkgNode)}))
+        before = implementation_identity(NsNode)
+        end = implementation_identity(NsEnd)
+        post = sorted(n for n in sys.modules if n.startswith("ns1"))
+        import ns1.ns2.ns3.mod
+        rep = Engine(AnalysisGraph([NodeSpec("n", NsProc)]), MemoryStore(),
+                     model_loader=None).run({})
+        rec = rep.records["n"]
+        print(json.dumps({"before": before, "end": end, "post": post,
+                          "after": implementation_identity(NsNode),
+                          "outcome": rep.outcomes["n"], "code": rec.inputs["impl"]["code"],
+                          "error": rec.error.message if rec.error else None}))
     ''')
-    assert res["post"] == ["nspkg"]
-    assert res["before"]["code"] is None
-    assert "'nspkg.inner.mod'" in res["before"]["uncacheable"]
+    assert res["post"] == ["ns1"]
+    before = res["before"]
+    assert before["code"] is None and "'ns1.ns2" in before["uncacheable"]
+    assert before["lazy_links"] and "finder" not in before["uncacheable"]
+    assert res["end"]["code"] is None and "'ns1.ns2'" in res["end"]["uncacheable"]
     assert res["after"]["code"] is not None
+    assert res["outcome"] == "executed", res["error"]
+    assert res["code"] is not None
 
 
 def test_g7i_a_finder_that_fails_makes_the_node_uncacheable_with_the_chain(tmp_path):
@@ -835,3 +882,314 @@ def test_g7j_a_submodule_whose_lazyloader_has_not_run_it_is_keyed_as_not_loaded(
     assert res["pending"] == "_LazyModule"
     assert res["before"]["code"] is None and "'lazypkg.sub'" in res["before"]["uncacheable"]
     assert res["after"]["code"] is not None
+
+
+# --- values and code reached through an imported installed submodule are keyed by value ---
+CFG_NODE = LAZY_PKG_NODE.replace("import lazypkg\n", "import cdist.cfg\n", 1).replace(
+    "lazypkg.sub.f(1.0)", "cdist.cfg.SCALE * 1.0").replace("verify.ge.lazy_pkg", "verify.ge.cfg")
+
+CFG_RUN = '''
+    import json, os, sys
+    os.environ["EDIST_SCALE"] = {scale!r}
+    sys.path.insert(0, {site!r})
+    from pathlib import Path
+    from cfgnode import PkgNode
+    from aeroforge.graph import AnalysisGraph, Engine, NodeSpec
+    from aeroforge.project import ResultStore
+    eng = Engine(AnalysisGraph([NodeSpec("n", PkgNode)]), ResultStore(Path("store")),
+                 model_loader=None)
+    rep = eng.run({{}})
+    print(json.dumps({{"outcome": rep.outcomes["n"], "v": rep.records["n"].outputs["v"],
+                      "key": rep.records["n"].key}}))
+'''
+
+
+def _cfg_dist(site: Path, cfg_src: str) -> None:
+    _install_dist(site, "cdist", "1.0", {"cdist/__init__.py": "", "cdist/cfg.py": cfg_src})
+
+
+def test_g7k_a_value_project_code_sets_on_an_installed_submodule_is_keyed(tmp_path):
+    """Project code imports ``cdist.cfg`` and sets ``cdist.cfg.SCALE``; the node returns
+    ``cdist.cfg.SCALE``. Editing the value the project sets re-runs the node in the next
+    process: the chain reaches data, which is keyed by value, not by the distribution."""
+    site = tmp_path / "site"
+    _cfg_dist(site, "SCALE = 1.0\n")
+    _write(tmp_path, {"settings.py": "import cdist.cfg\ncdist.cfg.SCALE = 2.0\n",
+                      "cfgnode.py": CFG_NODE.replace("import cdist.cfg\n",
+                                                     "import cdist.cfg\nimport settings\n")})
+    run = CFG_RUN.format(scale="0", site=str(site))
+    a = _py(tmp_path, run)
+    assert (a["outcome"], a["v"]) == ("executed", 2.0)
+    (tmp_path / "settings.py").write_text("import cdist.cfg\ncdist.cfg.SCALE = 3.0\n")
+    b = _py(tmp_path, run)
+    assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b} under the key of {a}"
+
+
+def test_g7l_a_value_an_installed_submodule_computes_at_import_is_keyed(tmp_path):
+    """``cdist/cfg.py`` reads ``SCALE`` from the environment when it is imported (the node's
+    module imports it): a process with another environment re-runs the node."""
+    site = tmp_path / "site"
+    _cfg_dist(site, "import os\nSCALE = float(os.environ.get('EDIST_SCALE', '2'))\n")
+    _write(tmp_path, {"cfgnode.py": CFG_NODE})
+    a = _py(tmp_path, CFG_RUN.format(scale="2", site=str(site)))
+    assert (a["outcome"], a["v"]) == ("executed", 2.0)
+    b = _py(tmp_path, CFG_RUN.format(scale="3", site=str(site)))
+    assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b} under the key of {a}"
+
+
+def test_g7m_rebinding_a_value_of_an_installed_submodule_in_a_process_re_runs(tmp_path):
+    """In one long-lived process: ``cdist.cfg.SCALE`` is rebound after a run; the next key
+    computation sees the new value."""
+    site = tmp_path / "site"
+    _cfg_dist(site, "SCALE = 2.0\n")
+    _write(tmp_path, {"cfgnode.py": CFG_NODE})
+    res = _py(tmp_path, f'''
+        import json, sys
+        sys.path.insert(0, {str(site)!r})
+        import cdist.cfg
+        from cfgnode import PkgNode
+        from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+        eng = Engine(AnalysisGraph([NodeSpec("n", PkgNode)]), MemoryStore(), model_loader=None)
+        a = eng.run({{}})
+        cdist.cfg.SCALE = 3.0
+        b = eng.run({{}})
+        print(json.dumps([[r.outcomes["n"], r.records["n"].outputs["v"]] for r in (a, b)]))
+    ''')
+    assert res == [["executed", 2.0], ["executed", 3.0]]
+
+
+def test_g7n_a_hand_edited_installed_file_reached_through_a_re_export_is_seen(tmp_path):
+    """``hdist/sub/__init__.py`` re-exports ``f`` from ``hdist/sub/_impl.py``; the node
+    imports ``hdist.sub`` and calls ``hdist.sub.f``. Hand-editing ``_impl.py`` (its hash no
+    longer matches ``RECORD``, so it is project code) re-runs the node in the next process."""
+    site = tmp_path / "site"
+    _install_dist(site, "hdist", "1.0", {
+        "hdist/__init__.py": "", "hdist/sub/__init__.py": "from ._impl import f\n",
+        "hdist/sub/_impl.py": "def f(x):\n    return 2.0 * x\n"})
+    node = LAZY_PKG_NODE.replace("import lazypkg\n", "import hdist.sub\n", 1).replace(
+        "lazypkg.sub.f", "hdist.sub.f")
+    _write(tmp_path, {"hnode.py": node})
+    run = f'''
+        import json, sys
+        sys.path.insert(0, {str(site)!r})
+        from pathlib import Path
+        from hnode import PkgNode
+        from aeroforge.graph import AnalysisGraph, Engine, NodeSpec
+        from aeroforge.project import ResultStore
+        eng = Engine(AnalysisGraph([NodeSpec("n", PkgNode)]), ResultStore(Path("store")),
+                     model_loader=None)
+        rep = eng.run({{}})
+        print(json.dumps({{"outcome": rep.outcomes["n"], "v": rep.records["n"].outputs["v"]}}))
+    '''
+    a = _py(tmp_path, run)
+    assert a == {"outcome": "executed", "v": 2.0}
+    again = _py(tmp_path, run)
+    assert again == {"outcome": "cached", "v": 2.0}
+    (site / "hdist" / "sub" / "_impl.py").write_text("def f(x):\n    return 3.0 * x\n")
+    b = _py(tmp_path, run)
+    assert b == {"outcome": "executed", "v": 3.0}, f"stale: {b}"
+
+
+CLASS_GETATTR_INIT = textwrap.dedent('''
+    import importlib
+    import sys
+    import types
+
+    class _Lazy(types.ModuleType):  # the module's class provides names lazily
+        def __getattr__(self, name):
+            if name == "f":
+                return importlib.import_module("clsattr._impl").f
+            raise AttributeError(name)
+
+    sys.modules[__name__].__class__ = _Lazy
+''')
+
+
+def test_g7o_a_name_a_module_class_getattr_provides_makes_the_node_uncacheable(tmp_path):
+    """``clsattr`` sets its module's class to a ``ModuleType`` subclass whose
+    ``__getattr__`` provides ``f``: an edit of ``f`` is seen by the next process."""
+    node = LAZY_PKG_NODE.replace("lazypkg.sub.f", "clsattr.f").replace("lazypkg", "clsattr")
+    _write(tmp_path, {"clsattr/__init__.py": CLASS_GETATTR_INIT,
+                      "clsattr/_impl.py": "def f(x):\n    return 2.0 * x\n",
+                      "clsnode.py": node})
+    run = '''
+        import json
+        from pathlib import Path
+        from clsnode import PkgNode
+        from aeroforge.graph import AnalysisGraph, Engine, NodeSpec
+        from aeroforge.graph.node import implementation_identity
+        from aeroforge.project import ResultStore
+        eng = Engine(AnalysisGraph([NodeSpec("n", PkgNode)]), ResultStore(Path("store")),
+                     model_loader=None)
+        rep = eng.run({})
+        print(json.dumps({"outcome": rep.outcomes["n"], "v": rep.records["n"].outputs["v"],
+                          "impl": implementation_identity(PkgNode)}))
+    '''
+    a = _py(tmp_path, run)
+    assert (a["outcome"], a["v"]) == ("executed", 2.0)
+    (tmp_path / "clsattr" / "_impl.py").write_text("def f(x):\n    return 3.0 * x\n")
+    b = _py(tmp_path, run)
+    assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b}"
+    assert a["impl"]["lazy_links"] == [["clsattr", "f", "attribute"]]
+
+
+LAZY_PLUGIN = textwrap.dedent('''
+    from aeroforge.service import Plugins
+    from pkgnode import PkgNode
+
+    def plugins():
+        p = Plugins()
+        p.node_types.register(PkgNode)
+        return p
+''')
+
+
+def test_g7p_a_worker_loads_a_lazy_project_submodule_the_client_had_loaded(tmp_path):
+    """A live worker (its own process, which imports the node's module but not
+    ``lazypkg.sub``): it runs the job when the client had ``lazypkg.sub`` loaded, and
+    refuses it (``implementation_mismatch``) once ``sub.py`` differs from what the client
+    keyed. A client that has not loaded it does not send the node: it is uncacheable there,
+    and the error names the chain."""
+    _write(tmp_path, {"lazypkg/__init__.py": LAZY_PKG_INIT,
+                      "lazypkg/sub.py": "def f(x):\n    return 2.0 * x\n",
+                      "pkgnode.py": LAZY_PKG_NODE, "lazyplug.py": LAZY_PLUGIN})
+    res = _py(tmp_path, '''
+        import json, os
+        from pathlib import Path
+        from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+        from aeroforge.server.security import new_token, write_token_file
+        from aeroforge.worker.client import WorkerClient
+        from pkgnode import PkgNode
+        tok = Path("state") / "worker-token"
+        write_token_file(tok, new_token())
+
+        def run(store):
+            client = WorkerClient.local(tok, store=Path(store), plugins="lazyplug:plugins",
+                                        env=dict(os.environ), timeout_s=120)
+            rep = Engine(AnalysisGraph([NodeSpec("n", PkgNode, remote=True)]), MemoryStore(),
+                         model_loader=None, remote=client).run({})
+            rec = rep.records["n"]
+            return {"outcome": rep.outcomes["n"],
+                    "v": rec.outputs["v"] if rec.outputs else None,
+                    "error": rec.error.message if rec.error else None}
+
+        out = {"unloaded": run("w0")}
+        import lazypkg.sub
+        out["loaded"] = run("w1")
+        Path("lazypkg/sub.py").write_text("def f(x):\\n    return 3.0 * x\\n")
+        out["edited"] = run("w2")
+        print(json.dumps(out))
+    ''')
+    assert res["unloaded"]["outcome"] == "failed"
+    assert "'lazypkg.sub'" in res["unloaded"]["error"]
+    assert (res["loaded"]["outcome"], res["loaded"]["v"]) == ("executed", 2.0), res["loaded"]
+    assert res["edited"]["outcome"] == "failed"
+    assert "implementation_mismatch" in res["edited"]["error"]
+
+
+def test_g7q_a_worker_checks_the_version_before_it_loads_anything(tmp_path):
+    """An in-process worker that has not loaded ``lazypkg.sub``: a job whose node version
+    differs is refused without importing it; the matching job is admitted after the worker
+    loaded it."""
+    _write(tmp_path, {"lazypkg/__init__.py": LAZY_PKG_INIT,
+                      "lazypkg/sub.py": "def f(x):\n    return 2.0 * x\n",
+                      "pkgnode.py": LAZY_PKG_NODE, "lazyplug.py": LAZY_PLUGIN})
+    spec = _py(tmp_path, '''
+        import json
+        import lazypkg.sub
+        from pkgnode import PkgNode
+        from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+        from aeroforge.worker.protocol import JOB_SCHEMA
+        ni = Engine(AnalysisGraph([NodeSpec("n", PkgNode)]), MemoryStore(),
+                    model_loader=None).compute_inputs({})[0]["n"]
+        print(json.dumps({"schema": JOB_SCHEMA, "node": "n", "key": ni.key,
+                          "key_doc": ni.doc, "upstream": {}, "solver_preference": None}))
+    ''')
+    res = _py(tmp_path, f'''
+        import copy, json, sys
+        import lazyplug
+        from aeroforge.model.canonical import sha256_hex
+        from aeroforge.worker.protocol import PROTOCOL, content_id
+        from aeroforge.worker.server import Worker
+        tok = "t" * 43
+        w = Worker(tok, lazyplug.plugins(), __import__("pathlib").Path("w"))
+        assert w.handle({{"op": "hello", "protocol": PROTOCOL, "token": tok}})["ok"]
+        good = json.loads({json.dumps(json.dumps(spec))})
+        bad = copy.deepcopy(good)
+        bad["key_doc"]["version"] = "2"
+        bad["key"] = sha256_hex(bad["key_doc"])
+        r = w.handle({{"op": "run", "spec_id": content_id(bad), "spec": bad}})
+        refused = (r["error"]["code"], "lazypkg.sub" in sys.modules)
+        r = w.handle({{"op": "run", "spec_id": content_id(good), "spec": good}})
+        print(json.dumps({{"refused": refused, "ok": r["ok"], "loaded": "lazypkg.sub" in sys.modules}}))
+    ''')
+    assert res["refused"] == ["implementation_mismatch", False]
+    assert res["ok"] is True and res["loaded"] is True
+
+
+def test_g7r_a_module_a_package_holds_under_another_name_is_not_its_submodule(tmp_path):
+    """Installed ``adist`` holds its module ``adist.impl`` also as ``adist.alias`` (there is
+    no ``adist/alias.py``): that attribute is a value of the package, not a submodule, so
+    the chain ``adist.alias.f`` is keyed by what it reaches, not by an origin named
+    ``adist.alias`` (a submodule must be what the import system registers under its
+    name)."""
+    site = tmp_path / "site"
+    _install_dist(site, "adist", "1.0", {
+        "adist/__init__.py": "from adist import impl as alias\n",
+        "adist/impl.py": "def f(x):\n    return 2.0 * x\n"})
+    res = _py(tmp_path, f'''
+        import json, sys
+        sys.path.insert(0, {str(site)!r})
+        import adist
+        from aeroforge.graph.node import _referenced_globals, _Walk
+
+        def g():
+            return adist.alias.f
+
+        print(json.dumps(_referenced_globals(g, (), _Walk())))
+    ''')
+    assert [k for k, _ in res] == ["adist.alias.f"]
+    assert "submodule" not in json.dumps(res)
+
+
+FN_SOURCES = {
+    "default": "import os\n_S = float(os.environ.get('EDIST_SCALE', '2'))\n\n"
+               "def f(x, s=_S):\n    return s * x\n",
+    "closure": "import os\n\ndef _make():\n    s = float(os.environ.get('EDIST_SCALE', '2'))\n\n"
+               "    def f(x):\n        return s * x\n    return f\n\nf = _make()\n",
+}
+
+
+@pytest.mark.parametrize("held", sorted(FN_SOURCES))
+def test_g7s_a_function_of_an_installed_submodule_holding_import_time_state_is_keyed(
+        tmp_path, held):
+    """``cdist.fn.f`` holds a value read from the environment at import, as a default or in
+    a closure cell: the chain is keyed by the function's value, not by the distribution, so
+    a process with another environment re-runs the node."""
+    site = tmp_path / "site"
+    _install_dist(site, "cdist", "1.0", {"cdist/__init__.py": "", "cdist/fn.py": FN_SOURCES[held]})
+    _write(tmp_path, {"cfgnode.py": CFG_NODE.replace("import cdist.cfg\n", "import cdist.fn\n")
+                      .replace("cdist.cfg.SCALE * 1.0", "cdist.fn.f(1.0)")})
+    a = _py(tmp_path, CFG_RUN.format(scale="2", site=str(site)))
+    assert (a["outcome"], a["v"]) == ("executed", 2.0)
+    b = _py(tmp_path, CFG_RUN.format(scale="3", site=str(site)))
+    assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b} under the key of {a}"
+
+
+def test_g7t_a_function_re_exported_from_another_distribution_is_keyed_by_its_own(tmp_path):
+    """``adist.sub`` re-exports ``f`` from distribution ``bdist``; the node imports
+    ``adist.sub`` and calls ``adist.sub.f``. Upgrading ``bdist`` alone re-runs the node."""
+    site = tmp_path / "site"
+    _install_dist(site, "adist", "1.0", {"adist/__init__.py": "",
+                                         "adist/sub/__init__.py": "from bdist.impl import f\n"})
+    _install_dist(site, "bdist", "1.0", {"bdist/__init__.py": "",
+                                         "bdist/impl.py": "def f(x):\n    return 2.0 * x\n"})
+    _write(tmp_path, {"cfgnode.py": CFG_NODE.replace("import cdist.cfg\n", "import adist.sub\n")
+                      .replace("cdist.cfg.SCALE * 1.0", "adist.sub.f(1.0)")})
+    run = CFG_RUN.format(scale="0", site=str(site))
+    a = _py(tmp_path, run)
+    assert (a["outcome"], a["v"]) == ("executed", 2.0)
+    _install_dist(site, "bdist", "1.1", {"bdist/__init__.py": "",
+                                         "bdist/impl.py": "def f(x):\n    return 3.0 * x\n"})
+    b = _py(tmp_path, run)
+    assert (b["outcome"], b["v"]) == ("executed", 3.0), f"stale: {b} under the key of {a}"

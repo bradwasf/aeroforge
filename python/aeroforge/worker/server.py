@@ -193,12 +193,16 @@ class Worker:
             raise WorkerRefusal("unknown_node_type",
                                 f"node type {kd.get('node_type')!r} is not installed here")
         want = (kd.get("impl") or {}).get("code")
-        # a project submodule the client had loaded is loaded here too before comparing
-        impl = identity_after_lazy_links(cls, implementation_identity(cls), want)
-        if cls.version != kd.get("version") or impl.get("code") is None or impl["code"] != want:
-            raise WorkerRefusal("implementation_mismatch",
+        refusal = WorkerRefusal("implementation_mismatch",
                                 f"{cls.type_id}: the code installed here is not the code the key "
                                 "was computed for (version or implementation digest differs)")
+        if cls.version != kd.get("version") or not isinstance(want, str):
+            raise refusal  # before anything is loaded for the identity below
+        # a submodule the client had loaded and this process has not (``lazy_links``) is
+        # loaded before comparing: the node's code is about to run here
+        impl = identity_after_lazy_links(cls, implementation_identity(cls), want)
+        if impl.get("code") is None or impl["code"] != want:
+            raise refusal
         solver = None
         if cls.solver is not None:
             resolver = self.plugins.solvers.resolver()

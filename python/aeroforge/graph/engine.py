@@ -152,14 +152,14 @@ form; every loaded project extension is keyed by binary and namespace, also when
 not reach it; a bare ``object()`` sentinel is keyed by the order in which the walk met it; a
 project extension image whose module left ``sys.modules`` makes the node uncacheable. ``/11``
 keys could be shared by code that behaves differently, so no ``/11`` result may be reused.
-``/13`` (issue #185): a submodule met on an attribute chain (``np.random.default_rng``) of the
-stdlib, AeroForge or an installed distribution is keyed by its origin, read from its file, the
-same way whether or not it is imported (``/12`` keyed a submodule not imported yet as
-unresolved, and an imported one by the values the chain reached in it); a project submodule
-not imported yet, or a name only a module's ``__getattr__`` provides, makes the node
-uncacheable. A ``/12`` key computed before a lazily loaded project submodule was imported did
-not cover its code, so ``/12`` keys could be shared by code that behaves differently, and no
-``/12`` result may be reused.
+``/13`` (issue #185): an attribute chain through a submodule of the stdlib, AeroForge or an
+installed distribution that is not imported yet is keyed by the submodule's origin, read from
+its file (``/12`` keyed it as unresolved), and so is the chain through such a submodule once
+imported where it reaches code that origin fixes (``np.random.default_rng``), so the key does
+not change when the submodule loads; a project submodule not imported yet, or a name only a
+module's ``__getattr__`` provides, makes the node uncacheable. A ``/12`` key computed before a
+lazily loaded project submodule was imported did not cover its code, so ``/12`` keys could be
+shared by code that behaves differently, and no ``/12`` result may be reused.
 """
 
 Outcome = Literal["cached", "executed", "failed", "blocked", "cancelled", "unavailable"]
@@ -517,6 +517,8 @@ class _Running:
     first sample, taken at spawn, becomes its CPU baseline (issue #101)."""
     remote: Any = None
     """:class:`aeroforge.worker.client.WorkerClient` for ``executor == "remote"``."""
+    uncacheable: str | None = None
+    """Why the node is uncacheable (no remote job can then be built), for the error."""
     job: tuple[str, dict[str, Any]] | None = None
     """``(spec_id, spec)`` sent to the remote worker."""
     cancel: threading.Event = field(default_factory=threading.Event)
@@ -1108,8 +1110,8 @@ def _run_remote(r: _Running) -> _Outcome:
         raise RuntimeError(f"node {r.name!r} is marked remote but the engine has no remote "
                            "worker (Engine(remote=...))")
     if r.job is None:
-        raise RuntimeError(f"node {r.name!r} is uncacheable: a worker cannot verify which "
-                           "code to run, so it runs only locally")
+        raise RuntimeError(f"node {r.name!r} is uncacheable ({r.uncacheable}): a worker "
+                           "cannot verify which code to run, so it runs only locally")
     resp = r.remote.submit(*r.job, cancel=r.cancel)
     res = resp["result"]
     if res["status"] != "ok":
@@ -1353,6 +1355,8 @@ class Engine:
             seed = _derive_seed(self.base_seed, name) if spec.node.uses_seed else None
             reads = {p: jp.match(data, p) for p in g.patterns[name]}
             impl = implementation_identity(spec.node)
+            # what a node process loads to compute the same identity: not part of the key
+            impl.pop("lazy_links", None)
             if impl.get("uncacheable"):
                 # never share a key: a one-off nonce makes this node (and so its
                 # descendants' keys) unique to this computation
@@ -1664,6 +1668,7 @@ class Engine:
             limit_poll_s=self.limit_poll_s,
             start_grace_s=self.start_grace_s,
             remote=self.remote,
+            uncacheable=ni.doc["impl"].get("uncacheable"),
         )
         if spec.remote and key is not None:
             from aeroforge.worker.client import build_job_spec

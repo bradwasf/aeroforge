@@ -1994,6 +1994,10 @@ class _Walk:
     sentinels: dict[int, int] = field(default_factory=dict)
     """``id(bare object()) -> index`` in the order the walk met them: which globals
     share one sentinel is part of the key."""
+    lazy: list[tuple[str, str, str]] = field(default_factory=list)
+    """Installed submodules met on attribute chains that are not imported yet (keyed by
+    their origin): a node process or a worker that computes another identity loads them and
+    compares again (:func:`identity_after_lazy_links`)."""
 
 
 #: Path classes of the standard library: keyed by class name and text.
@@ -2748,12 +2752,24 @@ def _not_executed(m: types.ModuleType) -> bool:
     return t.__name__ == "_LazyModule" and t.__module__ == "importlib.util"
 
 
+def _dynamic_module_type(m: types.ModuleType) -> bool:
+    """True if the class of module ``m`` (a ``ModuleType`` subclass, as set by
+    ``sys.modules[__name__].__class__ = ...``) defines ``__getattr__`` or
+    ``__getattribute__``: it may provide names its namespace does not hold."""
+    return any(
+        "__getattr__" in c.__dict__ or "__getattribute__" in c.__dict__
+        for c in type(m).__mro__
+        if c is not types.ModuleType and c is not object
+    )
+
+
 def _find_submodule_spec(fullname: str, search: Iterable[str]) -> Any:
     """The spec the import system would use for ``fullname``, a submodule of a package whose
     ``__path__`` is ``search``, found by asking the ``sys.meta_path`` finders as
     :func:`importlib.util.find_spec` does once the parent package is imported. Unlike
-    ``find_spec`` it neither imports the parent nor looks in ``sys.modules``: no module code
-    runs (finders only locate files) and the answer does not depend on what is loaded."""
+    ``find_spec`` it neither imports the parent nor looks in ``sys.modules``: the standard
+    finders only locate files, so no module code runs, and the answer does not depend on
+    what is loaded."""
     path = list(search)
     for finder in list(sys.meta_path):
         find = getattr(finder, "find_spec", None)
@@ -2768,18 +2784,19 @@ def _find_submodule_spec(fullname: str, search: Iterable[str]) -> Any:
 def _submodule_link(
     fullname: str, loaded: types.ModuleType | None, spec: Any
 ) -> tuple[str, Any]:
-    """How an attribute-chain link to the submodule ``fullname`` is keyed: ``loaded`` is the
-    submodule if it is imported (then ``spec`` is None), else ``spec`` is where the import
-    system would load it from. Returns
+    """An attribute-chain link to the submodule ``fullname``: ``loaded`` is the submodule if
+    it is imported (then ``spec`` is None), else ``spec`` is where the import system would
+    load it from. Returns
 
-    * ``("key", form)``: code whose origin does not depend on its values (the stdlib,
-      AeroForge, a file an installed distribution's ``RECORD`` vouches for) is keyed by that
-      origin, read from the submodule's file, so the form is the same whether or not the
-      submodule is imported; the chain stops there;
-    * ``("follow", module)``: a loaded submodule of project code (no origin): the chain is
-      followed through its namespace, keying the values it reaches;
-    * ``("follow", _PendingNamespace)``: a namespace package not imported yet (it has no
-      code; the chain goes on through its search path).
+    * ``("installed", (form, loaded))`` for a submodule of the stdlib, AeroForge or an
+      installed distribution (a file its ``RECORD`` vouches for): ``form`` is its origin,
+      read from its file, so it is the same whether or not it is imported;
+      :func:`_referenced_globals` keys the chain by it where the submodule is not imported,
+      or where what the chain reaches in it is code that origin fixes (:func:`_covered_by`);
+    * ``("value", loaded)``: a loaded submodule of project code, followed through its
+      namespace like any module;
+    * ``("value", _PendingNamespace)``: a namespace package not imported yet (no code of
+      its own; the chain goes on through its search path).
 
     Raises :class:`_LazyLinkError` for a project submodule that is not imported: what the
     chain reaches in it (a function it defines, re-exports, or makes at import) cannot be
@@ -2798,17 +2815,20 @@ def _submodule_link(
         path = os.path.realpath(spec_origin) if has_file else None
     origin = _path_origin(fullname, path, spec_origin)
     if origin is not None:
-        if loaded is not None and path is not None and _is_extension_file(path):
-            # the image that runs must be the file whose origin is keyed, but the
-            # libraries it links are not added: a submodule not yet loaded has no image
-            _check_loaded_module(loaded, path, fullname)
-        return "key", {"submodule": fullname, "origin": origin}
+        return "installed", ({"submodule": fullname, "origin": origin}, loaded)
     if loaded is not None:
-        return "follow", loaded
+        return "value", loaded
+    parent, _, attr = fullname.rpartition(".")
     search = getattr(spec, "submodule_search_locations", None)
     if spec_origin is None and search is not None:  # a namespace package: no code of its own
-        return "follow", _PendingNamespace(fullname, tuple(search))
-    parent, _, attr = fullname.rpartition(".")
+        try:
+            # a nested namespace path is computed from its parent, which is not imported
+            return "value", _PendingNamespace(fullname, tuple(search))
+        except Exception:
+            raise _LazyLinkError(
+                f"the namespace package {fullname!r}, not imported yet",
+                [(parent, attr, "submodule")],
+            ) from None
     raise _LazyLinkError(
         f"the submodule {fullname!r}, project code not imported yet", [(parent, attr, "submodule")]
     )
@@ -2816,15 +2836,21 @@ def _submodule_link(
 
 def _chain_link(val: Any, attr: str) -> tuple[str, Any]:
     """The next link of an attribute chain: attribute ``attr`` of the module ``val`` (or of a
-    :class:`_PendingNamespace`). Read without importing anything
-    or calling a module ``__getattr__``: ``("value", v)`` for an attribute in the module's
-    namespace (followed further if it is a module), a submodule as :func:`_submodule_link`
-    keys it, or ``("unresolved", None)`` for a name the module neither holds nor can import
-    (the code fails there unless something sets it first). Raises :class:`_LazyLinkError`
-    for a name only the module's ``__getattr__`` can provide."""
+    :class:`_PendingNamespace`). Read without importing anything or calling a module
+    ``__getattr__``: ``("value", v)`` for an attribute in the module's namespace (followed
+    further if it is a module), a submodule as :func:`_submodule_link` gives it, or
+    ``("unresolved", None)`` for a name the module neither holds nor can import (the code
+    fails there unless something sets it first). Raises :class:`_LazyLinkError` for a name
+    only the module's ``__getattr__`` (or its class's) can provide."""
     if type(val) is _PendingNamespace:
         fullname = f"{val.name}.{attr}"
-        spec = _find_submodule_spec(fullname, val.search)
+        try:
+            spec = _find_submodule_spec(fullname, val.search)
+        except Exception:
+            parent, _, name = val.name.rpartition(".")
+            raise _LazyLinkError(
+                f"the namespace package {val.name!r}, not imported yet", [(parent, name, "submodule")]
+            ) from None
         if spec is None:
             return "unresolved", None
         return _submodule_link(fullname, None, spec)
@@ -2835,35 +2861,77 @@ def _chain_link(val: Any, attr: str) -> tuple[str, Any]:
     if attr in d:
         v = d[attr]
         if package and _is_module(v) and _registered_module(fullname) is v:
-            return _submodule_link(fullname, v, None)  # the same form as before it loaded
+            return _submodule_link(fullname, v, None)
         return "value", v
     if package:
         spec = _find_submodule_spec(fullname, d["__path__"])
         if spec is not None:
             return _submodule_link(fullname, None, spec)
-    if "__getattr__" in d:
-        raise _LazyLinkError(
-            f"{fullname!r}, which only the module's __getattr__ provides",
-            [(str(name), attr, "attribute")],
-        )
     if _not_executed(val):
         raise _LazyLinkError(
             f"{fullname!r}, in a module whose code has not run yet (importlib.util.LazyLoader)",
             [(str(name), attr, "attribute")],
         )
+    if "__getattr__" in d or _dynamic_module_type(val):
+        raise _LazyLinkError(
+            f"{fullname!r}, which only the module's __getattr__ provides",
+            [(str(name), attr, "attribute")],
+        )
     return "unresolved", None
+
+
+def _plain_default(x: Any) -> bool:
+    """A default value that cannot carry state set at import: None, a bool, ``...``."""
+    if type(x) is tuple:
+        return all(_plain_default(y) for y in x)
+    if type(x) is dict:
+        return all(_plain_default(y) for y in x.values())
+    return x is None or x is Ellipsis or type(x) is bool
+
+
+def _covered_by(v: Any, origin: dict[str, Any]) -> bool:
+    """True if the origin ``origin`` of an installed submodule (the stdlib, AeroForge or a
+    distribution) fixes everything the key would otherwise hold for ``v``, the value an
+    attribute chain reaches through that submodule: ``v`` is a module, or a Python or Cython
+    function without closure cells and with no defaults but None, bools and ``...``, defined
+    in a module with the same origin (a file the same ``RECORD`` vouches for; a hand-edited
+    file has no origin). Then the chain is keyed by the submodule's origin whether or not it
+    is imported. Data, classes, compiled callables and anything defined elsewhere are keyed
+    by value once the submodule is imported."""
+    if _is_module(v):
+        name = _module_dict(v).get("__name__")
+        o = _module_origin(name) if isinstance(name, str) and _registered_module(name) is v else None
+    elif isinstance(v, types.FunctionType) or _is_cython_function(v):
+        if getattr(v, "__closure__", None) or "__wrapped__" in getattr(v, "__dict__", {}):
+            return False
+        if not (
+            _plain_default(getattr(v, "__defaults__", None))
+            and _plain_default(getattr(v, "__kwdefaults__", None))
+        ):
+            return False
+        g = getattr(v, "__globals__", None)
+        o = _globals_origin(g) if isinstance(g, dict) else None
+    else:
+        return False
+
+    def source(x: Any) -> Any:
+        return {k: y for k, y in x.items() if k not in ("file", "links")}
+
+    return isinstance(o, dict) and source(o) == source(origin)
 
 
 def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk) -> Any:
     """Current values of the globals ``f``'s code references, resolved in ``f.__globals__``
     (and the builtins), following attribute chains through modules (``helpers.f``).
 
-    A link that is a submodule is keyed the same way whether or not it is imported
-    (:func:`_submodule_link`), so a lazily loaded submodule (``np.random``) does not change
-    the key when it loads, and a node process or a worker that has not loaded it computes the
-    same key. A link that cannot be keyed without running module code (a project submodule
-    not imported yet, a name only a module ``__getattr__`` provides) makes the node
-    uncacheable (:class:`_LazyLinkError`)."""
+    A chain is followed through the namespaces of loaded modules and keyed by the value it
+    reaches. Where it passes a submodule of the stdlib, AeroForge or an installed
+    distribution, the key does not depend on whether that submodule is imported yet
+    (issue #185): a submodule not imported is keyed by its origin, read from its file (and
+    listed in ``w.lazy``), and so is an imported one when the chain reaches code that origin
+    fixes (:func:`_covered_by`). A link that cannot be keyed without running module code (a
+    project submodule not imported yet, a name only a module ``__getattr__`` provides) makes
+    the node uncacheable (:class:`_LazyLinkError`)."""
     g = f.__globals__
     b = g.get("__builtins__", builtins)
     bdict = b if isinstance(b, dict) else getattr(b, "__dict__", builtins.__dict__)
@@ -2883,6 +2951,7 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
             continue
         path = [head]
         form: Any = None
+        first: tuple[int, dict[str, Any]] | None = None  # the first installed submodule
         for attr in chain[1:]:
             if not (_is_module(val) or type(val) is _PendingNamespace):
                 break
@@ -2890,17 +2959,17 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
             try:
                 kind, got = _chain_link(val, attr)
             except _LazyLinkError as e:
-                mod, name, kind = e.links[0]
+                mod, name, k = e.links[0]
                 fix = (
                     f"import {mod}.{name} at module level"
-                    if kind == "submodule"
+                    if k == "submodule"
                     else f"import what provides it at module level ('from {mod} import {name}')"
                 )
                 raise _LazyLinkError(
                     f"the attribute chain {'.'.join(path)!r} ({where}) reaches {e}: what it "
                     f"names is known only by running module code, so the node is uncacheable "
                     f"while it is not loaded ({fix})",
-                    e.links,
+                    [*w.lazy, *e.links],
                 ) from e
             except UncacheableNodeError:
                 raise
@@ -2909,25 +2978,42 @@ def _referenced_globals(f: types.FunctionType, stack: tuple[int, ...], w: _Walk)
                     f"the attribute chain {'.'.join(path)!r} ({where}) could not be resolved "
                     f"without importing it: {type(e).__name__}: {e}"
                 ) from e
-            if kind == "key" or kind == "unresolved":
-                form = got if kind == "key" else {"unresolved": True}
+            if kind == "installed":
+                sub_form, loaded = got
+                if first is None:
+                    first = (len(path), sub_form)
+                if loaded is None:  # not imported: keyed by its origin, the same once it is
+                    parent, _, name = sub_form["submodule"].rpartition(".")
+                    if (parent, name, "submodule") not in w.lazy:
+                        w.lazy.append((parent, name, "submodule"))
+                    form = first[1]
+                    path = path[: first[0]]
+                    break
+                val = loaded
+                continue
+            if kind == "unresolved":
+                form = {"unresolved": True}
                 break
             val = got
-        key = ".".join(path)
-        if key in out:
-            continue
         if form is None and type(val) is _PendingNamespace:  # the chain ends there
             parent, _, name = val.name.rpartition(".")
             raise _LazyLinkError(
-                f"the attribute chain {key!r} ({where}) ends at the namespace package "
-                f"{val.name!r}, not imported yet: the node is uncacheable while it is not "
-                f"loaded (import {val.name} at module level)",
-                [(parent, name, "submodule")],
+                f"the attribute chain {'.'.join(path)!r} ({where}) ends at the namespace "
+                f"package {val.name!r}, not imported yet: the node is uncacheable while it is "
+                f"not loaded (import {val.name} at module level)",
+                [*w.lazy, (parent, name, "submodule")],
             )
-        try:
-            out[key] = form if form is not None else _canon(val, stack, w, g)
-        except UncacheableNodeError as e:
-            raise _annotated(e, where, head) from e
+        if form is None:
+            try:
+                # the value as the chain reaches it, with every check that keying it makes
+                # (a loaded extension image against its file, ...)
+                form = _canon(val, stack, w, g)
+            except UncacheableNodeError as e:
+                raise _annotated(e, where, head) from e
+            if first is not None and _covered_by(val, first[1]["origin"]):
+                form = first[1]  # what the same chain is keyed by before the submodule loads
+                path = path[: first[0]]
+        out[".".join(path)] = form
     return [[k, out[k]] for k in sorted(out)]
 
 
@@ -3328,7 +3414,11 @@ def _module_source_digest(modname: str) -> str | None:
     return digest
 
 
-def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
+def _identity_doc(
+    cls: type, stack: tuple[int, ...] = (), lazy: list[tuple[str, str, str]] | None = None
+) -> dict[str, Any]:
+    """The identity document of node class ``cls``; ``lazy`` receives the installed
+    submodules not imported yet that its attribute chains are keyed through."""
     if id(cls) in stack:
         return {"recursive": _qualname(cls)}
     stack = (*stack, id(cls))
@@ -3357,6 +3447,8 @@ def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
                 doc["metaclass"]["metaclass"] = _canon_class(mm, (*stack, id(meta)), w, None)
     if w.reached:  # compiled code of a project extension was reached
         doc["project_extensions"] = _project_extensions(stack, w)
+    if lazy is not None:
+        lazy.extend(w.lazy)
     return doc
 
 
@@ -3389,12 +3481,15 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
       with a matching hash in ``RECORD``) by name, version, ``RECORD`` hash and the module
       file's digest, AeroForge itself by the digest of its package tree (see
       :func:`_module_origin`);
-    * a submodule met on an attribute chain (``np.random.default_rng``) of the stdlib,
-      AeroForge or an installed distribution by its origin, read from its file, whether or
-      not it is imported (key schema ``/13``); a project submodule that is not imported, or
-      a name only a module's ``__getattr__`` provides, makes the node uncacheable while it
-      is not loaded, with a one-time :class:`CacheWarning` (``lazy_links`` names them; see
-      :func:`identity_after_lazy_links`);
+    * an attribute chain through a submodule of the stdlib, AeroForge or an installed
+      distribution (``np.random.default_rng``) the same way whether or not the submodule is
+      imported (key schema ``/13``): by the submodule's origin, read from its file, while it
+      is not imported, and once it is, by that origin too when the chain reaches code the
+      origin fixes (a function of the same distribution without closure or stateful
+      defaults, a module), otherwise by the value reached (``lazy_links`` lists the
+      submodules not imported, see :func:`identity_after_lazy_links`). A project submodule
+      that is not imported, or a name only a module's ``__getattr__`` provides, makes the
+      node uncacheable while it is not loaded, with a one-time :class:`CacheWarning`;
     * the JSON Schemas and core schemas of ``produces`` and ``settings_model``;
     * the source file of every module defining a class in that MRO (supplementary, see
       :func:`_module_source_digest`).
@@ -3414,8 +3509,9 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
     None and the engine always runs it, under a unique key.
     """
     ident = _qualname(cls)
+    lazy: list[tuple[str, str, str]] = []
     try:
-        doc = _identity_doc(cls)
+        doc = _identity_doc(cls, lazy=lazy)
     except (UnattributableCodeError, _ReachedThroughCompiledCode, _LazyLinkError) as e:
         _warn_once(f"node {ident} is uncacheable: {e}")
         out: dict[str, Any] = {"class": ident, "code": None, "uncacheable": str(e)}
@@ -3428,10 +3524,13 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
         return {"class": ident, "code": None, "uncacheable": str(e)}
     except RecursionError:
         return {"class": ident, "code": None, "uncacheable": "identity nesting too deep"}
-    return {
+    out = {
         "class": ident,
         "code": hashlib.sha256(canonical_json(_hashed(doc)).encode()).hexdigest(),
     }
+    if lazy:  # not part of the key: what a node process may load to compute the same code
+        out["lazy_links"] = [list(x) for x in dict.fromkeys(lazy)]
+    return out
 
 
 def _hashed(doc: dict[str, Any]) -> dict[str, Any]:

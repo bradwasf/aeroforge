@@ -464,31 +464,47 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     `exec` code, which have no source file, and globals rebound or mutated at run time
     (configuration dicts, constants): the next key computation sees the new value.
     A chain is read from module namespaces without importing anything or calling a
-    module's `__getattr__`, and a link that is a **submodule** of a package is keyed the
-    same way whether or not it is imported yet (issue
-    [#185](https://github.com/bradwasf/aeroforge/issues/185); numpy imports `numpy.random`
-    only when it is first used). A submodule that is not imported is located the way the
-    import system would locate it (the `sys.meta_path` finders, given the package's
-    `__path__`), which runs none of its code:
-    * a submodule of the stdlib, of AeroForge or of an installed distribution is keyed by
-      its origin (above), read from its file, and the chain stops there:
-      `np.random.default_rng` is keyed by numpy's name, version and `RECORD` hash plus the
-      digest of `numpy/random/__init__.py`. The key is the same before and after
-      `numpy.random` loads, in a node process that has not loaded it and on a worker, and an
-      upgrade of the distribution re-runs the node;
+    module's `__getattr__`. A link that is a **submodule** of a package not imported yet
+    (issue [#185](https://github.com/bradwasf/aeroforge/issues/185); numpy imports
+    `numpy.random` only when it is first used; a package's PEP 562 `__getattr__`) is located
+    the way the import system would locate it (the `sys.meta_path` finders, given the
+    package's `__path__`). The standard finders only locate files, so none of its code runs
+    (a third-party finder runs its own code; meson-python's editable finder, for example,
+    may rebuild the package):
+    * a submodule of the stdlib, of AeroForge or of an installed distribution that is
+      **not imported** is keyed by its origin (above), read from its file, and the chain
+      stops there: `np.random.default_rng` is keyed by numpy's name, version and `RECORD`
+      hash plus the digest of `numpy/random/__init__.py`. Once the submodule **is
+      imported**, the chain is followed through it and keyed by the value it reaches, as
+      for any module, except where that value is code the submodule's origin already fixes:
+      a module, or a Python or Cython function without closure cells and with no defaults
+      but `None`, booleans and `...`, defined in a file the same `RECORD` vouches for (or
+      the same stdlib or AeroForge tree). Such a chain keeps the origin form, so
+      `np.random.default_rng` has the same key before and after `numpy.random` loads, in a
+      node process that has not loaded it and on a worker. Data (`pkg.cfg.SCALE`, also one
+      computed from the environment at import or set by project code), classes, compiled
+      callables, functions with other defaults or closures and functions in a hand-edited
+      file are keyed by value, so a changed value or a hand edit is seen; the key of such a
+      chain changes when the submodule loads (the node runs again once);
     * a submodule of project code is followed through its namespace once it is imported, as
       any module is. While it is not imported, what the chain reaches in it (a function it
       defines, one it re-exports from another module, a value it computes at import) can
       only be known by running it, so the node is **uncacheable** and runs every time, with
       a one-time `CacheWarning` naming the chain. So is a node whose chain reaches a name
-      that only a module's `__getattr__` provides (a lazily exported function). Import
-      such a submodule at module level (`import pkg.sub`) to keep the node cacheable;
+      that only a module's `__getattr__` provides (a lazily exported function), also when
+      the module's class defines it (`sys.modules[__name__].__class__ = ...`), and a module
+      that `importlib.util.LazyLoader` registered but has not run yet. Import such a
+      submodule at module level (`import pkg.sub`) to keep the node cacheable. A remote node
+      (`NodeSpec(remote=True)`) is not sent to a worker in that state: it fails with an
+      error naming the chain;
     * a namespace package (no `__init__.py`) has no code: the chain goes on through its
-      search path; a link a finder fails on makes the node uncacheable, naming the chain.
+      search path. A link that cannot be located (a finder fails, or a nested namespace
+      package whose parent is not imported) makes the node uncacheable, naming the chain.
 
-    A node process, or a worker, that has not loaded a project submodule the engine's
-    process had loaded loads it (the node's code is about to) before it compares
-    identities, so such a node runs there too;
+    A node process, or a worker, whose identity differs from the key's because the
+    engine's process had loaded a submodule (or a `__getattr__` name) that it has not
+    loads those links (the node's code is about to) and compares again, so such a node runs
+    there too; the worker does so only after the node's version matched;
   * framework attributes (`type_id`, `version`, `reads`, `needs`, `solver`, …,
     `runtime_state`) and `produces` and `settings_model` (as pydantic classes, above);
   * supplementary: the source file of every module that defines a class in that MRO. It is
@@ -563,17 +579,18 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
     globals, transitively. The same module held as a value (closure, class attribute, bare
     global) is hashed with all its globals;
   * imports inside function bodies (`import x` within `run`);
-  * **what an installed submodule reached through an attribute chain takes from elsewhere**
-    ([#185](https://github.com/bradwasf/aeroforge/issues/185), above). Such a link is keyed
-    by its own distribution, so a function it re-exports from *another* distribution
-    (`a.sub.f` with `f` defined in `b`) is not keyed by `b`'s version (as for the helpers an
-    installed function calls), and the libraries an installed extension submodule links
-    outside its distribution's `RECORD` are not keyed through the chain (a library the
-    distribution bundles is covered by its `RECORD`). A node that reaches the function or
-    the extension's code directly (`from a.sub import f`) has it keyed as above. A project
-    submodule, or a name a module's `__getattr__` provides, that is not loaded makes the
-    node uncacheable (above): it is never served stale, but it runs again in each process
-    until it is loaded, and its key changes when it loads;
+  * **an attribute chain through an installed submodule that is not imported yet**
+    ([#185](https://github.com/bradwasf/aeroforge/issues/185), above). Until it loads, the
+    chain is keyed by the origin of the first installed submodule on it, so what that
+    origin does not fix is not seen: a value the submodule computes at import (from the
+    environment, a configuration file), a value project code sets on it before the node
+    runs, a hand-edited sibling file it imports from (its own file is verified against
+    `RECORD`, its siblings are not), and a function it re-exports from another
+    distribution. Once it is imported these are keyed by value. Import a submodule whose
+    values matter at module level. (Before this, such a chain was not keyed at all.) A
+    project submodule, or a name a module's `__getattr__` provides, that is not loaded makes
+    the node uncacheable (above): it is never served stale, but it runs again in each
+    process until it is loaded, and its key changes when it loads;
   * code reached only dynamically (`globals()[name]`, `eval`, `getattr` on an object the
     walk does not otherwise reach);
   * **run-time patching** of the stdlib, of AeroForge, of an installed distribution or of a
