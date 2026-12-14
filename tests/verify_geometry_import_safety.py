@@ -370,6 +370,29 @@ def _children() -> set[int]:
     return {int(x) for x in p.stdout.split()}
 
 
+def _new_children(before: set[int], within: float = 5.0) -> dict[int, str]:
+    """Direct children not in ``before`` still listed ``within`` seconds from now (each with
+    its name), or {} once there are none. A child that has exited is not always gone from the
+    process list at once: on Windows the launcher ``import_geometry`` started and waited for
+    was seen listed just after a crash of the process it started, then gone milliseconds later
+    (issue #256)."""
+    t0 = time.monotonic()
+    while True:
+        extra = _children() - before
+        if not extra or time.monotonic() - t0 >= within:
+            break
+        time.sleep(0.05)
+    out: dict[int, str] = {}
+    for pid in extra:
+        try:
+            import psutil
+
+            out[pid] = f"{psutil.Process(pid).name()} {psutil.Process(pid).status()}"
+        except Exception as e:  # gone meanwhile, or psutil unavailable
+            out[pid] = type(e).__name__
+    return out
+
+
 def _step_box(tmp_path: Path) -> Path:
     pytest.importorskip("OCP")
     sys.path.insert(0, str(HERE))
@@ -429,10 +452,23 @@ def test_s5_worker_crash_and_timeout_contained(tmp_path, monkeypatch, mode):
     monkeypatch.undo()
     pid = int(pidf.read_text())
     assert _gone(pid), f"worker stand-in {pid} still running"
-    assert _children() <= before
+    assert _new_children(before) == {}
     # an access violation ends a Windows process with STATUS_ACCESS_VIOLATION (0xC0000005)
     crash = "exit status 3221225477" if os.name == "nt" else "signal 11"
     assert (crash in str(ei.value)) if mode == "segv" else ("cad_timeout_s" in str(ei.value))
+
+
+def test_new_children_still_reports_a_child_that_keeps_running():
+    # the wait for an exited child to leave the process list hides no leak
+    before = _children()
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        extra = _new_children(before, within=0.5)
+        assert list(extra) == [p.pid], extra
+    finally:
+        p.kill()
+        p.wait(10)
+    assert _new_children(before) == {}
 
 
 def test_s5_real_worker_timeout_leaves_no_child(tmp_path):
@@ -442,5 +478,4 @@ def test_s5_real_worker_timeout_leaves_no_child(tmp_path):
     with pytest.raises(GeometryImportError):
         import_geometry(stp, limits=Limits(cad_timeout_s=0.05))
     assert time.monotonic() - t0 < 5.0
-    time.sleep(0.2)
-    assert _children() <= before
+    assert _new_children(before) == {}

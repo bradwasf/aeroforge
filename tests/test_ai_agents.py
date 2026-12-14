@@ -354,12 +354,16 @@ def test_cancel_kills_the_whole_process_tree(svc, fakes, provider):
 
 
 def test_wall_time_limit_times_out_and_kills(svc, fakes):
-    a = agent(svc, fakes, "claude", [{"spawn_sleeper": True}, {"sleep": 120}])
+    # The sleeper is started before the fake connects to the MCP server (issue #255): that
+    # start-up imports AeroForge and took 2.1 to 2.9 s of the 4 s limit on loaded Windows
+    # runners, so the limit could end the turn before the sleeper existed and nothing in the
+    # tree was left to check. Started first, it runs within about 0.7 s of the turn's start.
+    a = agent(svc, fakes, "claude", [{"sleep": 120}], before_mcp=[{"spawn_sleeper": True}])
     a.update_settings({"limits": {"max_wall_s": 4}}, by=a.svc.local_session())
     t0 = time.monotonic()
     ev = run_chat(a)
     assert errors(ev)[-1]["reason"] == "timeout" and time.monotonic() - t0 < 30
-    sleeper = fakes.wait_log("sleeper")["sleeper"]
+    sleeper = fakes.wait_log("sleeper", timeout=0)["sleeper"]  # started before the limit
     time.sleep(0.3)
     assert not alive(sleeper)
 
