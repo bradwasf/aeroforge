@@ -58,6 +58,27 @@ For the 19 points 4° ≤ θ ≤ 10°:
   halved (checked at the 2- and 5-bladed rotors at 4° and 10°).
 A model that misses any of these leaves the TN 626 xfails in place.
 
+Outcome (recorded after the run; the pre-registration above is unchanged)
+--------------------------------------------------------------------------
+The model fails. It overpredicts thrust far more than the uniform-inflow element: 17 of the 19
+points are outside the band, the worst is the 5-bladed rotor at 4° (1.676), the same rotor's
+torque at 4° is 1.155, and the core sensitivity is 2.7 % (limit 2 %). Discretization
+convergence is 0.45 % (limit 0.5 %). Two diagnostics (``DIAGNOSTICS``; added after the run,
+not candidates) locate the cause:
+
+* ``rigid_momentum``: the same lifting line with a rigid helical wake descending at the
+  momentum inflow √(C_T/2) and no contraction (finite blades, TN 626's own wake picture)
+  reproduces the element's pattern: 2 points outside (4 blades at 4°: 1.123; 5 blades at 4°:
+  1.172).
+* ``landgrebe_no_contraction``: Landgrebe's axial law without contraction already raises the
+  5-bladed rotor at 4° to 1.377, and the contraction takes it to 1.676.
+
+Landgrebe's slow descent before the first blade passage (k1 = −0.25 C_T/σ, about a quarter of
+the momentum rate at these loadings) and the contraction of the wake inboard of the tip both
+reduce the inflow at the outer blade, where most of the thrust is produced. On these
+untwisted rotors the measured wake geometry of other rotors therefore moves the prediction
+away from the TN 626 data, not toward it.
+
 Run (writes ``validation/results/rotor-tn626-prescribed-wake.json``)::
 
     uv run python validation/scripts/rotor_tn626_prescribed_wake.py
@@ -275,6 +296,27 @@ CORE_TOL = 0.02
 CONV_TOL = 0.005
 
 
+def _no_contraction(ct: float, sigma: float, blades: int) -> Wake:
+    w = landgrebe(ct, sigma, blades)
+    return Wake(w.z, lambda psi: np.ones_like(psi))
+
+
+#: Post-hoc diagnostics (not candidates): which part of the wake geometry moves the result.
+DIAGNOSTICS: dict[str, Callable[[float, float, int], Wake]] = {
+    "rigid_momentum": lambda ct, sigma, blades: rigid(math.sqrt(ct / 2.0)),
+    "landgrebe_no_contraction": _no_contraction,
+}
+
+
+def diagnostic_ct(name: str, theta_deg: float, blades: int) -> float:
+    sigma = blades * RT.KH_CHORD / (math.pi * RT.KH_RADIUS)
+    th = math.radians(theta_deg)
+    wk = DIAGNOSTICS[name]
+    return solve_ct(lambda r: np.full_like(r, th), sigma, blades, lambda c: wk(c, sigma, blades))[
+        "ct"
+    ]
+
+
 def run() -> dict[str, Any]:
     rows = RC.rows()
     for r in rows:
@@ -286,6 +328,8 @@ def run() -> dict[str, Any]:
             lo = pw_point(r["theta_deg"], r["blades"], CORE_LO)["ct"]
             hi = pw_point(r["theta_deg"], r["blades"], CORE_HI)["ct"]
             r["core_sensitivity"] = max(abs(lo / p["ct"] - 1.0), abs(hi / p["ct"] - 1.0))
+            for name in DIAGNOSTICS:
+                r[name] = diagnostic_ct(name, r["theta_deg"], r["blades"]) / r["ct_meas"]
         if (r["table"], r["theta_deg"]) in CONVERGENCE_POINTS:
             r["convergence"] = abs(pw_point(r["theta_deg"], r["blades"], FINE)["ct"] / p["ct"] - 1)
     a = [r for r in rows if r["asserted"]]
@@ -301,6 +345,17 @@ def run() -> dict[str, Any]:
     ]
     core = max(r["core_sensitivity"] for r in a)
     conv = max(r["convergence"] for r in rows if "convergence" in r)
+    diag = {
+        name: {
+            "max_abs_dev": max(abs(r[name] - 1.0) for r in a),
+            "outside": [
+                (r["blades"], r["theta_deg"], round(r[name], 3))
+                for r in a
+                if abs(r[name] - 1.0) > RT.R1_CT_TOL
+            ],
+        }
+        for name in DIAGNOSTICS
+    }
     return {
         "ct_tol": RT.R1_CT_TOL,
         "cq_band": RT.R1_CQ_BAND,
@@ -311,6 +366,7 @@ def run() -> dict[str, Any]:
         "core_sensitivity_max": core,
         "convergence_max": conv,
         "pass": not ct_out and not cq_out and core < CORE_TOL and conv < CONV_TOL,
+        "diagnostics": diag,
         "rows": rows,
     }
 
@@ -324,6 +380,8 @@ def main() -> int:
         f"core sensitivity {res['core_sensitivity_max']:.4f}  convergence "
         f"{res['convergence_max']:.4f}  pass {res['pass']}"
     )
+    for name, d in res["diagnostics"].items():
+        print(f"diagnostic {name}: outside {d['outside']}  max|ratio-1| {d['max_abs_dev']:.3f}")
     print("\nθ/σ   N  θ   C_T ratio  C_Q ratio  uniform")
     for r in sorted(res["rows"], key=lambda r: r["theta_over_sigma"]):
         print(

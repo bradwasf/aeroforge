@@ -14,6 +14,8 @@ Tolerances (fixed before the comparisons were run):
 Points outside these bands are strict xfails with the measured value: uniform momentum inflow
 with κ = 1 underpredicts the inflow at low θ/σ (bradwasf/aeroforge#177). Prandtl tip loss with the
 TN 626 section curve leaves one of them outside (tests/verify_dynamics_rotor_tn626_rootcause.py).
+A pre-registered prescribed-wake model with Landgrebe's hover wake geometry overpredicts more
+than the element (tests/verify_dynamics_rotor_tn626_prescribed_wake.py).
 """
 
 from __future__ import annotations
