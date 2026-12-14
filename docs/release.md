@@ -328,5 +328,6 @@ material, so each is the maintainer's own step, never an agent's:
    docs/design/component-manager.md §10 describes, the `cad` payload together with its
    corresponding-source artifact. Then check, from a release build, that
    `aeroforge components install cad` and a STEP export work.
-5. **Platform signing**, if certificates exist: sign the bundled interpreter with
-   `desktop/macos/runtime.entitlements` as above and re-check step 4 on the signed draft.
+5. **Platform signing**, if certificates exist: sign the app with
+   `scripts/release/macos_sign.py` (every Mach-O inside-out, the interpreter copies with
+   `desktop/macos/runtime.entitlements`; above) and re-check step 4 on the signed draft.
