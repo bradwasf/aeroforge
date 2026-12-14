@@ -336,6 +336,118 @@ def test_e5c_a_node_that_returns_leaving_a_child_running(tmp_path, same_session)
             os.kill(gc, signal.SIGKILL)
 
 
+def _kill_left(*paths: Path) -> None:
+    for path in paths:
+        try:
+            pid = int(path.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        if _alive(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("same_session", [False, True], ids=["own-session", "same-session"])
+def test_e5d_leftovers_are_killed_when_the_engine_sees_the_node_process_already_exited(
+        tmp_path, monkeypatch, same_session):
+    """Issue #186: the engine reads the node's messages only after the node process has
+    exited (forced here), so it finds no live node process whose tree it could kill."""
+    import aeroforge.graph.engine as engine_mod
+
+    pid_file = tmp_path / "gc.pid"
+    node_file = Path(str(pid_file) + ".node")
+    real = engine_mod._pipe_ready
+
+    def late(conn, timeout):
+        ready = real(conn, timeout)
+        if ready and node_file.exists() and node_file.read_text().strip():
+            node = int(node_file.read_text())
+            end = time.monotonic() + 20
+            while _alive(node) and time.monotonic() < end:
+                time.sleep(0.01)
+        return ready
+
+    monkeypatch.setattr(engine_mod, "_pipe_ready", late)
+    eng = _engine([NodeSpec("s", V.Spawner, settings={
+        "pid_file": str(pid_file), "hold_s": 60, "leave": True, "same_session": same_session})])
+    try:
+        rep = eng.run({})
+        assert rep.outcomes["s"] == "executed"
+        assert _gone([_pid(pid_file)], 3), "the node's child outlived the node"
+    finally:
+        _kill_left(pid_file, node_file)
+
+
+@pytest.mark.parametrize("how", ["orphan", "exit"])
+def test_e5e_the_node_process_group_is_killed_whatever_the_node_process_did(tmp_path, how):
+    """Issue #186: a grandchild that is no longer a descendant of the node process (its
+    parent exited first, or the node process itself exited without a result) is still in
+    the node's process group, and is killed with it."""
+    pid_file = tmp_path / "gc.pid"
+    eng = _engine([NodeSpec("s", V.Leaver, settings={"pid_file": str(pid_file), "how": how})])
+    try:
+        rep = eng.run({})
+        assert rep.outcomes["s"] == ("executed" if how == "orphan" else "failed")
+        assert _gone([_pid(pid_file)], 3), "a process left in the node's group outlived it"
+    finally:
+        _kill_left(pid_file, Path(str(pid_file) + ".node"))
+
+
+def test_e5f_an_interrupted_run_stops_its_process_nodes(tmp_path):
+    """A KeyboardInterrupt in the caller's thread (Ctrl-C) ends the run and its node processes
+    at once: they lead process groups of their own (issue #186), so a terminal's Ctrl-C
+    reaches only the engine's process."""
+    pid_file = tmp_path / "gc.pid"
+    node_file = Path(str(pid_file) + ".node")
+
+    def interrupt(ev):
+        if ev.kind == "started":
+            _pid(node_file)
+            raise KeyboardInterrupt
+
+    eng = _engine([NodeSpec("s", V.Spawner, settings={"pid_file": str(pid_file), "hold_s": 60,
+                                                       "same_session": True})],
+                  on_event=interrupt)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            eng.run({})
+        assert _gone([_pid(node_file), _pid(pid_file)], 5)
+    finally:
+        _kill_left(pid_file, node_file)
+
+
+ENGINE_SCRIPT = textwrap.dedent("""
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    import _verify_ge_nodes as V
+    from aeroforge.graph import AnalysisGraph, Engine, MemoryStore, NodeSpec
+    if __name__ == "__main__":
+        spec = NodeSpec("s", V.Spawner, settings={"pid_file": sys.argv[2], "hold_s": 60,
+                                                   "same_session": True})
+        Engine(AnalysisGraph([spec]), MemoryStore(), model_loader=None).run({})
+""")
+
+
+def test_e5g_node_processes_end_with_a_killed_engine_process(tmp_path):
+    """Issue #186: out of the engine's process group, a node process (and its group) still
+    ends when the engine's process is killed outright."""
+    pid_file = tmp_path / "gc.pid"
+    node_file = Path(str(pid_file) + ".node")
+    script = tmp_path / "engine_main.py"
+    script.write_text(ENGINE_SCRIPT)
+    proc = subprocess.Popen([PY, str(script), str(TESTS), str(pid_file)])
+    try:
+        node, gc = _pid(node_file), _pid(pid_file)
+        assert os.getpgid(node) == node and os.getpgid(gc) == node
+        proc.kill()
+        proc.wait(10)
+        assert _gone([node, gc], 5)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(10)
+        _kill_left(pid_file, node_file)
+
+
 # --- R: the solver subprocess runner -------------------------------------------------------------
 from aeroforge.solvers.execution import (  # noqa: E402
     CancelToken,

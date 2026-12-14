@@ -44,6 +44,11 @@ no such mode bits, so neither `init-token` nor the client checks them there: the
 on its directory's ACL. Keep it under your own profile (for example in `%LOCALAPPDATA%`), not
 in a shared directory.
 
+`init-token` creates a missing directory for the file owner-only (0700 on POSIX). It leaves the
+mode of a `--token-file` directory that already exists alone, and refuses one that other users
+can write to without the sticky bit (they could replace the token file). The default directory,
+`<state dir>/worker`, is AeroForge's own and is kept at 0700.
+
 ## What the worker checks before it runs anything
 
 | Check | Error code |

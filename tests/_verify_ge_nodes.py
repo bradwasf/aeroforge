@@ -286,6 +286,36 @@ class Spawner(AnalysisNode):
         return SpawnOut(n=2.0)
 
 
+class Leaver(AnalysisNode):
+    """Leaves a grandchild in its own process group that the engine can no longer find as one
+    of its descendants (issue #186). ``how``: ``"orphan"`` starts it through an intermediate
+    process that exits at once (the grandchild is re-parented), then returns; ``"exit"``
+    starts it directly, then ends the node process with ``os._exit(0)`` (no result)."""
+
+    type_id = "verify.ge.leaver"
+    version = "1"
+    executor = "process"
+    produces = SpawnOut
+
+    def run(self, ctx: NodeContext) -> SpawnOut:
+        s = ctx.settings
+        with open(s["pid_file"] + ".node", "w") as f:
+            f.write(str(os.getpid()))
+        if s["how"] == "orphan":
+            starter = ("import subprocess, sys\n"
+                       "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], '1', "
+                       "'60'])\n")
+            subprocess.run([sys.executable, "-c", starter, _HOLDER, s["pid_file"]], check=True)
+            deadline = time.monotonic() + 30
+            while not (os.path.exists(s["pid_file"]) and open(s["pid_file"]).read().strip()):
+                if time.monotonic() > deadline:
+                    break
+                time.sleep(0.01)
+            return SpawnOut(n=1.0)
+        start_holder(s["pid_file"], 1, 60, False)
+        os._exit(0)
+
+
 class Burner(AnalysisNode):
     """Burns user CPU time for ``seconds`` (thread executor: limits move it to a process)."""
 

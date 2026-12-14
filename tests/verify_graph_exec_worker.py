@@ -201,18 +201,40 @@ def test_w1b_an_empty_token_file_is_refused(tmp_path):
         read_token_file(p)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "issue #186: init-token chmods the parent directory of --token-file to 0700 even when that directory "
-    "already existed and was not created by it (server.security.write_token_file); a token "
-    "written into a project or home directory changes that directory's permissions"))
+def _init_token(token_file: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-m", "aeroforge.worker", "init-token", "--token-file",
+                           str(token_file)], capture_output=True, text=True, env=ENV, timeout=60)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits")
 def test_w1c_init_token_leaves_an_existing_directory_mode_alone(tmp_path):
+    # issue #186: a --token-file directory that already exists keeps its mode
     d = tmp_path / "mine"
     d.mkdir()
     d.chmod(0o755)
-    r = subprocess.run([sys.executable, "-m", "aeroforge.worker", "init-token", "--token-file",
-                        str(d / "tok")], capture_output=True, text=True, env=ENV, timeout=60)
+    r = _init_token(d / "tok")
     assert r.returncode == 0, r.stderr
     assert stat.S_IMODE(d.stat().st_mode) == 0o755
+    assert stat.S_IMODE((d / "tok").stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX mode bits")
+def test_w1d_init_token_refuses_a_directory_others_can_write_and_creates_its_own_0700(tmp_path):
+    # issue #186: never a token file another user could replace; a directory created for it
+    # is owner-only; a sticky shared directory (as /tmp) is accepted
+    d = tmp_path / "shared"
+    d.mkdir()
+    d.chmod(0o777)
+    r = _init_token(d / "tok")
+    assert r.returncode == 2 and "writable by other users" in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr and not (d / "tok").exists()
+    assert stat.S_IMODE(d.stat().st_mode) == 0o777
+    d.chmod(0o1777)
+    assert _init_token(d / "tok").returncode == 0
+    assert stat.S_IMODE(d.stat().st_mode) == 0o1777
+    new = tmp_path / "new" / "dir"
+    assert _init_token(new / "tok").returncode == 0
+    assert stat.S_IMODE(new.stat().st_mode) == 0o700
 
 
 # --- malformed input --------------------------------------------------------------------

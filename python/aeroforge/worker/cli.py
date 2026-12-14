@@ -54,7 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "init-token":
         from aeroforge.server.security import new_token, write_token_file
 
-        write_token_file(token_file, new_token())
+        try:  # a --token-file directory keeps its mode (issue #186)
+            write_token_file(token_file, new_token(), private_dir=a.token_file is None)
+        except OSError as e:
+            print(f"aeroforge-worker: cannot write the token file: {e}", file=sys.stderr)
+            return 2
         print(f"aeroforge-worker: wrote a new token to {token_file} (mode 0600)")
         return 0
     from aeroforge.worker.client import read_token_file

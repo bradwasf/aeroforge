@@ -433,6 +433,28 @@ def test_token_file_is_owner_only_from_creation_even_with_umask_0(tmp_path):
     assert path.read_text().strip() == "t0k"
 
 
+@pytest.mark.skipif(not POSIX, reason="POSIX mode bits (Windows relies on the profile ACL)")
+def test_token_file_keeps_aeroforges_own_directory_owner_only(tmp_path):
+    # issue #186: the state directory's server/ is AeroForge's own: made 0700 even if it
+    # existed with another mode; a directory the caller chose keeps its mode
+    path = token_file(47665, tmp_path / "state")
+    path.parent.mkdir(parents=True, mode=0o755)
+    path.parent.chmod(0o755)
+    write_token_file(path, "t0k")
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    mine.chmod(0o750)
+    write_token_file(mine / "tok", "t0k", private_dir=False)
+    assert mine.stat().st_mode & 0o777 == 0o750
+    assert (mine / "tok").stat().st_mode & 0o777 == 0o600
+    mine.chmod(0o770)
+    with pytest.raises(PermissionError, match="writable by other users"):
+        write_token_file(mine / "tok", "t0k", private_dir=False)
+    assert (mine / "tok").read_text().strip() == "t0k"  # the previous file is left alone
+    mine.chmod(0o700)
+
+
 @pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
 def test_token_file_never_writes_through_a_planted_symlink(tmp_path):
     victim = tmp_path / "victim"
