@@ -5,13 +5,17 @@ Independent implementation: VTK (``vtkSTLReader``, ``vtkOBJReader``, ``vtkGLTFRe
 dependency of cadquery-ocp; no AeroForge code uses it, so it is an independent reader and an
 independent area/volume implementation. Skipped when VTK is not installed.
 
-Pre-registered tolerances:
+Tolerances:
 
 * B3a (writers): triangle counts equal; every point VTK reads is an AeroForge vertex (mapped by
   the documented glTF frame for GLB) within half a float32 ulp at the largest coordinate
   (STL, GLB) or 5e-9·max(|x|, 1) (OBJ, 9 significant digits).
 * B3b (properties): VTK's SurfaceArea/Volume of the OBJ file vs AeroForge's in-memory mesh:
   rel 1e-7 (9-digit rounding); AeroForge's formulas on VTK's points vs VTK: rel 1e-10.
+* B3d (STL/GLB connectivity): VTK's SurfaceArea/Volume of the STL and GLB it reads back vs
+  AeroForge's area and volume, within the float32 rounding bound: |ΔA| ≤ √3·δ·Σ perimeter/2,
+  |ΔV| ≤ √3·δ·A (δ = half a float32 ulp at the largest coordinate; coincident vertices round
+  identically, so the rounded surface stays closed), × 1.01, plus 1e-12 relative.
 * B3c (topology): no boundary or non-manifold edge on closed meshes; on an open mesh,
   AeroForge's boundary-edge count equals VTK's.
 * B4 (reference import of files written here, not by AeroForge): STL/OBJ area and volume rel
@@ -41,6 +45,7 @@ from aeroforge.testing import example_aircraft, example_multirotor_dict
 vtk_io = pytest.importorskip("vtkmodules.vtkIOGeometry")
 vtk_core = pytest.importorskip("vtkmodules.vtkFiltersCore")
 vtk_geom = pytest.importorskip("vtkmodules.vtkFiltersGeometry")
+vtk_dm = pytest.importorskip("vtkmodules.vtkCommonDataModel")
 
 F32_HALF_ULP = 2.0**-24
 # documented +Y-up (glTF) → structural map: x_s = −z_g, y_s = −x_g, z_s = y_g
@@ -73,7 +78,12 @@ def _vtk_read(path: Path):
     t.PassLinesOff()
     t.PassVertsOff()
     t.Update()
-    return t.GetOutput()
+    # keep the triangles only: a glTF LINE_STRIP (AeroForge's LE/TE/hinge polylines) can survive
+    # as a cell, and vtkMassProperties then returns a wrong Volume
+    tri = vtk_dm.vtkPolyData()
+    tri.SetPoints(t.GetOutput().GetPoints())
+    tri.SetPolys(t.GetOutput().GetPolys())
+    return tri
 
 
 def _vtk_arrays(pd) -> tuple[np.ndarray, np.ndarray]:
@@ -232,6 +242,34 @@ def test_b3a_writers_read_back_by_vtk(built, tmp_path):
         )
         assert len(tri) == mesh.n_triangles, fn
         assert dev <= tol, fn
+
+
+def test_b3d_stl_and_glb_area_and_volume_against_vtk(built, tmp_path):
+    """Triangle connectivity of the STL and GLB writers, through the properties VTK computes."""
+    name, _ac, mesh, props = built
+    v, t = mesh.vertices, mesh.triangles
+    delta = F32_HALF_ULP * float(np.abs(v).max())
+    p = v[t]
+    perim = (
+        np.linalg.norm(p[:, 1] - p[:, 0], axis=1)
+        + np.linalg.norm(p[:, 2] - p[:, 1], axis=1)
+        + np.linalg.norm(p[:, 0] - p[:, 2], axis=1)
+    )
+    area_af = mesh.area()
+    tol_a = math.sqrt(3.0) * delta * float(perim.sum()) / 2.0 * 1.01 + 1e-12 * area_af
+    all_closed = all(pr.volume is not None for pr in props)
+    vol_af = math.fsum(pr.volume for pr in props) if all_closed else None
+    tol_v = math.sqrt(3.0) * delta * area_af * 1.01 + (1e-12 * abs(vol_af) if all_closed else 0.0)
+    for fn, data in (("m.stl", stl_bytes(mesh)), ("m.glb", glb_bytes(mesh))):
+        (tmp_path / fn).write_bytes(data)
+        a_vtk, v_vtk = _vtk_mass(_vtk_read(tmp_path / fn))
+        msg = f"B3d {name} {fn}: area AF {area_af:.12g} VTK {a_vtk:.12g} (|d| {abs(a_vtk - area_af):.2e}, tol {tol_a:.2e})"
+        if all_closed:
+            msg += f"; volume AF {vol_af:.12g} VTK {v_vtk:.12g} (|d| {abs(v_vtk - vol_af):.2e}, tol {tol_v:.2e})"
+        print(msg)
+        assert abs(a_vtk - area_af) <= tol_a, fn
+        if all_closed:
+            assert abs(v_vtk - vol_af) <= tol_v, fn
 
 
 def test_b3b_area_and_volume_against_vtk_mass_properties(built, tmp_path):

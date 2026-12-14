@@ -19,7 +19,7 @@ Scope (OpenVSP conventions established before the comparison):
   degree-7 piecewise polynomial; its deviation from the NACA equations (up to 6.1e-6 c on these
   sections) sets the tolerances below.
 
-Pre-registered tolerances:
+Tolerances:
 
 * B1 (wetted area and volume of the whole wing, each code Richardson-extrapolated from its two
   finest levels, p = 2): relative difference ≤ 1.5e-4 (perimeter × 6.1e-6 c / section area).
@@ -27,6 +27,11 @@ Pre-registered tolerances:
   be meaningful.
 * B1a (section shape): every OpenVSP surface point within 1e-5 c of the AeroForge NACA polygon
   (4000 cosine intervals) placed in the documented section frame.
+* B1b (lofted rings): every OpenVSP surface point of every cross-section within 1e-5 c of
+  AeroForge's own lofted ring (``Mesh.sections``, 400 airfoil intervals) at that station: the
+  OpenVSP section fit (6.1e-6 c) plus the ring's chord sag (≈ 1e-6 c). This fixes the section
+  orientation (an upside-down cambered section is ≥ 4e-2 c away), which areas and volumes do
+  not.
 * B2 (span, planform area, MAC, aspect ratio): 1e-12 relative against OpenVSP, AeroSandbox and
   the closed-form trapezoid values.
 """
@@ -51,8 +56,10 @@ DATA = Path(__file__).parent / "data" / "geometry_benchmark"
 ORACLE = DATA / "openvsp_wings.json"
 SCRIPT = Path(__file__).parents[1] / "validation" / "scripts" / "geometry_openvsp_oracle.vspscript"
 
+_MAC_VSPSCRIPT = "/Applications/OpenVSP.app/Contents/Resources/vspscript"
 TOL_B1 = 1.5e-4
 TOL_B1A = 1e-5
+TOL_B1B = 1e-5
 TOL_B2 = 1e-12
 ORDER_BAND = (1.8, 2.2)
 
@@ -191,7 +198,7 @@ def _section_polygon(code: str) -> np.ndarray:
 def _dist_to_polyline(pts: np.ndarray, poly: np.ndarray) -> np.ndarray:
     a, b = poly[:-1], poly[1:]
     ab = b - a
-    l2 = (ab * ab).sum(1)
+    l2 = np.maximum((ab * ab).sum(1), 1e-300)
     out = np.empty(len(pts))
     for i, q in enumerate(pts):
         t = np.clip(((q - a) * ab).sum(1) / l2, 0.0, 1.0)
@@ -212,6 +219,24 @@ def test_b1a_section_shape_matches_openvsp_four_series(oracle, name):
         worst = max(worst, float(d.max()), float(np.abs(off).max()) / c)
     print(f"B1a {name}: max distance {worst:.3e} c")
     assert worst <= TOL_B1A
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_b1b_lofted_rings_match_openvsp_sections(oracle, name):
+    case = CASES[name]
+    mesh = build_mesh(_aircraft(case), MeshSettings(airfoil_intervals=400))
+    rings = [r for ss in mesh.sections if ss.component == "w" for r in ss.rings]
+    assert rings
+    les = np.array([r[np.argmin(r[:, 0])] for r in rings])
+    worst = 0.0
+    for ring, (le, c, _, _) in zip(oracle[name]["rings"], case["rings"], strict=True):
+        k = int(np.argmin(np.linalg.norm(les - np.asarray(le, dtype=float), axis=1)))
+        af = rings[k]
+        closed = np.vstack([af, af[:1]])  # Selig ring closed by the TE base
+        d = _dist_to_polyline(np.asarray(ring), closed) / c
+        worst = max(worst, float(d.max()))
+    print(f"B1b {name}: max distance {worst:.3e} c")
+    assert worst <= TOL_B1B
 
 
 def _asb_wing(case: dict):
@@ -272,6 +297,8 @@ def test_b2_planform_against_openvsp_aerosandbox_and_closed_form(oracle, name):
 def test_oracle_file_regenerates_with_openvsp(tmp_path):
     """Re-run the OpenVSP script and compare every number with the committed oracle file."""
     exe = os.environ.get("AEROFORGE_VSPSCRIPT") or shutil.which("vspscript")
+    if not exe and Path(_MAC_VSPSCRIPT).is_file():
+        exe = _MAC_VSPSCRIPT
     if not exe:
         pytest.skip("OpenVSP vspscript not installed (AEROFORGE_VSPSCRIPT)")
     # vspscript's exit status is not an error indicator (it returns non-zero after a normal run)
