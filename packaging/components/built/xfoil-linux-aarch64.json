@@ -41,11 +41,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-14T21:09:32Z",
+ "built_at": "2026-12-14T22:06:23Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "07392f10460f124ff64ca27b460857a431276a9ed6b6b3860c3841873cf0114b",
+  "policy_sha256": "8572c96994f0f995a7beac295aebfc06614331aa97a0a7fef009b9569bb4bea6",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; see the ecosystem \"external\" xfoil entry). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py and recorded in the packaging/components/built/xfoil-*.json fragments); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB. Under AeroForge's licence policy (the published-licence rule), everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT, whose comment cites Numerical Recipes, is covered by XFOIL's published licence.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -69,13 +69,13 @@
   "facts": {
    "binary_sha256": "ab131ca77b9c7c58afb075fa066b8f210c8af71e73772a0d1d40ccd8c93f5f0b",
    "binary_size": 1292280,
-   "build_seconds": 4.1,
+   "build_seconds": 3.0,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffbc1bc000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffbc0c0000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffbbf00000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffbc170000)"
+    "linux-vdso.so.1 (0x0000ffffbf4dc000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffbf3f0000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffbf230000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffbf4a0000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",

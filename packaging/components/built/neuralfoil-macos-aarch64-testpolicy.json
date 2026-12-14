@@ -15,11 +15,11 @@
    "size": 78745600
   }
  ],
- "built_at": "2026-12-14T21:07:32Z",
+ "built_at": "2026-12-14T22:06:57Z",
  "component": "neuralfoil",
  "licence": {
   "expression": "Apache-2.0 AND (Apache-2.0 OR BSD-2-Clause) AND BSD-3-Clause AND LGPL-3.0-or-later AND (LicenseRef-Matplotlib AND OFL-1.1 AND LicenseRef-BaKoMa-Fonts AND Apache-2.0 AND Bitstream-Charter AND (FTL OR GPL-2.0-or-later) AND MIT-Modern-Variant AND CC0-1.0 AND MIT AND Qhull AND LicenseRef-Gist-Yorick AND Bitstream-Vera AND LicenseRef-Arev-Fonts AND LicenseRef-Public-Domain) AND MIT AND MIT-CMU AND (MPL-2.0 AND MIT)",
-  "policy_sha256": "07392f10460f124ff64ca27b460857a431276a9ed6b6b3860c3841873cf0114b",
+  "policy_sha256": "8572c96994f0f995a7beac295aebfc06614331aa97a0a7fef009b9569bb4bea6",
   "reasons": [
    "AeroSandbox 4.2.10: pass (MIT)",
    "casadi 3.8.2: pass (LGPL-3.0-or-later)",
@@ -984,7 +984,7 @@
    }
   },
   "facts": {
-   "install_seconds": 2.1,
+   "install_seconds": 1.4,
    "modified_wheels": [
     "aerosandbox-4.2.10-py3-none-any.whl",
     "casadi-3.8.2-cp311-abi3-macosx_11_0_arm64.whl",

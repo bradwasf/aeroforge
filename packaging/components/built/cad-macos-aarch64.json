@@ -26,11 +26,11 @@
    "tree_sha256": "1e4637cd0b4cc4084265b69477f345eac5c8b5356d5a6971ce2c89ac850b8c3a"
   }
  ],
- "built_at": "2026-12-14T21:08:19Z",
+ "built_at": "2026-12-14T22:07:38Z",
  "component": "cad",
  "licence": {
   "expression": "Apache-2.0 AND BSD-3-Clause",
-  "policy_sha256": "07392f10460f124ff64ca27b460857a431276a9ed6b6b3860c3841873cf0114b",
+  "policy_sha256": "8572c96994f0f995a7beac295aebfc06614331aa97a0a7fef009b9569bb4bea6",
   "reasons": [
    "cadquery-ocp 8.0.1.1.0: accepted (Apache-2.0)",
    "cadquery-ocp-proxy 8.0.1.1.0: pass (Apache-2.0)",
@@ -207,7 +207,7 @@
    }
   },
   "facts": {
-   "install_seconds": 2.5,
+   "install_seconds": 2.0,
    "modified_wheels": [],
    "notices": {
     "bytes": 860180,
