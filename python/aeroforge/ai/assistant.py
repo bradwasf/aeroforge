@@ -361,7 +361,7 @@ class Assistant:
             sess = None
         st = statuses.get(pid) if pid else None
         if st is not None and st.usable and _binary_changed(st):
-            # R2-F1: detection is reused for STATUS_TTL_S; a binary replaced (or a PATH
+            # detection is reused for STATUS_TTL_S; a binary replaced (or a PATH
             # symlink re-pointed) since then must not run under the old consent or the old
             # hardening probes. Re-detect now, and judge the provider again.
             self.refresh()
@@ -531,7 +531,7 @@ def _binary_changed(st: ProviderStatus) -> bool:
 
 
 def not_ready_message(statuses: Mapping[str, ProviderStatus]) -> str:
-    """Why no provider can be used: "not found" only when nothing was found (AI-D11)."""
+    """Why no provider can be used: "not found" only when nothing was found."""
     found = [s for s in statuses.values() if s.found]
     if not found:
         return NOT_CONNECTED

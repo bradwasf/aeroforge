@@ -3,7 +3,7 @@
 //! only plain `[f64; 3]` arithmetic (no nalgebra, no `aeroforge_core::rotation`).
 //!
 //! Sources of the equations. The verifier did NOT have the textbooks open; every relation below
-//! is re-derived from first principles in `validation/reports/dynamics-verification.md` §2, and
+//! is re-derived from first principles, and
 //! the textbook names only indicate where the same standard result is found:
 //! * Flat-Earth rigid-body equations in body axes (Newton–Euler in a rotating frame):
 //!   `v̇ = F/m + C_bn g − ω×v`, `J ω̇ = M − ω×(Jω)`, `ṗ = C_nb v`, `q̇ = ½ q ⊗ (0, ω)`
@@ -252,7 +252,7 @@ pub fn bemt(
     let vt = omega * radius;
     let lc = v_c / vt;
     let te = theta0 / 3.0 + twist / 4.0;
-    // IMPLEMENTER CHANGE (R3 resolution, §11): the condition `te <= 0.0 ||` was removed. For
+    // IMPLEMENTER CHANGE (R3 resolution): the condition `te <= 0.0 ||` was removed. For
     // te ≤ 0 < te − λc/2 (descent only) the re-check verifier's `descent_ct_lambda` below has
     // the unique positive-thrust solution (finding R3, test RC-R10), which the crate now returns.
     if te - lc / 2.0 <= 0.0 {
@@ -276,7 +276,7 @@ pub fn bemt(
     }
     let mut lam = 0.5 * (lo + hi);
     let mut ct = sigma * a / 2.0 * (te - lam / 2.0);
-    // RE-CHECK VERIFIER (2026-12-10; validation/reports/dynamics-verification.md §10). The
+    // RE-CHECK VERIFIER (2026-12-10). The
     // implementer's extension of this branch was removed and replaced by the re-check
     // verifier's own descent solver, `descent_ct_lambda`, written from [JOHNSON2004] as read
     // by the re-check verifier (not from the crate). It covers the whole descent range
@@ -342,11 +342,11 @@ pub fn descent_ct_lambda(sa: f64, te: f64, lc: f64) -> (f64, f64) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// IMPLEMENTER ADDITION (R2 resolution, 2026-12-10; validation/reports/dynamics-verification.md
-// §11). Written by the implementer, NOT by a verifier, so it is not independent of the
-// implementer; it is independent of the crate's *algorithm*, and should be re-checked by the
-// next reviewer. Edgewise (forward-flight) reference used by `ref_rhs` when the hub has an
-// in-plane velocity; the axial path above (the verifiers' code) is unchanged.
+// IMPLEMENTER ADDITION (R2 resolution, 2026-12-10). Written by the implementer, NOT by a verifier,
+// so it is not independent of the implementer; it is independent of the crate's *algorithm*,
+// and should be re-checked by the next reviewer. Edgewise (forward-flight) reference used by
+// `ref_rhs` when the hub has an in-plane velocity; the axial path above (the
+// verifiers' code) is unchanged.
 // * Blade-element thrust by numerical quadrature (not the crate's closed form): C_T(λ) =
 //   (σa/2)·mean_ψ ∫₀¹ [θ(r)(r + μ sin ψ)² − λ(r + μ sin ψ)] dr, 3-point Gauss–Legendre in r
 //   (exact for the cubic integrand) and the 8-point rectangle rule in ψ (exact for the
@@ -650,7 +650,7 @@ pub fn ref_rhs(spec: &ModelSpec, env: &dyn Environment, x: &[f64], u: &[f64]) ->
                 let th0 = getp(&rs.collective, &names, u);
                 let vhub = add(vr, cross(w, r));
                 let vc = dot(vhub, ub);
-                // IMPLEMENTER CHANGE (R2 resolution, §11): edgewise speed passed to `bemt_ff`
+                // IMPLEMENTER CHANGE (R2 resolution): edgewise speed passed to `bemt_ff`
                 let ve = norm(sub(vhub, scl(ub, vc)));
                 let (t, _vi, _p, qq) = bemt_ff(
                     atm.density,

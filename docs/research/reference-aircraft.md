@@ -69,7 +69,7 @@ same data is common (unverified here).
 - Not read: Seckel & Morris, FAA-RD-71-6 (DTIC returns HTTP 403 to automated access). The FAA A-782
   spec was also not obtained.
 
-### Gaps to close before claiming "benchmark validated"
+### Data gaps
 1. Production-Navion performance and limits (A-782, or another public government source).
 2. Fuselage geometry (stations and cross-sections). The sources give only three-view drawings
    (Teper Fig. X-1, Shivers Fig. 2). Scaling from a drawing is an estimate and must be labelled as one.

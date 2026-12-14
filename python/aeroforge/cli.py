@@ -24,8 +24,8 @@ __all__ = ["main"]
 def _say(*args: Any, file: Any = None, sep: str = " ", flush: bool = False,
          multiline: bool = False) -> None:
     """``print`` for terminal output that may carry project text (names, paths, values,
-    error messages): control characters are escaped (O15, ``aeroforge.textsafe``), newlines
-    too, so a field cannot forge a second row (RW20). ``multiline`` keeps newlines, only for
+    error messages): control characters are escaped (``aeroforge.textsafe``), newlines
+    too, so a field cannot forge a second row. ``multiline`` keeps newlines, only for
     ``json.dumps`` output, whose strings already escape theirs."""
     print(printable(sep.join(str(a) for a in args), newlines=multiline), file=file, flush=flush)
 
@@ -266,7 +266,7 @@ def _open_ui(port: int, state_dir: Path | None) -> int:
 
     The page targets the origin the server recorded (``ui-origin-<port>``). Without that file
     it refuses (exit 2) instead of guessing a default origin: a guess could hand the code to
-    whatever process holds that port (RW7)."""
+    whatever process holds that port."""
     import os
     import webbrowser
 
@@ -436,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.json:
                 _print(out, True)
             for pr in [] if a.json else out:
-                if "error" in pr:  # RW35: an unreadable project says so, with its reason
+                if "error" in pr:  # an unreadable project says so, with its reason
                     _say(f"{pr['id']:24} unreadable: {pr['error']}")
                     continue
                 _say(f"{pr['id']:24} {pr.get('name', '')!s:30} head={str(pr.get('head'))[:12]} ({pr.get('head_status')})")
@@ -533,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except (ProjectWriteError, RevisionUnreadableError, RevisionNotFoundError,
             LogIntegrityError, ApprovalIntegrityError) as e:
-        # the same codes and messages as the HTTP API and MCP (RW22, RW27, RW31-RW34)
+        # the same codes and messages as the HTTP API and MCP
         typed = from_store_error(e)
         assert typed is not None
         _say(f"aeroforge: {typed.code}: {typed.message}", file=sys.stderr)

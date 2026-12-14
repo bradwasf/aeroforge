@@ -11,7 +11,7 @@ needed and not used (it additionally pulls numba, casadi and trame).
 Method: the same loft rings that build the triangle mesh (:class:`~aeroforge.geometry.mesh.SectionSet`)
 are turned into section wires and joined with ``BRepOffsetAPI_ThruSections`` (ruled, i.e.
 linear between consecutive rings, solid). At a trimmed wing joint the step face is the
-exposed area D₁ △ D₂, as in the mesh (verification R5-G3): the panels on either side are
+exposed area D₁ △ D₂, as in the mesh: the panels on either side are
 lofted as open shells, the planar faces bounded by the two crossings C₁ and C₂ are cut
 against each other in the joint plane, and all faces are sewn into one solid
 (:class:`CadStepFaceWarning` and the ruled strip if that fails). Airfoil rings become one interpolating B-spline
@@ -26,7 +26,7 @@ from the local store (never downloads); if there is none it is False and :func:`
 raises :class:`CadUnavailableError`, a typed
 :class:`~aeroforge.optional.ComponentRequiredError` that offers the installation.
 
-Invalid shells (verification R5-G4): a wing the mesh reports as an invalid shell
+Invalid shells: a wing the mesh reports as an invalid shell
 (``self_intersecting`` or ``mitre_invalid``; :func:`~aeroforge.geometry.properties.invalid_shell_reason`)
 is not exported by default: :func:`build_solids` and :func:`write_step` raise
 :class:`InvalidShellError`. With ``allow_invalid=True`` they export it and emit an
@@ -161,7 +161,7 @@ _SEW_TOL = 1e-6  # m: the ThruSections tolerance; edges of one curve meet within
 
 
 def _stepped_solid(ss: SectionSet, tol: float) -> Any:
-    """Solid of an airfoil shell with step faces (verification R5-G3): each run of rings
+    """Solid of an airfoil shell with step faces: each run of rings
     between two joints is lofted (ruled) as an open shell; the two end rings get planar caps;
     at each joint the planar faces bounded by C₁ and C₂ are cut against each other in their
     plane (D₁ minus D₂ and D₂ minus D₁, the exposed area the mesh triangulates); everything is sewn

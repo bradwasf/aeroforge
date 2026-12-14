@@ -64,11 +64,11 @@ class CheckSettings:
     such a "gap" is far more often a misread file (a numeric name line taken as the first
     point) than a real base. ``None`` disables the check for very blunt sections."""
     max_end_wedge_ratio: float | None = 1.6
-    """Backwards-section *heuristic* (:func:`backwards_verdict`; VA-3, VB-4). Rule B refuses
+    """Backwards-section *heuristic* (:func:`backwards_verdict`). Rule B refuses
     (``backwards_section``) when the end-wedge ratio w_TE/w_far (:func:`end_wedges`) is at or
     above this value and the section is not a constant-thickness plate; a reading whose ratio
     is ≤ 1/this value is clearly forward (its opposite would be refused), so it is not warned.
-    Measured (fix rounds 2 and 3 of PR #41, ``validation/cross_checks/
+    Measured (PR #41, ``validation/cross_checks/
     airfoil_backwards_rates.py``, 1 707 forward and 3 414 backward files of NACA 4/5-digit,
     NACA 6/6A, modified 4-digit, 16-series, CST, PARSEC, Kármán–Trefftz, flatback and plate
     sections): forward non-plate sections give ≤ 0.887 (fore-aft symmetric shapes 1.0);
@@ -113,7 +113,7 @@ class GeometryProperties:
     x_max_camber_defined: bool = True
     """False when |max camber| ≤ :data:`CAMBER_RESOLUTION`: the position of a camber that small
     is discretisation noise (a symmetric section repanelled to an even node count has
-    |camber| ~1e-6 at an arbitrary x, VA-12), so ``x_max_camber`` is reported as 0."""
+    |camber| ~1e-6 at an arbitrary x), so ``x_max_camber`` is reported as 0."""
 
     def to_dict(self) -> dict[str, Any]:
         return jsonable(asdict(self))
@@ -367,13 +367,13 @@ def le_radius_fit(coords: np.ndarray, le: LeadingEdge) -> float | None:
     Why not the spline's curvature: a NACA-type nose y = a√x + b x + … inverts to
     x(y) = y²/a² − (2b/a⁴)|y|³ + …, whose third derivative jumps at the LE. Every smooth
     interpolant is biased by that kink at first order in the node spacing h; the arc-length
-    spline's bias is larger and of either sign (VA-11). For this stencil the bias is
+    spline's bias is larger and of either sign. For this stencil the bias is
     G·|b/a|·h/a, G the interpolant's second derivative at the kink for |y|³ with the largest
     gap of the stencil as unit: 6/5 with the LE on the centre node, up to 20791/11520 = 1.8048
-    with the LE half-way between nodes (the supremum over all 7-node stencils, VB-1), i.e.
+    with the LE half-way between nodes (the supremum over all 7-node stencils), i.e.
     ≤ 0.766·h/√(2r) for the NACA 4/5-digit nose (b/a = −0.126/0.2969). It has the sign of b:
-    an underestimate of the radius for b < 0 (NACA-type noses), an overestimate for b > 0
-    (VC-4); the smooth-nose (circle) error is ≤ 1.42e-3 for h/r ≤ 0.2.
+    an underestimate of the radius for b < 0 (NACA-type noses), an overestimate for b > 0;
+    the smooth-nose (circle) error is ≤ 1.42e-3 for h/r ≤ 0.2.
     Derivation and measurements: ``docs/modules/airfoil-import.md`` (LE radius).
 
     Returns ``None`` (caller falls back to the spline) when the stencil does not fit in the
@@ -411,7 +411,7 @@ def le_kink_ratio(coords: np.ndarray, le: LeadingEdge, radius: float) -> float |
     """Estimate of the nose ratio |b/a| (nose y = a√x + b·x + …) from the 7-node stencil of
     :func:`le_radius_fit`: the |y|³ coefficient β of the interpolant in the basis
     1, y, …, y⁵, |y|³ (chord frame, origin at the spline LE) gives |b/a| = |β|·a³/2 with
-    a = √(2·radius). Measured against the exact value (round 2 of PR #41): 0.38–0.423 on
+    a = √(2·radius). Measured against the exact value: 0.38–0.423 on
     NACA 00xx noses (exact 0.4244), 0.79–2.2 on modified-4-digit-type noses (exact 0.8–2.2),
     < 0.002 on ellipses (0). On cambered noses the camber's odd terms enter β, so there it is
     a plausibility check only (0–0.54 on NACA 2412–23021). ``None`` when the stencil does not
@@ -494,7 +494,7 @@ def end_wedges(coords: np.ndarray) -> tuple[float, float]:
     from its own end point, so the gap does not count; at the far end, an adjacent segment
     that runs across the chord direction (steepness |Δ·ĉ|/|Δ| < 0.5 and less than half of the
     other side's) is taken as a gap in the same way. A trailing edge is a wedge or a cut and
-    the leading edge is round, so for most airfoils the first angle is the smaller (VA-3); a
+    the leading edge is round, so for most airfoils the first angle is the smaller; a
     heuristic, see :func:`backwards_verdict`."""
     p = np.asarray(coords, dtype=float)
     length = END_WEDGE_ARC * 0.5 * float(np.sum(np.hypot(*np.diff(p, axis=0).T)))
@@ -511,7 +511,7 @@ END_LOCAL_ARC = 0.002
 #: 90° leaves a 32° margin; backward far ends (real trailing edges) ≤ 58°.
 ROUND_END_DEG = 90.0
 WEDGE_END_DEG = 60.0
-#: A section reads as the same airfoil either way round (VC-2) only when its closed contour
+#: A section reads as the same airfoil either way round only when its closed contour
 #: coincides with both its mirror image x → 1 − x and its 180° rotation within this distance
 #: (chord units, normalised frame): far below any visible difference, above the rounding of
 #: 6-decimal files (5e-7).
@@ -581,7 +581,7 @@ def _contour_distance(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def orientation_invariant(coords: np.ndarray) -> tuple[bool, float]:
-    """Does the normalised section read as the same airfoil either way round (VC-2)?
+    """Does the normalised section read as the same airfoil either way round?
 
     True when the trailing edge is closed and the closed contour coincides with its mirror
     image (1 − x, y) and with its 180° rotation (1 − x, −y) within :data:`ORIENTATION_TOL`,
@@ -616,7 +616,7 @@ def backwards_verdict(coords: np.ndarray, le_index: int, settings: CheckSettings
       not a plate and 1/ratio ≥ ``max_end_wedge_ratio`` (``"B"``);
     * the section reads as the same airfoil either way round (:func:`orientation_invariant`,
       e.g. a diamond) → accept (``data["orientation_invariant"] = True``);
-    * otherwise → warn (VC-2: neither reading is refused, so the choice is a guess and is
+    * otherwise → warn (neither reading is refused, so the choice is a guess and is
       never silent).
 
     Rates measured on 1 707 forward and 3 414 backward files: docs/modules/airfoil-import.md

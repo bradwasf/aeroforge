@@ -1,7 +1,6 @@
 # Module: `aeroforge.geometry` — airfoils, lofting, mesh properties, export
 
-Status: **implemented** (unit, analytic and convergence tests pass; not yet independently
-reviewed). Provenance class of all outputs: `analytical`.
+Provenance class of all outputs: `analytical`.
 
 ## Public API
 | Entry point | Purpose |
@@ -28,7 +27,7 @@ surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
   The report states the conditions it satisfies *approximately* (20 % section): maximum
   ordinate 0.1 at x = 0.3 with dy/dx = 0; y(1) = 0.002; dy/dx(1) = −0.234; y(0.1) = 0.078.
   Because the coefficients are rounded, the polynomial's maximum is at x* = 0.299828 and
-  2·y_t(x*) = 1.000288 t (measured, see the validation report). LE radius `1.10 t²` (p. 5).
+  2·y_t(x*) = 1.000288 t. LE radius `1.10 t²` (p. 5).
 - **Four-digit mean line** [NACA-R460, p. 5]: `y_c = m/p²(2px − x²)` for `x ≤ p`,
   `y_c = m/(1−p)²[(1 − 2p) + 2px − x²]` for `x ≥ p` (continuous slope, curvature jump at p).
 - **Five-digit simple mean line** [NACA-R537, p. 521]: `y_c = (k₁/6)[x³ − 3mx² + m²(3−m)x]`
@@ -54,7 +53,7 @@ surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
   scale so the LE is (0,0) and the TE midpoint (1,0). With discrete data the LE is the
   nearest sample, not the true curve point (limitation). `le="spline"` uses the true LE of
   the arc-length spline (XFOIL `LEFIND` definition, `aeroforge.airfoil.normalise`); the
-  default stays `"sample"` so existing lofts and their verified results are unchanged.
+  default stays `"sample"` so existing lofts are unchanged.
 - **Validation**: duplicates, LE not interior, surfaces non-monotonic in x (beyond the nose
   region x < 0.05), upper below lower (negative thickness) raise; TE gap > 2 % and x outside
   [0, 1] warn.
@@ -66,16 +65,12 @@ surface. Equations transcribed from scanned primary sources (see `SOURCES.md`):
   closed by a straight segment). For NACA cambered sections these vertical measures differ
   slightly from the defining parameters (thickness is applied normal to the mean line).
 - **Reference data: the defining equations are the reference.** Two published tables disagree
-  with their own equations; these are source findings, not code defects, and the verifier's
-  strict-xfail checks against the tables stay on record:
-  - **R-1** — [NACA-R460] Fig. 1 (basic 20 % ordinates) prints 5.925 % at x = 0.05; the
-    report's equation gives 5.92447 % (rounds to 5.924), a last-digit error in the 1933 table
-    (|d| = 5.24e-6 c > the 5e-6 half-unit tolerance; every other station agrees to ≤ 4.96e-6).
-    `tests/verify_geometry_airfoil.py::test_t1_r460_fig1_basic_ordinates`.
-  - **R-2** — [NACA-R824] supplementary ordinate tables deviate from the defining equations by
-    up to 1.84e-4 c (NACA 2412, lower surface, x = 0.60) and 2.99e-4 c (NACA 23012, lower
-    surface, x = 0.0125); the library reproduces the equations to ≤ 1.2e-7 c (interpolation).
-    `tests/verify_geometry_airfoil.py::test_t3_r824_published_ordinates`.
+  with their own equations (source errors, not code defects):
+  - [NACA-R460] Fig. 1 (basic 20 % ordinates) prints 5.925 % at x = 0.05; the report's
+    equation gives 5.92447 % (rounds to 5.924), a last-digit error in the 1933 table.
+  - [NACA-R824] supplementary ordinate tables deviate from the defining equations by up to
+    1.84e-4 c (NACA 2412, lower surface, x = 0.60) and 2.99e-4 c (NACA 23012, lower surface,
+    x = 0.0125).
 
 ## Lofting (structural frame, metres)
 **Lifting surfaces.** Chord, LE point, twist and airfoil ordinates vary linearly in the y–z
@@ -89,7 +84,7 @@ on the sign of the span direction:
   positive z component on that panel for dihedral, anhedral and canted (V-tail) panels,
   whether the surface is defined toward +y or −y. A single surface defined toward −y is
   therefore the exact mirror image of the same surface defined toward +y, and equal to the
-  port half of the corresponding symmetric surface (`tests/test_geometry_orientation.py`).
+  port half of the corresponding symmetric surface.
 - If every panel is vertical (fins), σ = sign(ŝ_z), giving `û₀ = −ŷ`: the airfoil's upper
   side faces port for a fin pointing up or down (a convention; a vertical surface has no
   intrinsic "up").
@@ -99,8 +94,7 @@ on the sign of the span direction:
 Twist θ (model: "positive leading edge up, about the section's local spanwise axis") rotates
 the section about σŝ through the LE, so positive twist moves the LE toward `û₀`:
 `ĉ = cos θ x̂ − sin θ û₀`, `û = sin θ x̂ + cos θ û₀`, point `r = r_LE + c(X ĉ + Y û)`, and
-`(r_LE − r_TE)·û₀ = c sin θ`. Before the fix of verification defect D1, σ was implicitly +1, which built −y-defined single surfaces upside
-down (camber down; positive twist lowered the LE). Symmetric surfaces are
+`(r_LE − r_TE)·û₀ = c sin θ`. Symmetric surfaces are
 mirrored about y = 0; if the root LE is on y = 0 the halves form one closed shell (otherwise
 two shells, each with a root cap). The mirrored half uses the mirrored quad diagonal so the
 triangulation itself is mirror-symmetric. Tips are closed by planar caps; an open TE is
@@ -123,30 +117,27 @@ Richardson estimate relies on. Properties of the construction:
   `û₀` gets the spanwise length `L − σ b tan(κ/2)` on each side (κ: signed turn from the
   inboard to the outboard panel about +x̂; at the symmetric root κ/2 = the dihedral Γ). The
   joint section is the panel section with its û₀ offsets stretched by `1/cos(κ/2)` and laid
-  along û₀ of the bisector (`M`). Mesh area and volume equal the closed-form mitre formulas to
-  7e-16 (`tests/test_geometry_kinks.py`, 56 cases: both kink directions, σ = ±1, fold-over,
-  vertical first panel, symmetric V, cambered and twisted sections).
+  along û₀ of the bisector (`M`). Mesh area and volume then equal the closed-form mitre
+  formulas to round-off.
 - With taper, sweep or varying twist, the two panels' cuts C₁ and C₂ differ slightly; the
   gap between them is closed by a planar **step face** in the mitre plane. The step face is
   the exposed part of the plane, `D₁ △ D₂` (D₁, D₂: the regions bounded by C₁ and C₂, closed
   by the TE base), computed as a polygon boolean of the two ring polygons and triangulated
-  (`step_face.py`, verification R4-G2): the arrangement of both outlines (crossings and
+  (`step_face.py`): the arrangement of both outlines (crossings and
   touching points inserted, points within 4 nm merged), its faces by a half-edge walk, each
   face classified from the orientation of its own boundary edges, and the faces inside exactly
   one outline ear-clipped. The skin edges carrying a crossing are split there, so the shell
   stays watertight; the face is oriented as the ruled strip C₁ → C₂ it replaces, so the
-  enclosed volume is unchanged (to 4e-16 relative on the verifier's 33 cases; ≤ 8e-12 where
-  outline points within 4 nm are merged). The strip covered `D₁ ∩ D₂` as well and could fold:
-  on the verifier's 150° kink (A4) it was 0.063 m² (0.6 % of the wetted area, 42× the reported
-  error) above the exposed 0.2808305 m². The computed face is checked (the faces inside each
+  enclosed volume is unchanged (to round-off, or about 1e-11 relative where outline points
+  within 4 nm are merged). A ruled strip would cover `D₁ ∩ D₂` as well and could fold. The
+  computed face is checked (the faces inside each
   outline add up to its area, each face's triangles to the face, no two arrangement edges
   cross, the arrangement is connected); if a check fails, the strip is kept, a warning is
-  given, and the wing is tagged `mitre_step_fallback` with an `unquantified` area error (never
-  seen on 1 018 + 4 246-joint random sweeps, §14). Control-surface labels: a step triangle
+  given, and the wing is tagged `mitre_step_fallback` with an `unquantified` area error.
+  Control-surface labels: a step triangle
   belongs to a control surface when all three of its points do (ring points carry the labels
-  of their two quads). The CAD export builds the same exposed face (verification R5-G3; see
-  STEP below).
-- **Whole-wing validity** (verification R4-G1). The joint checks below see only adjacent
+  of their two quads). The CAD export builds the same exposed face (see STEP below).
+- **Whole-wing validity.** The joint checks below see only adjacent
   panels, so after lofting every wing is checked for transversal intersections between
   triangles that share no vertex (`mesh.self_intersections`: uniform grid of cells twice the
   median triangle size, box overlap, plane-side rejection, then edge–triangle tests with a
@@ -154,10 +145,8 @@ Richardson estimate relies on. Properties of the construction:
   (a panel passing through a non-adjacent one, or through the mirrored half) is warned ("the
   surface intersects itself"), tagged `self_intersecting` (number of crossing triangle pairs)
   and built as an open shell: no volume, no numerical error, excluded from the total wetted
-  area. Measured against the verifier's brute-force edge–triangle test on 1 402 high-camber
-  wings with valid joints (NACA 6–9 % camber, kinks to ±170°): 19 self-intersecting wings,
-  all flagged, no false positive.
-- **Mirror plane** (verification R5-G1). The port half of a symmetric wing is the exact
+  area.
+- **Mirror plane.** The port half of a symmetric wing is the exact
   mirror image (y → −y) of the starboard half S, so a triangle that dips below y = 0 and its
   own mirror image meet only on y = 0, edge on edge: the triangle test cannot see that the
   halves overlap. The criterion is exact instead: if S lies in y ≥ 0, S ∩ mirror(S) lies in
@@ -169,12 +158,10 @@ Richardson estimate relies on. Properties of the construction:
   round-off of a computed vertex `y` derived in `loft.mirror_tolerance` (≤ 10 rounded
   operations on magnitudes ≤ 3 × scale, factor 2). The root ring of a surface rooted on y = 0
   is set to y = 0 exactly. Such a wing is tagged `self_intersecting` and
-  `mirror_plane_overlap` (the depth, m) and treated as above. The verifier's symmetric family:
-  76 wings judged, 12 overlapping, all 12 flagged, no false flag (`tests/test_geometry_round5.py`).
+  `mirror_plane_overlap` (the depth, m) and treated as above.
 - **No prefilter.** Skipping the triangle test when no two non-adjacent panels have
   overlapping boxes is not sound: a single panel whose twist changes by about 70° or more
-  within one spanwise slab intersects itself (the exact oracle confirms every pair, e.g. 545
-  pairs for 9405 → 6440 with −137.5° over one slab); no cheap certificate that a panel is
+  within one spanwise slab intersects itself; no cheap certificate that a panel is
   embedded was found, so every wing is checked in full. The check's verdict is memoised by
   the SHA-256 of the triangles' vertex ids and coordinates (`mesh.checked_self_intersections`,
   64 entries), so `geometry.properties` reuses the verdict on the base mesh that
@@ -183,18 +170,12 @@ Richardson estimate relies on. Properties of the construction:
 - The LE, TE and hinge lines carry, at a joint, the mitre section `M` (the section's own
   definition). Its TE and hinge points are within (sweep × trim length) of the mesh's cut
   points; the LE point is exact.
-- **Stations follow the trim** (verification R3-G2). Each generator's spanwise stations are
+- **Stations follow the trim.** Each generator's spanwise stations are
   spread over its own trimmed range `[a_i, b_i]` by a piecewise-linear map of the nominal
   stations that keeps the ends and the control-surface limits, so the extension beyond a panel
   end is subdivided with the panel and the loft converges to the documented surface under
-  refinement. (Before, the extension was one segment at every resolution, and fine-mesh
-  estimates drifted, e.g. ratio 0.67 at 320/32 on the verifier's short twisted panel.)
-  Generators with `[a_i, b_i] = [0, 1]` are not remapped: wings whose joints need no trim
-  beyond round-off were bit-identical to the loft before the remap (measured: same
-  `Mesh.sha256`, rings and lines for a rectangular, a symmetric rectangular, a symmetric
-  trapezoid and a tapered, twisted straight wing, at 40/4 and 12/3; a collinear crank with
-  dihedral, whose crossings fall at u = 1 ± round-off, differs by 2.2e-16 m).
-- **Crossing and validity checks** (verification R3-G1). Each crossing is found by a scan of
+  refinement. Generators with `[a_i, b_i] = [0, 1]` are not remapped.
+- **Crossing and validity checks.** Each crossing is found by a scan of
   one panel length from the panel end followed by safeguarded Newton iterated to round-off;
   a crossing whose residual `|(r − o)·n|` exceeds `1e-12 ×` the wing size is "not converged",
   and a generator with no sign change within one panel length "does not reach the joint
@@ -208,12 +189,7 @@ Richardson estimate relies on. Properties of the construction:
   beyond it. A joint failing any check is **invalid**: it is left untrimmed and warned
   ("the mitre at section k is invalid: <reason>"), and the wing is tagged `mitre_invalid`
   and built as an open (`closed = false`) shell, so it reports no volume and no numerical
-  error, whatever its topology. Measured on a seeded random search (validity judged
-  independently of these checks — verifier ring checks, watertightness, and a dense
-  4097-point check of every trimmed generator against the verifier's oracle panel): no
-  invalid shell reports an estimate, out of 2 000 extreme models (twist changes up to ±90°,
-  3–10× inverse taper, panels down to 0.05 chord) and 1 600 realistic ones
-  (validation/reports/geometry-verification.md §12).
+  error, whatever its topology.
 - A trim longer than half a panel (thick section on a short panel after a sharp kink) that
   passes the checks is warned ("the mitre at section k trims a panel by …"), tagged
   `mitre_fold_risk`, and the numerical error of that wing is reported as `unquantified`.
@@ -223,18 +199,12 @@ Richardson estimate relies on. Properties of the construction:
   boundary is no longer a station at every level.
 - The LE, TE and hinge lines at plain stations use the model section (the nominal ring), not
   the remapped skin ring, so their orientation and position follow the model.
-- Before this change (verification RC3), the joint section lay in the bisector plane
-  unstretched while the neighbouring stations used the panel frames. With twist the TE stepped
-  by `2 c sin θ sin(κ/2)` within one spanwise step, and without twist the inside folded once
-  `h < t c tan(κ/2)`. The wetted area did not converge under spanwise refinement (80° winglet:
-  22.951 → 23.021 m² for 50 → 800 subdivisions), and the Richardson estimate was ≥ 5.4× too
-  small (RC2).
-- Effect on existing models (compared with the previous loft): wings without kinks whose
-  root is not a symmetric root on y = 0, and symmetric roots on y = 0 without dihedral, give
-  bit-identical vertices and triangles (their line points differed by ≤ 9e-16 m in r3;
-  since the R3 fix they again come from the model sections). A symmetric root on y = 0 with dihedral Γ now has its
-  section stretched by `1/cos Γ` in z (+0.75 % of the root thickness at 7°), the cut of the
-  two halves by y = 0. The example aircraft's vertices move by ≤ 1.1e-4 m.
+- Why the joint section is stretched: a joint section laid in the bisector plane unstretched,
+  next to stations in the panel frames, would make the TE step by `2 c sin θ sin(κ/2)` within
+  one spanwise step with twist, and fold the inside once `h < t c tan(κ/2)` without; the
+  wetted area would then not converge under spanwise refinement.
+- A symmetric root on y = 0 with dihedral Γ has its section stretched by `1/cos Γ` in z
+  (+0.75 % of the root thickness at 7°), the cut of the two halves by y = 0.
 
 **Control surfaces.** The hinge station `x/c = 1 − chord_fraction` is inserted in the
 chordwise stations and `eta_start`, `eta_end` in the spanwise stations; skin quads aft of the
@@ -256,8 +226,7 @@ empty component with `closed = False` and `tags.degenerate = True`, plus the mes
 "body <id>: degenerate, not lofted (…)"; it is never reported watertight (an empty triangle
 set is not watertight), and its volume is reported as exactly 0. The test is per segment, not
 per station: a body from a vertical knife edge (`w = 0`) to a horizontal one (`h = 0`) has
-zero-area stations but encloses `∫ w h π/4 dx` (π/12 m³ for the 2 m example in the tests) and is
-lofted watertight (RC4).
+zero-area stations but encloses `∫ w h π/4 dx` and is lofted watertight.
 
 **Rotors.** With blade `stations` and an airfoil, every blade is lofted like a wing along
 `ê_r`; chord direction at zero pitch opposite to the blade motion `sense·(â × ê_r)`; positive
@@ -289,12 +258,9 @@ only on the model slices and the settings (on one platform's floating-point libr
   `2 (min(a, b)·n + max(a, b)) + [a > b]` (n vertices); one in-place sort makes equal edges
   consecutive runs, counted with one-byte run-start flags (undirected run of length 1 →
   boundary, > 2 → non-manifold; directed run > 1 → inconsistent orientation). Memory is about
-  33 B per selected triangle plus 1 B per vertex and fixed block temporaries (was about
-  360 B); 0.4 M-triangle peak is pinned at ≤ 60 B per triangle by
-  `tests/test_geometry_topology_memory.py`. Limits: at most `MAX_TOPOLOGY_VERTICES` = 2³¹
+  33 B per selected triangle plus 1 B per vertex and fixed block temporaries. Limits: at most `MAX_TOPOLOGY_VERTICES` = 2³¹
   vertices (the keys must fit in int64), otherwise `MeshTopologyLimitError` (a
-  `ValueError`); a selected triangle with a vertex index outside `[0, n)` raises `IndexError`
-  (negative indices used to be accepted silently with meaningless counts).
+  `ValueError`); a selected triangle with a vertex index outside `[0, n)` raises `IndexError`.
 - Planform: model `span`, `planform_area`, `mean_aerodynamic_chord`, `aspect_ratio` next to
   the span measured on the lofted LE line and the area of the ruled LE–TE surface (equal to
   round-off for untwisted wings). Bodies also report `aeroforge.model.body_volume` (exact
@@ -304,74 +270,47 @@ only on the model slices and the settings (on one platform's floating-point libr
 - **Numerical error.** Every area and volume carries an estimate of its
   discretisation error by two-level Richardson extrapolation. The loft converges as
   `Q(h) = Q* + C h^p + O(h^{p+1})` with formal order p = 2 (piecewise-linear interpolation of a
-  smooth surface; measured 2.000 for wing wetted area and 1.998 for body volume). A second mesh
+  smooth surface). A second mesh
   is lofted with every resolution count doubled (`refined_settings`: airfoil intervals,
   spanwise and body subdivisions, body and disk segments, blade subdivisions); with r = 2,
   `Q(h) − Q* ≈ (Q(h) − Q(h/2))·r^p/(r^p − 1) = 4/3 (Q(h) − Q(h/2))`. The reported magnitude
   is `|that| + N ε Σ|terms|` (floating-point summation bound; N triangles, ε = 2.2e-16), so it
   is never 0 for a non-empty component. The Richardson-extrapolated value is reported too.
-  Measured accuracy of the estimate (ratio estimate / true error, `tests/test_geometry_numerical_error.py`):
-  0.978–1.0006 for a NACA 0012 wing (n = 10…80, exact area by quadrature), 0.988–1.014 for
-  ellipse and superellipse (exponent 1.5, 4, 8) bodies at K = 16…64 (exact `body_volume`),
-  0.984–1.023 for the example aircraft (vs an h/8 mesh, whose own error is 1/64 of h's).
-  At default settings the example aircraft's estimated relative errors are 1.5e-4–2.9e-3
-  (wetted area) and 4.7e-4–6.5e-3 (volume; fuselage 0.65 %, matching the verifier's 0.64 %).
   **Piecewise-smooth geometry.** The expansion needs a smooth integrand inside every
   refinement cell. Kinks never lie inside a cell: wing sections (kinks, the symmetric root)
   are loft stations at every resolution, and each panel's trimmed surface is smooth (mitre
   trim above). Body stations are always rings, and rectangle corners and the airfoil LE/TE
-  are always mesh points. So the estimate holds per smooth piece. Measured on kinked wings
-  (`tests/test_geometry_kinks.py`; validation/reports/geometry-verification.md §10):
-  ratio 1.0002–1.0003 (area) and 0.9999 (volume) against the analytic limit (prismatic
-  NACA 2412, 80° kink and symmetric 35° V with a kink, observed order 2.000), and
-  0.990–1.000 (area) and 0.995–0.998 (volume) on the verifier's tapered, swept 80° winglet
-  and 36° kink with −28.6° twist (before the RC2/RC3 fix: ≤ 0.19 and 0.04).
+  are always mesh points. So the estimate holds per smooth piece.
   It is an estimate, not a bound: it assumes the asymptotic O(h²) range.
-  **Asymptotic-range check (verification R3-G2).** `geometry.properties` also lofts a coarse
+  **Asymptotic-range check.** `geometry.properties` also lofts a coarse
   mesh (`coarsened_settings`: airfoil intervals, spanwise and blade subdivisions halved) and
   reports a lifting surface's or rotor blade's estimate only if the observed ratio
   `(Q(2h) − Q(h)) / (Q(h) − Q(h/2))` of its wetted area and of its volume lies in [3, 5]
   (4 in theory); otherwise it is `unquantified: not in the asymptotic range (…)`. If a count
   the component depends on is odd or at its minimum (so it cannot be halved: e.g.
   `airfoil_intervals` 4 or 41, `spanwise_subdivisions` 1 or 3), the estimate is
-  `unquantified: asymptotic range not checked …`. Measured against the verifier's
-  independent oracle (`tests/verify_geometry_r3_numerics.py`, documented surface) on its 32
-  wing cases × `airfoil_intervals` ∈ {8, 20, 40, 80, 160, 320, 400} ×
-  `spanwise_subdivisions` ∈ {2, 4, 8, 32, 100, 200} (2 688 area and volume estimates): every
-  accepted estimate has ratio 0.983–1.042, except the area of the 150° kink, where the
-  oracle's own step-face integral is 8.2e-7 relative too small (a dense polygon of the
-  oracle's own crossing curves gives 0.3437269 m² against its 0.3437184 m²); against that
-  corrected value its accepted ratios are 0.975–1.015 (§12). Without the check, ratios went
-  down to 0.07 (`spanwise_subdivisions` = 1), 0.09 (`airfoil_intervals` = 4) and 0.67
-  (320/2). At default settings all 64 estimates are accepted. Bodies are not checked: their
-  volume ratio is 0.971–1.026 for `body_segments` 8…1024 at every `body_subdivisions`
-  (bodies change only with `body_segments`). Rotor disks are not checked and were not
-  measured in this round. `richardson_errors(mesh, props, fine)` without the coarse mesh
+  `unquantified: asymptotic range not checked …`. Bodies are not checked (they change only
+  with `body_segments`), nor are rotor disks.
+  `richardson_errors(mesh, props, fine)` without the coarse mesh
   (library use) gives the unchecked two-level estimate, labelled `two_level_unchecked`
-  (`properties.TWO_LEVEL_UNCHECKED`), never `richardson` (R4-G4).
+  (`properties.TWO_LEVEL_UNCHECKED`), never `richardson`.
   **Unquantified** (null, with the reason; never 0): `numerical_error = "off"`; components
   without triangles (`unquantified: no triangles`) or missing from the refined or coarse
   mesh; a closed component that is not watertight; wings tagged `mitre_invalid`,
   `self_intersecting`, `mitre_fold_risk`, `mitre_cs_limit` or `mitre_step_fallback` on any of
   the three levels; lifting surfaces and
   blades outside the asymptotic range or whose counts cannot be halved (above).
-  **Another level invalid** (verification R5-G2): when the base mesh is a valid shell but the
+  **Another level invalid**: when the base mesh is a valid shell but the
   refined (or coarse) one is not (a self-intersection the base resolution does not resolve),
   the row keeps the base mesh's area, volume and `watertight` (as `geometry.mesh` reports
   them, so the two nodes agree) and stays in `total_wetted_area`; its error is unquantified
   with the reason, and `geometry.properties` warns that the true surface may not be a valid
-  shell. Only an invalid base mesh excludes a wing from the total (R4-G3).
-  **Cost** (round 5; macOS arm64, 18 cores, host load average 7–9; 4 interleaved rounds, each
-  figure the minimum of 9 `build_mesh` calls or 5 graph evaluations; ratios only, ranges over
-  the rounds): the whole-wing self-intersection check is 69–72 % of `build_mesh` for the
-  example aircraft at default settings (3.2–3.5 × the time without it), 79–80 % at 80/8 and
-  body 64/2 (4.8–5.0 ×) and 64–68 % for A4 at 160/16 (2.8–3.1 ×). A graph evaluation
-  (`geometry.mesh` + `geometry.properties`: base mesh, base again, refined, coarse) costs
-  2.6–2.7 ×, 3.0–3.3 × and 2.6–2.7 × the time without the check; the verdict cache (above)
-  saves 9–17 % of it by not re-checking the base mesh. The check stays on (the estimates
-  depend on a valid shell) and no sound prefilter was found (above). The step face costs
-  nothing on the example aircraft (no trimmed joint) and 8 ms (A4, 40/4) to 74 ms (A4,
-  160/16; round 4). `numerical_error = "off"` skips the extra levels.
+  shell. Only an invalid base mesh excludes a wing from the total.
+  **Cost.** The whole-wing self-intersection check is the larger part of `build_mesh`, and a
+  graph evaluation (`geometry.mesh` + `geometry.properties`: base mesh, refined, coarse) costs
+  a few times a single loft; the verdict cache (above) avoids re-checking the base mesh. The
+  check stays on (the estimates depend on a valid shell). `numerical_error = "off"` skips the
+  extra levels.
 
 ## Export
 | Format | Content | Frame / units |
@@ -411,19 +350,16 @@ from upper TE through LE to lower TE plus a straight TE-base edge; smooth bodies
 interpolating B-splines; rectangles: polygons; zero-size end stations: vertices — joined
 with `BRepOffsetAPI_ThruSections` (solid, ruled) and written as AP214 in metres. At a trimmed
 wing joint (`SectionSet.steps`) the step face is the exposed area D₁ △ D₂, as in the mesh
-(verification R5-G3): the runs of rings between joints are lofted as open shells, the two end
+the runs of rings between joints are lofted as open shells, the two end
 rings get planar caps, the planar faces bounded by C₁ and C₂ are cut against each other in
 the joint plane, and all faces are sewn (tolerance 1e-6 m) into one closed shell, which must
 have no free edges and pass `BRepCheck_Analyzer`; otherwise a `CadStepFaceWarning` is given
-and the ruled strip is used. Measured (adaptive `BRepGProp`): CAD step faces 0.2808308,
-0.1011013, 0.0417370 m² on A4, A3, A9, against the exact exposed areas 0.2808305,
-0.1011012, 0.0417371 m² (ruled strip before: 0.3447, 0.1166, 0.0461 m²); volumes equal the
-strip solid's to 1e-10 relative; 30–40 ms per wing. **Invalid shells** (`self_intersecting`,
-`mitre_invalid`; R5-G4) are not exported: `build_solids`, `write_step` and
+and the ruled strip is used. **Invalid shells** (`self_intersecting`,
+`mitre_invalid`) are not exported: `build_solids`, `write_step` and
 `export_geometry(..., fmt="step")` raise `InvalidShellError` (a `CadError`) naming each shell
 and why; with `allow_invalid=True` they export it and emit `InvalidShellExportWarning`.
 Disks are not exported. Without OCP, `cad_available()` is False and `write_step` raises
-`CadUnavailableError`; the STEP tests are skipped.
+`CadUnavailableError`.
 
 ## Graph nodes
 | Type | Reads | Needs | Produces |
@@ -434,14 +370,8 @@ Disks are not exported. Without OCP, `cad_available()` is False and `write_step`
 A valid model with no lofted geometry (empty geometry, only degenerate bodies, only rotor
 disks) gives `status = "no_lofted_geometry"` and a node warning instead of an error;
 `geometry.properties` then reports a total wetted area of 0 with an `unquantified` error.
-Node versions were bumped to 2 with these output changes (and the D1 loft fix), and to 3 with
-the mitre trim at joints, the per-segment degeneracy test and the `mitre_fold_risk`
-unquantified case (re-check RC2–RC4), and to 4 with the station remap of trimmed panels,
-invalid joints left open and the asymptotic-range check (R3-G1, R3-G2), and to 5 with the
-exposed step face, the whole-wing self-intersection check and the consistent reporting of
-invalid shells (R4-G1–G3), and to 6 with the mirror-plane overlap of symmetric wings and the
-warning for an invalid finer level (R5-G1, R5-G2), so cached results of older versions are
-not reused. An invalid
+Node versions are bumped with every output or behaviour change (now 6), so cached results of
+older versions are not reused. An invalid
 wing (an untrimmed joint or a self-intersecting surface) has `watertight = false` in both
 nodes' rows, no volume, no error, and is left out of `total_wetted_area`.
 
@@ -465,6 +395,5 @@ file hashes, settings, provenance `analytical`). Changing `/geometry/reference`,
   default); the airfoil importer and `le="spline"` use the spline LE. 5-digit reflexed lines
   not implemented.
 - Triangulated quads of non-planar strips: volumes and areas carry O(h²) discretisation
-  error (measured second-order convergence, see `validation/reports/geometry.md`), reported
-  per component by the Richardson estimate above.
+  error (second order), reported per component by the Richardson estimate above.
 - `Mesh.sha256` is bit-level: identical on one platform, not guaranteed across libm versions.

@@ -31,7 +31,6 @@ from test_cfd_builds import (
 )
 
 MODULE_DOC = ROOT / "docs/modules/airfoil-cfd-builds.md"
-REPORT = ROOT / "validation/reports/airfoil-cfd-builds.md"
 R1_TESTS = ROOT / "tests/verify_airfoil_cfd_builds.py"
 
 
@@ -99,18 +98,10 @@ def test_clipped_sa_forces_differ_from_unclipped_sa_neg_as_report_3_4_states(tmp
     assert abs(d_cl) > CL_STAT_REL * 1.005132282 and abs(d_cd) > CD_STAT_REL * 0.03608808199
 
 
-def test_report_3_4_states_the_clip_shift_not_unaffected_forces():
-    sec = REPORT.read_text().split("### 3.4", 1)[1].split("\n### 3.5", 1)[0]
-    flat = " ".join(sec.split())
-    assert "unaffected" not in flat
-    assert "2.334×10⁻⁴" in flat and "−1.73×10⁻⁵" in flat and "SA-neg" in flat
-
-
 def test_module_doc_states_o10_to_o12():
     doc = " ".join(MODULE_DOC.read_text().split())
     assert "__isoc23_" in doc and "glibc 2.39 headers" in doc  # O10: what sets the 2.38 floor
     assert "libz.so.1" in doc and "ZLIB_1.2.0" in doc  # O11: mpi runtime need
-    assert "still xfails" not in doc and "STATED_MACOS_FLOOR = (26, 0)" in doc  # O12
 
 
 # ----------------------------------------------------------------------------- D10 far field

@@ -319,7 +319,7 @@ def naca_coordinates(designation: str, npan: int = 160, *, timeout_s: float = 30
 
 
 def _naca_coordinates_identity() -> dict[str, Any]:
-    """Identity of the XFOIL that :func:`naca_coordinates` runs (round-4 defect K1b)."""
+    """Identity of the XFOIL that :func:`naca_coordinates` runs."""
     av = XfoilAdapter().detect()
     return {"program": "xfoil", **solver_identity(av.location or "", av.executable_sha256,
                                                   av.version)}
@@ -342,8 +342,7 @@ _DOMAIN = (
 
 _LADSON = ("Ladson, NASA TM-4074 (1988) Table I [LADSON-TM4074], benchmark case "
            "ladson1988.naca0012.m015.free (validation/benchmarks, feat/benchmarks); comparison: "
-           "validation/reports/avl-xfoil-verification.md §5.3, reproduced by the implementer "
-           "(tests/test_solvers_xfoil_model_form.py)")
+           "tests/test_solvers_xfoil_model_form.py")
 _COND = ("NACA 0012 from XFOIL's NACA generator", "viscous, npan 160, bunching 1, TE/LE 0.15",
          "free transition, n_crit 9")
 _M015 = DomainBound("mach", 0.15, 0.15, "1", "TM-4074 Table I average free-stream Mach number")
@@ -387,8 +386,7 @@ MODEL_FORM: tuple[ModelFormUncertainty, ...] = (
                          _LADSON, 2, "upper Reynolds band: the error grows with Re"),
 )
 
-#: Solver settings and airfoil of the compared runs (validation/reports/avl-xfoil-verification.md
-#: §5.3: XFOIL's NACA generator, adapter defaults, free transition, Ncrit 9). A run that differs
+#: Solver settings and airfoil of the compared runs (XFOIL's NACA generator, adapter defaults, free transition, Ncrit 9). A run that differs
 #: in any of them is outside the benchmarked regime.
 BENCHMARK_SETTINGS = {"airfoil": ("naca", "0012"), "viscous": True, "npan": 160,
                       "bunching": 1.0, "te_le_ratio": 0.15, "n_crit": 9.0, "xtr_upper": 1.0,

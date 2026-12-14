@@ -255,8 +255,7 @@ def build_aero_table(
             # One entry per code. A code raised by several blocks can affect different
             # quantities in each (e.g. the missing section moment: Cm for an elevator block, Cn
             # for a rudder block), so ``quantities`` is the union over the blocks (canonical
-            # coefficient order) and ``quantities_by_block`` keeps each block's own list
-            # (re-check defect R6).
+            # coefficient order) and ``quantities_by_block`` keeps each block's own list.
             ent = flags.setdefault(f.code, {**f.to_json_dict(), "quantities": [], "blocks": [],
                                             "quantities_by_block": {}})
             if block not in ent["blocks"]:
@@ -400,7 +399,7 @@ def build_aero_table(
                  for code, f in flags.items())
     notes.extend(f"warning: {w}" for w in warnings)
 
-    # N2 (round 3): the adapter implementation is part of the key, for native AeroSandbox input
+    # The adapter implementation is part of the key, for native AeroSandbox input
     # as well (no translation version there): an adapter change of behaviour changes the hash
     from aeroforge.solvers.aero.avl import key_identity
 
@@ -408,7 +407,7 @@ def build_aero_table(
         "adapter": adapter_id, "solver_version": solver_version,
         "adapter_version": ADAPTER_VERSION,
         "implementation": implementation_fingerprint(adapter),
-        # round-4 Q3: solver distributions by version here (readable); by RECORD and file
+        # solver distributions by version here (readable); by RECORD and file
         # content inside the implementation fingerprint
         "dependencies": dependency_versions(),
         "alpha": a_ax, "beta": b_ax,

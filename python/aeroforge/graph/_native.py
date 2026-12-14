@@ -1,5 +1,4 @@
-"""Where compiled code lives, read from the running process (key schema ``/8``; R6-1, R6-5,
-R7-1 to R7-4, R7-6).
+"""Where compiled code lives, read from the running process (key schema ``/8``).
 
 Three questions are answered here, using only the standard library (``ctypes``):
 
@@ -22,14 +21,14 @@ Three questions are answered here, using only the standard library (``ctypes``):
   :func:`image_id_of_bytes`) Mach-O: ``LC_UUID``. ELF: the GNU build-id note; without one,
   the bytes of every loaded segment of the file the image was mapped from (found by device
   and inode in ``/proc/self/maps``), after checking that its read-only segments are the
-  ones in memory (R7-6). PE (Windows): likewise, the bytes of everything the file maps, once
+  ones in memory. PE (Windows): likewise, the bytes of everything the file maps, once
   the file the image is mapped from is shown to be the file at its path (same volume and
   file ID) and its read-only sections to be the ones in memory, compared as at load
   address 0 (relocated addresses rebased, the places the loader overwrites left out).
 * **Which shared libraries does a binary link, and which loaded images are they?**
   (:func:`linked_libraries`, :func:`loaded_images`, :func:`install_name_in_memory`):
   Mach-O ``LC_LOAD_DYLIB`` (and its weak, re-export, lazy and upward forms) with ``LC_RPATH``,
-  ELF ``DT_NEEDED`` with ``DT_RUNPATH``/``DT_RPATH`` and ``DT_SONAME``, PE imports (R7-4).
+  ELF ``DT_NEEDED`` with ``DT_RUNPATH``/``DT_RPATH`` and ``DT_SONAME``, PE imports.
 
 Everything returns None where it does not apply (not CPython, no ``ctypes``, an unknown
 image format); callers treat None as "cannot tell" (see ``graph/node.py``).
@@ -273,7 +272,7 @@ def interpreter_bases() -> frozenset[int]:
 _realpaths: dict[str, str] = {}
 
 
-# --- image identity: loaded image vs file on disk (R6-5, R7-6) ---------------------------
+# --- image identity: loaded image vs file on disk ---------------------------
 _MH_MAGIC_64 = 0xFEEDFACF
 _FAT_MAGIC = 0xCAFEBABE
 _FAT_MAGIC_64 = 0xCAFEBABF
@@ -1062,7 +1061,7 @@ def _elf_segments_digest(read: Callable[[int, int], bytes], info: dict[str, Any]
 
 
 def _elf_id_in_memory(base: int, info: dict[str, Any]) -> str | None:
-    """Identity of a loaded ELF image without a build-id (R7-6).
+    """Identity of a loaded ELF image without a build-id.
 
     Writable segments cannot be compared in memory (relocations and the running code change
     them), so the image is identified by the *file it was mapped from*: the device and inode
@@ -1254,7 +1253,7 @@ def image_id_of_file(read: Callable[[int, int], bytes], like: str | None) -> str
         return None
 
 
-# --- linked libraries (R7-4) --------------------------------------------------------------
+# --- linked libraries --------------------------------------------------------------
 def linked_libraries(read: Callable[[int, int], bytes], like: str | None) -> dict[str, Any] | None:
     """What the image file read through ``read(offset, n)`` (whose loaded image has identity
     ``like``) asks the loader for: ``{"format", "id", "needed": [(name, weak)], "rpaths",

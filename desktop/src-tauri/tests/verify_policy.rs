@@ -1,4 +1,4 @@
-//! Independent verification (validation/reports/desktop-verification.md §1.1, §1.3, §1.4):
+//! Independent verification:
 //! update URL policy edge cases, the key classifier behind `build.rs`, version-order facts,
 //! the install gate and the desktop-settings restore. Expectations were committed before these
 //! tests ran. Facts that are observations (not defects) say so in their names.

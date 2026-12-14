@@ -1,4 +1,4 @@
-"""Text from projects made safe for a terminal or a log line (round-5 re-check, O15).
+"""Text from projects made safe for a terminal or a log line.
 
 Project files are data: a crafted ``project.json`` or directory name can hold terminal
 control sequences (``ESC ]0;…BEL`` sets the window title, ``ESC [2J`` clears the screen) or a
@@ -38,7 +38,7 @@ def printable(text: object, *, newlines: bool = False) -> str:
 
 
 class PrintableLogFilter(logging.Filter):
-    """A handler filter that escapes control characters in every log record (RW21).
+    """A handler filter that escapes control characters in every log record.
 
     Installed on the server's log handlers so that text from requests or projects that ends
     up in a log message, its arguments or an exception (uvicorn logs the traceback of an
@@ -46,16 +46,16 @@ class PrintableLogFilter(logging.Filter):
     newlines (one argument cannot forge a line); the message template, which is code, and a
     formatted traceback, which is multi-line by nature, keep theirs. Arguments other than
     numbers, booleans and None (an exception, a path, any object) are replaced by their
-    escaped ``str()`` (RW24), so ``%s`` shows the same text, escaped; numbers (any
+    escaped ``str()``, so ``%s`` shows the same text, escaped; numbers (any
     ``numbers.Number`` whose ``str()`` needs no escaping) stay numbers for ``%d``/``%f``. A
     message that is not a string is replaced by its escaped ``str()``; a ``str()`` that
-    raises becomes a placeholder, never an error in the logging call (RW30).
+    raises becomes a placeholder, never an error in the logging call.
     """
 
     @staticmethod
     def _text(a: object) -> str:
         """``str(a)``, or a placeholder if it raises: the filter never makes the logging
-        call raise into its caller (RW30)."""
+        call raise into its caller."""
         try:
             return str(a)
         except Exception:
@@ -68,7 +68,7 @@ class PrintableLogFilter(logging.Filter):
         text = cls._text(a)
         # A number (int, float, bool, numpy.int64, Decimal...) stays a number, so %d and %f
         # keep working, unless its str() has something to escape (e.g. an int subclass with
-        # its own __str__): then it becomes that text, escaped (RW30).
+        # its own __str__): then it becomes that text, escaped.
         if isinstance(a, numbers.Number) and printable(text) == text:
             return a
         return printable(text)

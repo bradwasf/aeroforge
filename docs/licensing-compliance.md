@@ -200,8 +200,7 @@ without any change to the metadata).
 ## 9. The optional `cad` extra (cadquery-ocp, vtk)
 
 Status: **accepted with conditions** (`licenses/policy.toml`), following the independent
-verification of 2026-12-10 (`validation/reports/geometry-verification.md` §4). The verifier
-inspected cadquery-ocp 8.0.1.1.0 and vtk 9.6.2 (macOS arm64 wheels): 78 libraries bundled in
+licence review of 2026-12-10. The reviewer inspected cadquery-ocp 8.0.1.1.0 and vtk 9.6.2 (macOS arm64 wheels): 78 libraries bundled in
 `OCP/.dylibs` and VTK's third-party libraries in `vtkmodules/.dylibs`, none with licence or
 notice files in the wheel. It identified each library's licence from upstream sources and
 conda-forge recipes, and measured which libraries are loaded into the AeroForge process by
@@ -286,7 +285,7 @@ needs-review and fails until those wheels are inspected the same way and the ove
 updated. The extra's range (`cadquery-ocp>=7.9.3.1,<9`) is wider than the review on purpose:
 the lock decides what is installed, and the audit catches the change.
 
-What the wheel pin checks (geometry-verification.md §11–§12, R3-L1 to R3-L3):
+What the wheel pin checks:
 
 - *When the policy is loaded*: `versions` is a TOML list of exact version strings (a string,
   wildcard or other type is a policy error; there is no substring matching); a pinned package
@@ -320,14 +319,14 @@ What the wheel pin checks (geometry-verification.md §11–§12, R3-L1 to R3-L3)
   directories (for example a library placed elsewhere on the loader path), and the build
   provenance of the reviewed wheel beyond its hash, are out of scope.
 
-Platform coverage (implementer, 2026-12-10; geometry-verification.md §10, RC6). Wheels were
+Platform coverage (2026-12-10). Wheels were
 downloaded from the `uv.lock` URLs into an empty temporary directory and checked against the
 lock's sha256. They were read as zip archives only (`WHEEL` tags, and the name, size and CRC-32
 of each native file), never installed or executed.
 
 | Wheel | cadquery-ocp 8.0.1.1.0 | vtk 9.6.2 |
 |---|---|---|
-| macOS arm64 cp313 (verifier's review) | accepted | accepted |
+| macOS arm64 cp313 (the reviewed wheel) | accepted | accepted |
 | macOS arm64 cp312, cp314 | accepted: 78/79 native files byte-identical, only the OCP extension module differs | accepted: same third-party set; byte-identical except libvtknetcdf (same name) |
 | macOS x86_64 cp312–cp314 | accepted: same library file names and versions as the reviewed wheel | accepted: same library set |
 | manylinux x86_64 / aarch64 | **needs-review**: a different library set (adds libgomp, jasper, fontconfig, libuuid, bzip2, FreeImage 3.17.0, OpenEXR 2.2, fmt 6.2.1, LibRaw 0.19.2, older jpeg/png/tiff/webp; lacks libc++, zstd, libdeflate, Lerc, OpenJPH) | cp313 accepted: same library set, all under `vtkmodules/`, no grafted system libraries; other interpreters not inspected → needs-review |
@@ -345,7 +344,7 @@ each, as in obligation 2), record the result in the override's evidence, and add
 tag, sha256 (from `uv.lock`) and `record` digest (`license_audit.py --wheel-record WHEEL`) to
 `wheels`.
 
-**4. Known gaps** (from the verification): the bundled libraries were identified from
+**4. Known gaps** (from the licence review): the bundled libraries were identified from
 upstream sources and recipes read at feedstock `main`, not from per-version licence files; the
 loaded VTK third-party libraries were identified without per-file notices in the wheel. Close
 these when obligation 2 is first exercised.
@@ -354,13 +353,11 @@ these when obligation 2 is first exercised.
 name of Ken Martin, … may be used to endorse or promote …"); the BSD-3-Clause fingerprint used
 to require the words "neither the name" and misread it as BSD-2-Clause. It now keys on the
 non-endorsement clause itself. Texts wrapped in C, C++, shell or Lisp comments (`/* … */`, leading
-`*`, `//`, `#`, `;`, `--`) are normalised before fingerprinting (geometry-verification.md §9,
-RC7). Over the 247 licence texts installed on 2026-12-10, only two detections changed, both
+`*`, `//`, `#`, `;`, `--`) are normalised before fingerprinting. Over the 247 licence texts installed on 2026-12-10, only two detections changed, both
 from unrecognised to correct: numpy `ma/LICENSE` to BSD-3-Clause, and pyzmq
 `LICENSE.libsodium.txt` to ISC.
 
-**6. Policy errors.** Malformed or bypassing overrides fail the audit (geometry-verification.md
-§9, RC5). A blank `conditions` entry and a malformed `wheels` entry are rejected when the policy
+**6. Policy errors.** Malformed or bypassing overrides fail the audit. A blank `conditions` entry and a malformed `wheels` entry are rejected when the policy
 loads. A second override for a pinned package (a `versions = ["*"]` wildcard, an unpinned
 entry, or a duplicate version) is dropped so the pin still applies, and is reported as a
 `policy-error` failure.

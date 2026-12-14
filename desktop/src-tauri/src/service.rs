@@ -43,7 +43,7 @@ pub const PORT_TAKEN: &str = "the port chosen for the AeroForge service was take
 /// `python/aeroforge/project/datastore.py`). The rest of the line says what the holder does.
 pub const DATASTORE_WAITING_PREFIX: &str = "aeroforge-datastore: waiting: ";
 
-/// What the shell reports when the home is held by another process (O-8 wording kept).
+/// What the shell reports when the home is held by another process.
 pub const HOME_IN_USE: &str = "AeroForge is already running with this data folder: its data is \
      already in use by another AeroForge process. Switch to that window, or quit it and start \
      AeroForge again.";
@@ -259,7 +259,7 @@ fn assistant_key_var(home: &Path) -> Option<String> {
     valid.then(|| name.to_string())
 }
 
-/// `CREATE_NO_WINDOW`: the child gets a console without a window (DV-18).
+/// `CREATE_NO_WINDOW`: the child gets a console without a window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Every child process of the shell starts here. On Windows the release shell is a GUI
@@ -296,7 +296,7 @@ impl Sidecar {
         // -B: never write bytecode: the installed bundle stays byte-identical (its signature,
         // read-only install locations, update integrity); the runtime ships precompiled .pyc.
         c.args(["-I", "-B"]);
-        // An allow-listed environment (DV-8): no PYTHON*, no OTEL_*/FASTAPI_OTEL* (no
+        // An allow-listed environment: no PYTHON*, no OTEL_*/FASTAPI_OTEL* (no
         // telemetry, docs/release/privacy.md), no loader injection; solver processes the
         // service starts inherit exactly this.
         let key_var = assistant_key_var(&self.home);
@@ -457,7 +457,7 @@ impl Sidecar {
             // The service exits with the shell even when the shell cannot stop it (SIGKILL,
             // crash): it watches this pipe, whose write end only the shell holds (in the
             // `Child`, never written), for end-of-file, plus its parent process as a fallback;
-            // the shell states its PID so a shell that dies during start-up is noticed (DV-13).
+            // the shell states its PID so a shell that dies during start-up is noticed.
             .arg("--exit-with-parent-pipe")
             .arg("--parent-pid")
             .arg(std::process::id().to_string())
@@ -515,7 +515,7 @@ impl Sidecar {
     }
 
     /// Wait until the service this shell started (`child`, whose stdout feeds `ready`) says it
-    /// is ready, and return its token (DV-31). The ready line names the service's PID and the
+    /// is ready, and return its token. The ready line names the service's PID and the
     /// SHA-256 of its token; the shell takes the token file only when the line came from its
     /// own child and the file holds that token, so it never adopts another process's service
     /// or token, even if one replaced the file in a race.
@@ -738,7 +738,7 @@ pub fn port_in_use(port: u16) -> bool {
 pub const SERVER_SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 /// Extra time after the server's bound for its cleanup and interpreter exit.
 pub const STOP_MARGIN: Duration = Duration::from_secs(5);
-/// How long the shell waits after SIGTERM before it kills the service (O3): the server's bound
+/// How long the shell waits after SIGTERM before it kills the service: the server's bound
 /// plus a margin, so a request held open at shutdown never makes the kill land first.
 pub const STOP_GRACE: Duration = SERVER_SHUTDOWN_GRACE.saturating_add(STOP_MARGIN);
 const _: () = assert!(STOP_GRACE.as_secs() >= SERVER_SHUTDOWN_GRACE.as_secs() + 5);
@@ -1024,7 +1024,7 @@ pub fn may_install(gate: &Gate, user_confirmed: bool) -> bool {
 mod tests {
     use super::*;
 
-    /// DV-32/DV-33: `src` with every comment and the contents of every string and character
+    /// `src` with every comment and the contents of every string and character
     /// literal replaced by spaces (newlines kept, so line numbers hold): what remains is code.
     /// Raw strings (`r#"…"#`, `br`, `cr`), byte and C strings, escapes, nested block comments,
     /// lifetimes and labels (`'a`, `'r#a`) and raw identifiers (`r#x`) are told apart.
@@ -1156,7 +1156,7 @@ mod tests {
         out
     }
 
-    /// DV-33: masked code (`mask_rust`) without its `#[cfg(test)]` modules: each `#[cfg(test)]
+    /// Masked code (`mask_rust`) without its `#[cfg(test)]` modules: each `#[cfg(test)]
     /// [pub[(…)]] mod name { … }` (braces matched) or `… mod name;` is replaced by spaces, wherever
     /// it is, so code after a test module is still checked.
     fn strip_test_modules(masked: &str) -> String {
@@ -1230,9 +1230,9 @@ mod tests {
         out.into_iter().collect()
     }
 
-    /// DV-18/DV-23/DV-32/DV-33: the lines of `file`'s non-test code that could start a process
+    /// The lines of `file`'s non-test code that could start a process
     /// other than through [`command`]. Comments and literal contents are masked (`mask_rust`)
-    /// and test modules cut out (`strip_test_modules`) first. Then: DV-18's own rule
+    /// and test modules cut out (`strip_test_modules`) first. Then: the basic rule
     /// (`Command::new(`), any mention of the `Command` type outside the four allowed lines in
     /// `service.rs`, any alias (`Command as X`, `process as p`), a glob or `self` import of
     /// `std::process`, and the other spawn APIs.
@@ -1271,7 +1271,7 @@ mod tests {
         out
     }
 
-    /// DV-23: a spawn through an aliased or glob import, a type alias, another spawn API, or the
+    /// A spawn through an aliased or glob import, a type alias, another spawn API, or the
     /// allowed line copied into another file is flagged.
     #[test]
     fn an_aliased_or_indirect_spawn_is_flagged() {
@@ -1297,8 +1297,8 @@ mod tests {
         assert!(spawn_offenders("lib.rs", unrelated).is_empty());
     }
 
-    /// DV-18: no child process of the shell is started other than through [`command`]
-    /// (non-test code of every source file, sub-directories included: DV-33).
+    /// No child process of the shell is started other than through [`command`]
+    /// (non-test code of every source file, sub-directories included).
     #[test]
     fn every_child_process_starts_without_a_console_window() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -1326,7 +1326,7 @@ mod tests {
         assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
     }
 
-    /// DV-32/DV-33: `//` inside a string, a spawn after the test module, a test-module marker
+    /// `//` inside a string, a spawn after the test module, a test-module marker
     /// inside a string, and a test module itself (not flagged) on the whole-file guard.
     #[test]
     fn the_guard_reads_code_not_text() {
@@ -1352,7 +1352,7 @@ mod tests {
         );
     }
 
-    /// DV-18 on Windows: a child started through [`command`] has no console window. Not run
+    /// On Windows: a child started through [`command`] has no console window. Not run
     /// on macOS/Linux (cfg(windows)); written for the Windows CI/lifecycle.
     #[cfg(windows)]
     #[test]
@@ -1931,7 +1931,7 @@ mod tests {
             .unwrap()
     }
 
-    /// DV-31: the token is taken only from the shell's own child, and only if the token file
+    /// The token is taken only from the shell's own child, and only if the token file
     /// holds the token that child announced; a held home is reported as "already in use".
     #[test]
     fn the_token_is_bound_to_the_shells_own_service() {

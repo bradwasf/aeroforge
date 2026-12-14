@@ -1,5 +1,5 @@
 //! Round-4 re-check of the low-Reynolds `cl_max` resolution (O-R3-1) and of the VRS-flag
-//! documentation. validation/reports/dynamics-verification.md §14.
+//! documentation.
 //!
 //! EXPECTATIONS (copied from §14.1, written before the first run):
 //! * R4-Q2 academic quad hover with `cl_max` = `LOW_RE_CL_MAX_NACA0009`: the crate's operating

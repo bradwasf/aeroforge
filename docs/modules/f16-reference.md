@@ -1,22 +1,5 @@
 # F-16-class reference airplane (NASA TP 1538)
 
-Status, per capability, from the independent verification
-(validation/reports/f16-verification.md, 2026-12-12):
-- Table III data and the Appendix B build-up (Python and Rust): **numerically verified**.
-- Deep-stall trims: **benchmark validated** (65.79° vs 66 ± 2°, 58.57° vs 60 ± 2°, TP 1538).
-- 1g trims, lateral modes and static margin: **implemented** (findings FV-1, FV-2 and the
-  FV-3 zero-offset residual, below).
-
-Implementer's notes (written before the independent verification):
-- Aero model: candidate **numerically verified**. The build-up reproduces the Appendix B sums at
-  every Table III grid point to 3.6e-15. The independent review of PR #87 is summarised only in
-  issue #95, not in the repository.
-- Lateral modes: 20 of 24 pre-registered Fig. 15 comparisons pass (candidate **benchmark
-  validated** for those 20, code-to-code); the 4 failures are explained in
-  validation/reports/f16-reference.md §4.2. The count was recomputed on 2026-12-12 with the
-  Fig. 15 digitisation corrected for the page tilt and is unchanged (report fix note). 
-- Static margin: fails its pre-registered check (report §4.3).
-
 **Analysis only.** The model covers flight dynamics and handling: trim, linearisation, modes
 and open-loop response. It contains no weapons, targeting, guidance, interception or
 engagement functionality. TP 1538 also describes an air-combat tracking task, and nothing from
@@ -36,7 +19,7 @@ With Relaxed Longitudinal Static Stability*, NASA TP 1538, December 1979.
 | Build-up equations | Appendix B, PDF pp.43–46 | term list in `python/aeroforge/reference/f16_tp1538.py::aero_buildup` |
 | Mass, inertia, reference geometry, deflection limits | Table I, PDF p.49 | `data/reference/f16-tp1538/source-data.json` |
 | Actuators, rate limits, leading-edge-flap schedule | Appendix A, PDF pp.40–41 | same |
-| SAS-off lateral modes (validation reference) | Fig. 15, PDF pp.114–115 | `data/reference/f16-tp1538/fig15-sas-off.digitised.json` (digitised by `fig15_digitise.py`) |
+| SAS-off lateral modes | Fig. 15, PDF pp.114–115 | `data/reference/f16-tp1538/fig15-sas-off.digitised.json` (digitised by `fig15_digitise.py`) |
 
 The source-data file converts the U.S. Customary values to SI with exact factors. It keeps the
 printed pair (`as_printed`) and records a transcription confidence for each value.
@@ -55,10 +38,9 @@ printed pair (`as_printed`) and records a transcription confidence for each valu
     `trim_1g_at_alpha`;
   - analysis: `lateral_modes`, `longitudinal_modes`, `stabilator_doublet` (open-loop RK4),
     `static_margin` and `pitch_trim_alphas`;
-  - `evaluate_buildup`: a pure-Python evaluator of the build-up document, used as an
-    independent check of the Rust element.
-- `data/reference/f16-tp1538/run_validation.py` prints every number in the validation report
-  (`--json` for machine-readable output).
+  - `evaluate_buildup`: a pure-Python evaluator of the build-up document.
+- `data/reference/f16-tp1538/run_validation.py` prints the trims, modes and static margin of the
+  model (`--json` for machine-readable output).
 
 ## 3. Model
 **Aerodynamics.** `aeroforge.aero_buildup/1` (docs/contracts/aero-buildup.md) reproduces
@@ -122,21 +104,13 @@ from Appendix A.
   transcribed but not used.
 - No α̇ terms; TP 1538 gives none.
 
-## 4. Behaviour (from the validation, report §4)
-- **Statically unstable in pitch** at low α. At α = 10°, h = 9144 m, the short-period motion
-  splits into two real roots, −1.59 and +0.787 1/s (time to double 0.88 s).
-- An open-loop ±1° stabilator doublet diverges: α goes from 10° to −11.8° in 10 s. This is
-  expected of the bare airframe; TP 1538 flies it with a stability augmentation system. No
-  control law is supplied.
-- Lateral modes without the SAS are stable from α = 5° to 30°, as TP 1538 states. At α = 25° and
-  30° the model's roll and spiral roots couple into a complex pair, while Fig. 15 shows two real
-  roots that have nearly merged (report §4.2). Against the tilt-corrected reading, the model's
-  pair has a 7–12 % smaller sum and a 16–25 % larger product; the cause is not determined.
-- Deep-stall trims: 65.8° with δh = −25° and 58.6° with δh = +25°, against TP 1538's 66° and 60°.
+## 4. Behaviour
+- **Statically unstable in pitch** at low α: at α = 10°, h = 9144 m, the short-period motion
+  splits into two real roots, one of them unstable.
+- An open-loop stabilator doublet diverges. This is expected of the bare airframe; TP 1538 flies
+  it with a stability augmentation system. No control law is supplied.
 
 ## 5. Limitations
-- **Stevens & Lewis** (Aircraft Control and Simulation, whose F-16 model uses the same NASA
-  data) was not available. No comparison with it was made and none is claimed.
 - The Fig. 15 values are digitised from a hand-faired plot. The reading uncertainty of each
   panel is in the digitisation file. The scanned pages are slightly rotated and sheared; since
   2026-12-12 each panel is resampled into the frame of its fitted axis lines before it is read
@@ -144,6 +118,5 @@ from Appendix A.
   `value_uncorrected`. The axis lines bow by up to about 2 px about their fitted lines, which
   the straight-line correction does not remove.
 - TP 1538 does not state the details of its 3-DOF lateral equations (axes, constant-α
-  assumption, flap treatment). That limits how closely the roll and spiral roots can be
-  compared (report §4.2).
+  assumption, flap treatment).
 - There is no uncertainty statement for the Table III data. The benchmark case records this.

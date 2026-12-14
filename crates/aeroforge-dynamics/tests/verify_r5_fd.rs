@@ -1,6 +1,5 @@
 //! Round-5 re-check of the forward-difference Jacobian adopted by the stability check and the
 //! monitor in 60a77d0 (26 → 14 right-hand-side evaluations).
-//! validation/reports/dynamics-verification.md §16.1 (D), results in §16.
 //!
 //! Own reimplementation of the crate's scheme (`sim.rs::forward_jacobian`, read, not called:
 //! it is private): 13 rigid columns, step `h = (x + √ε·max(|x|, 1)) − x`, one base evaluation

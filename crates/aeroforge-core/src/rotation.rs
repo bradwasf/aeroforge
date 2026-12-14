@@ -160,9 +160,8 @@ pub fn quat_from_array(q: [f64; 4]) -> Result<Quat> {
 /// norm that exceeds f64::MAX) or norm < 1e-12.
 pub fn normalize_quat(q: &mut [f64; 4]) -> Result<f64> {
     // Plain √(Σq²) whenever the sum of squares is a finite normal number (the common case:
-    // bit-identical to the original formula, measured ≤ 1.3 ulp vs a 60-digit oracle, whereas
-    // chained hypot drifts up to 3 ulp; validation/reports/core-verification.md, re-check of
-    // #24). Otherwise fall back to hypot, which avoids intermediate overflow/underflow: its
+    // bit-identical to the original formula, ≤ 1.3 ulp against a 60-digit oracle, whereas
+    // chained hypot drifts up to 3 ulp). Otherwise fall back to hypot, which avoids intermediate overflow/underflow: its
     // result is infinite only if the true norm exceeds f64::MAX, which is rejected below.
     let s = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
     let n = if s.is_finite() && s >= f64::MIN_POSITIVE {

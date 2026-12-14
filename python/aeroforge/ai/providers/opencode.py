@@ -412,7 +412,7 @@ class OpenCodeDriver(Driver):
                             "the turn was stopped.")
                 elif t.startswith("session.tool."):
                     # a tool event must name our session too, or its tool is never checked
-                    # against the allowed ones: fail closed, as ACP does (AI-R3-2)
+                    # against the allowed ones: fail closed, as ACP does
                     violate("OpenCode reported a tool outside the turn's session; the turn "
                             "was stopped.")
                 return  # other server-wide events (no session) carry nothing to judge

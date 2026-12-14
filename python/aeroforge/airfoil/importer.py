@@ -49,7 +49,7 @@ is ≤ 0.02E (nose wiggles). The data are
 4. otherwise the import is refused with ``ambiguous_order``. ``surface_order="loop"`` or
    ``"split"`` states the order explicitly instead of detecting it.
 
-Consecutive duplicate rows are removed before the order rule (VC-1): rows equal to within
+Consecutive duplicate rows are removed before the order rule: rows equal to within
 :func:`duplicate_tolerance` (half a unit of the file's finest printed decimal, at least
 ``NEAR_DUPLICATE_REL`` × size) are one point. After assembly the loop is made
 counter-clockwise (TE → upper → LE → lower → TE): a clockwise loop is reversed
@@ -910,7 +910,7 @@ def _join_surfaces(up: np.ndarray, lo: np.ndarray, lines_up: Sequence[int],
     return pts, [*reversed(lines_up), *lines_lo]
 
 
-#: LE-start loop split (VB-6): a segment at the far end is the open-TE gap when its steepness
+#: LE-start loop split: a segment at the far end is the open-TE gap when its steepness
 #: relative to the chord, |Δ·ĉ|/|Δ|, is below LE_LOOP_GAP_STEEP and below LE_LOOP_GAP_REL times
 #: the other segment's; the far point is a closed TE when both segments are at least
 #: LE_LOOP_SURFACE_STEEP (within 45.6° of the chord). Anything between is refused as
@@ -936,7 +936,7 @@ def _split_le_start_loop(pts: np.ndarray, lines: list[int], diags: list[Diagnost
                                  "trailing edge", diagnostics=diags)
     c_hat = (pts[k] - le) / d[k]
     tol = duplicate_tolerance(pts)
-    for i, j in ((k - 1, k), (k, k + 1)):  # VC-1: a duplicate is never the TE gap
+    for i, j in ((k - 1, k), (k, k + 1)):  # a duplicate is never the TE gap
         if not float(np.max(np.abs(pts[j] - pts[i]))) > tol:
             raise AirfoilImportError(
                 "ambiguous_order", f"the data start at the leading edge, but the trailing edge "
@@ -981,7 +981,7 @@ def _assemble(pf: ParsedFile, surface_order: str, diags: list[Diagnostic]
         return _join_surfaces(up, lo, lu, ll, diags, pf.format == "lednicer")
     pts = np.vstack(pf.blocks)
     lines = [n for b in pf.block_lines for n in b]
-    # VC-1: duplicates go before the order rule, so a TE row listed twice can never be a
+    # duplicates go before the order rule, so a TE row listed twice can never be a
     # zero-length "gap" for the LE-start split (the blank-line split is located by line)
     pts, lines = _dedupe(pts, lines, diags)
     if len(pts) < 3:
@@ -1298,7 +1298,7 @@ def _read_source(source: Any, limits: ImportLimits) -> tuple[bytes, str | None]:
 #: pairs also break the arc-length parameter).
 NEAR_DUPLICATE_REL = 1e-12
 #: Round-off floor of the duplicate tolerance, in units of float64 eps × the largest |coordinate|
-#: (VC-1): far from the origin (e.g. a 1e-3 chord at x ≈ 1e4) two copies of one row that differ
+#:: far from the origin (e.g. a 1e-3 chord at x ≈ 1e4) two copies of one row that differ
 #: in their last few bits are farther apart than 1e-12 × the bounding box, yet carry no data.
 DUPLICATE_ULPS = 64
 
@@ -1321,7 +1321,7 @@ def _decimal_unit(pts: np.ndarray) -> float:
 
 
 def duplicate_tolerance(pts: np.ndarray) -> float:
-    """Distance below which two consecutive rows are one point (VC-1): half a unit of the
+    """Distance below which two consecutive rows are one point: half a unit of the
     file's finest printed decimal in each coordinate (rows that agree to the printed precision),
     and at least ``NEAR_DUPLICATE_REL`` × the bounding-box size and ``DUPLICATE_ULPS`` × eps ×
     the largest |coordinate| (the float64 round-off of the values). On fixed-decimal data two

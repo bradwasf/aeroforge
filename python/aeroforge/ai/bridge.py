@@ -79,7 +79,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("Transfer-Encoding") is not None:
             # Only Content-Length bodies are read; a chunked body would be left on the
-            # connection (AI-D10). The 400 closes it.
+            # connection. The 400 closes it.
             self._send(400, {"error": {"code": "unsupported_transfer_encoding",
                                        "message": "Transfer-Encoding is not accepted; send "
                                        "Content-Length"}})

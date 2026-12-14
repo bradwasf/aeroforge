@@ -8,21 +8,21 @@ Guarantees and limits
   ``os.replace`` is atomic for same-volume files but directory fsync is skipped). Once the
   rename has happened ``atomic_write`` never raises: a directory that cannot be opened for its
   fsync (no read permission, ``EMFILE``) is logged as a warning, because raising would report
-  a write that happened as failed (RW38).
+  a write that happened as failed.
 * ``ProjectLock`` serialises writers: a per-path ``threading.RLock`` (threads of one process)
   plus a lock on ``<project>/.lock`` for separate processes on the same host: advisory
   ``fcntl.flock`` on POSIX, ``msvcrt.locking`` (mandatory byte-range lock on byte 0) on
   Windows. Advisory locks do not protect against writers that ignore them, and ``flock`` is
   unreliable on some network filesystems (NFS). Where neither exists,
   :attr:`ProjectLock.cross_process` is False and only the in-process lock applies; the store
-  then never repairs its log (RW15). The Windows path is not exercised by the test suite (no
+  then never repairs its log. The Windows path is not exercised by the test suite (no
   Windows runner).
 * ``open_regular`` opens a file without following a symlink (``O_NOFOLLOW``), without blocking
   on a FIFO (``O_NONBLOCK``) and in binary mode, and refuses anything but a regular file
   (``fstat`` after the open), so a planted symlink, directory or FIFO is reported rather than
-  followed or waited on (RW14). ``append_line``, ``truncate_file``, the store's log and
-  revision reads and ``ProjectLock`` (for ``.lock``, RW17) use it.
-* Windows sharing (#59 F1, #163). Readers do not take the project lock (RW19), and Python
+  followed or waited on. ``append_line``, ``truncate_file``, the store's log and
+  revision reads and ``ProjectLock`` (for ``.lock``) use it.
+* Windows sharing (#59 F1, #163). Readers do not take the project lock, and Python
   opens files without ``FILE_SHARE_DELETE`` while ``os.replace`` is
   ``MoveFileExW(MOVEFILE_REPLACE_EXISTING)`` (no POSIX rename semantics). So on Windows a
   reader holding ``log.head``, ``log.jsonl`` or a result-store ref makes a writer's
@@ -44,7 +44,7 @@ Guarantees and limits
 * Failures are typed: a ``.lock`` that cannot be opened or locked is :class:`LockFileError`,
   and an ``OSError`` whose errno means "this project cannot be written here" (no permission,
   read-only, full, no locks) raised inside the project lock becomes
-  :class:`ProjectWriteError` (RW22, RW31). Both are ``OSError`` subclasses with the original
+  :class:`ProjectWriteError`. Both are ``OSError`` subclasses with the original
   ``errno`` and the base name only, and the API answers them 409 ``project_unwritable``.
 """
 
@@ -208,7 +208,7 @@ def read_regular(path: Path) -> bytes:
 
 def fsync_dir(path: Path) -> None:
     """Persist directory entries (new or renamed files), best effort: called after a rename,
-    when the new file is already in place, so it never raises (RW38). POSIX only: Windows has
+    when the new file is already in place, so it never raises. POSIX only: Windows has
     no directory handles for ``fsync`` and NTFS journals metadata itself."""
     if os.name != "posix":  # pragma: no cover
         return
@@ -264,7 +264,7 @@ def append_line(path: Path, line: str) -> None:
     leave a *torn* (partial, unterminated) last line; readers of hash-chained logs detect and
     repair that (see ``Project.recover_log``). A newly created file's directory entry is
     fsynced too. ``os.fsync`` maps to ``_commit`` on Windows, so this is portable. The file is
-    opened with :func:`open_regular`: a planted symlink or FIFO is never followed (RW14).
+    opened with :func:`open_regular`: a planted symlink or FIFO is never followed.
     """
     if "\n" in line:
         raise ValueError("log line must not contain a newline")
@@ -294,14 +294,14 @@ def truncate_file(path: Path, size: int) -> None:
 
 class ProjectWriteError(OSError):
     """A project could not be written: no permission, a read-only file system, a full disk,
-    no locks (``ENOLCK``), an unusable lock file, or an event log that cannot be appended to
-    (RW22, RW31, RW32). The API answers 409 ``project_unwritable``. An ``OSError`` (with the
+    no locks (``ENOLCK``), an unusable lock file, or an event log that cannot be appended to.
+    The API answers 409 ``project_unwritable``. An ``OSError`` (with the
     original ``errno``), so callers that treat a failed write as "report only" keep doing so;
     ``filename`` is the base name only, never a path under the user's home."""
 
 
 # errno values that mean "this project cannot be written here", not a bug: inside the project
-# lock they become ProjectWriteError (RW31).
+# lock they become ProjectWriteError.
 WRITE_ERRNOS = frozenset(
     e for e in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.ENOLCK,
                 errno.EFBIG, getattr(errno, "EDQUOT", None))
@@ -320,7 +320,7 @@ def as_write_error(e: OSError) -> ProjectWriteError:
 class LockFileError(ProjectWriteError):
     """``<project>/.lock`` cannot be opened as a regular file (a planted symlink, a FIFO or a
     directory, or no permission), or cannot be locked (``ENOLCK`` on some network file
-    systems): the project can be read but not written (RW17, RW22, RW31)."""
+    systems): the project can be read but not written."""
 
 
 def _lock_fd(fd: int, flock: object, wlock: object) -> None:
@@ -367,7 +367,7 @@ class ProjectLock:
             flock, wlock = fcntl, msvcrt  # read once: tests may clear them
             if depth == 0 and (flock is not None or wlock is not None):
                 # open_regular: a planted .lock symlink is never followed, so taking the
-                # lock cannot create a file outside the project (RW17); LockFileError if
+                # lock cannot create a file outside the project; LockFileError if
                 # .lock is not a regular file (callers then report only, never repair).
                 try:
                     fd = open_regular(self._root / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
@@ -375,7 +375,7 @@ class ProjectLock:
                     raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
                 try:
                     _lock_fd(fd, flock, wlock)
-                except OSError as e:  # e.g. ENOLCK: typed, never a 500 (RW31)
+                except OSError as e:  # e.g. ENOLCK: typed, never a 500
                     os.close(fd)
                     raise LockFileError(e.errno, e.strerror or str(e), ".lock") from None
                 except BaseException:
@@ -386,7 +386,7 @@ class ProjectLock:
                 yield
             except OSError as e:
                 # A write refused by the file system (a read-only project whose .lock already
-                # exists, a full disk) is a typed ProjectWriteError, never a 500 (RW31).
+                # exists, a full disk) is a typed ProjectWriteError, never a 500.
                 if isinstance(e, ProjectWriteError) or e.errno not in WRITE_ERRNOS:
                     raise
                 raise as_write_error(e) from e

@@ -4,8 +4,8 @@ Producer: `aeroforge.control` (autopilot workflows, user-written specs). Consume
 6-DOF simulator (`aeroforge-sim`), which executes the controller in the loop.
 **Reference implementation:** `aeroforge.control.contract.ControllerExecutor` (PID algorithm in
 `aeroforge.control.pid.DiscretePID`). Rust parity tests compare against it. Everything an
-implementation needs is written here; the items marked (A1)…(A11) resolve the ambiguities listed
-in validation/reports/control-verification.md §9.
+implementation needs is written here; the items marked (A1)…(A11) resolve points that an
+implementation could otherwise read in more than one way.
 
 JSON, SI units, radians. Educational civilian flight control only.
 
@@ -154,8 +154,7 @@ gives the same bits). An implementation that follows this reproduces the referen
 bit**, and Rust parity tests require bitwise equality of every written channel. If a platform
 cannot guarantee it, the minimum acceptance criterion is
 `|Δ| <= 1e-12 * max(1, |value|)` per sample over at least 10⁴ steps, and the deviation must be
-documented. That bound is the verifier's measured cross-implementation agreement (≤ 2.1e-15)
-with three orders of margin.
+documented.
 
 ## Execution
 At executor step `k` (time `k * base_ts`) blocks run in list order. A block with
@@ -208,7 +207,7 @@ means:
 - measured, reference and rate channels;
 - state-space inputs;
 - the engagement start source of every PID block, which is `engage_from` if given, else the
-  block's own `output` channel (round-3 nit R3-N1).
+  block's own `output` channel.
 
 The start sources are checked at **every** `step`, not only at engagement. A non-finite actuator
 report in `signals` (a block's own output channel) therefore fails a step that does not

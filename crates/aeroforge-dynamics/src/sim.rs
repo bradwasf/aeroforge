@@ -1,6 +1,6 @@
 //! Time simulation: input schedules, scenario JSON, integration and columnar telemetry.
 //!
-//! Integration scheme of [`simulate_with`] (D2 of the verification report):
+//! Integration scheme of [`simulate_with`]:
 //! * Commands are sampled at each step start `t_k` and held over `[t_k, t_{k+1})`.
 //! * Lagged actuators depend only on their own state and the held command, so they are
 //!   advanced with their **exact** solution ([`crate::model::actuator_exact`]); the chosen
@@ -448,7 +448,7 @@ pub struct Telemetry {
     pub stopped_early: bool,
     /// Numerical (integrator) error estimate, if requested.
     pub error_estimate: Option<ErrorEstimate>,
-    /// [`crate::PHYSICS_REVISION`] of the code that produced this telemetry (R3-2).
+    /// [`crate::PHYSICS_REVISION`] of the code that produced this telemetry.
     pub physics_revision: u32,
 }
 
@@ -802,8 +802,8 @@ fn rigid_eigenvalues(
 }
 
 /// Forward-difference Jacobian of the rigid-body right-hand side (`N_RIGID + 1` evaluations;
-/// step `√ε·max(|x_j|, 1)`). Eigenvalue error against the central-difference Jacobian
-/// (R4 report §15): ≤ 2.3·10⁻⁶ relative for |λ| > 10⁻³ s⁻¹ and ≤ 2.5·10⁻⁹ in |R(dt·λ)| on the
+/// step `√ε·max(|x_j|, 1)`). Eigenvalue error against the central-difference Jacobian:
+/// ≤ 2.3·10⁻⁶ relative for |λ| > 10⁻³ s⁻¹ and ≤ 2.5·10⁻⁹ in |R(dt·λ)| on the
 /// GA trim, the stiff-roll dive and the quad hover — far below the margins the monitor
 /// resolves (≥ 10⁻³ in `ln|R|`).
 fn forward_jacobian(sys: &RigidExactActuators<'_>, t: f64, x: &[f64]) -> nalgebra::DMatrix<f64> {
@@ -864,7 +864,7 @@ struct MonitorLinearisation {
     /// That mode.
     lam: nalgebra::Complex<f64>,
     /// Relative change of the scheduling quantities ([`Schedule::change`]) allowed before the
-    /// next linearisation (R4-1), ≤ [`MONITOR_REL_CHANGE`].
+    /// next linearisation, ≤ [`MONITOR_REL_CHANGE`].
     allowed: f64,
     /// `|λ|` of the mode that set `allowed` (the worst mode when none did) (s⁻¹): scale of
     /// the wind-gradient criterion.
@@ -874,10 +874,10 @@ struct MonitorLinearisation {
 /// `ln|R(z)|` of a decaying mode `z = hλ` and the relative radial change of λ it allows
 /// before the next linearisation ([`monitor_linearise`]), at most `MONITOR_REL_CHANGE`.
 ///
-/// `eta` is the absolute per-step growth error tolerated near the stability boundary (R5-1,
-/// [`MONITOR_ABS_GROWTH`]): the allowance is at least `eta / |S|`, with the radial sensitivity
+/// `eta` is the absolute per-step growth error tolerated near the stability boundary
+/// ([`MONITOR_ABS_GROWTH`]): the allowance is at least `eta / |S|`, with the radial sensitivity
 /// `S = Re(z R'(z)/R(z))`, so a change within it moves `ln|R|` by at most `eta` per step to
-/// first order. `eta = 0` gives the bare margin-scaled rule (R4-1).
+/// first order. `eta = 0` gives the bare margin-scaled rule.
 fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>, eta: f64) -> (f64, f64) {
     let (ln_g, zp) = ln_abs_r(method, z);
     let r = stability_function(method, z);
@@ -911,7 +911,7 @@ fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>, eta: f64) -> (
             (lo - 1.0) / MONITOR_MARGIN_SAFETY
         }
     };
-    // absolute floor (R5-1): without it the allowance is 0 at |R| = 1 and a run at the
+    // absolute floor: without it the allowance is 0 at |R| = 1 and a run at the
     // boundary dt re-linearises on (almost) every step
     let floor = if eta > 0.0 && sens > 0.0 {
         eta / sens
@@ -924,7 +924,7 @@ fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>, eta: f64) -> (
 }
 
 /// Linearise for the monitor: the worst decaying mode and the margin-scaled change allowed
-/// before the next linearisation (R4-1). For each decaying mode `z = hλ`, under a radial
+/// before the next linearisation. For each decaying mode `z = hλ`, under a radial
 /// change of λ by the relative amount `r` (eigenvalues of aerodynamic modes scale roughly
 /// with airspeed, density and rotor speed):
 /// * a mode inside the stability region may move by `(s* − 1)/MONITOR_MARGIN_SAFETY`, where
@@ -933,7 +933,7 @@ fn mode_allowance(method: FixedMethod, z: nalgebra::Complex<f64>, eta: f64) -> (
 /// * an amplified mode may move by `ln|R| / (MONITOR_MARGIN_SAFETY · |S|)` with the radial
 ///   sensitivity `S = d ln|R(s z)|/ds = Re(z R'(z)/R(z))`, so the true growth stays within
 ///   a third of the held growth (to first order) until the next linearisation;
-/// * in either case at least `eta / |S|` (R5-1; `eta` = [`MONITOR_ABS_GROWTH`] / number of
+/// * in either case at least `eta / |S|` (`eta` = [`MONITOR_ABS_GROWTH`] / number of
 ///   steps), so near `|R| = 1` the held growth may be off by up to `eta` per step.
 #[allow(clippy::too_many_arguments)]
 fn monitor_linearise(
@@ -1023,7 +1023,7 @@ fn check_fixed_step_stability(
     Ok(())
 }
 
-/// Re-linearisation rule of the along-trajectory stability monitor (R4-1, R4-2): before every
+/// Re-linearisation rule of the along-trajectory stability monitor: before every
 /// step the scheduling quantities are compared with those of the last linearisation
 /// ([`Schedule::change`]); when their relative change exceeds the amount the last
 /// linearisation allows ([`monitor_linearise`]: at most `MONITOR_REL_CHANGE`, less near the
@@ -1034,21 +1034,21 @@ fn check_fixed_step_stability(
 const MONITOR_MAX_GAP: usize = 64;
 /// Largest relative change of the scheduling quantities between linearisations (5 %).
 const MONITOR_REL_CHANGE: f64 = 0.05;
-/// Safety factor of the margin-scaled allowance (R4-1): a third of the radial distance to the
+/// Safety factor of the margin-scaled allowance: a third of the radial distance to the
 /// stability boundary, or of the change that would alter the held growth by its own size.
 const MONITOR_MARGIN_SAFETY: f64 = 3.0;
 /// Absolute error in the accumulated growth that the allowance floor may cause over a whole
-/// run (R5-1): `ln 2 / 6`, spread evenly over the run's `N` steps (`eta = ln 2/(6N)` per step).
+/// run: `ln 2 / 6`, spread evenly over the run's `N` steps (`eta = ln 2/(6N)` per step).
 ///
 /// Why this floor is safe (re-derived for issue #85 F3). Between linearisations the monitor
 /// holds `H = ln|R|` of the critical mode and accumulates the exposure `X = Σ max(H, 0)`; the
-/// oracle's true growth is `E = Σ max(T, 0)` with `T` the true per-step `ln|R|`
-/// (verification report §14.1). A relative radial change `r` of λ moves `ln|R|` by `|S|·r` to
+/// oracle's true growth is `E = Σ max(T, 0)` with `T` the true per-step `ln|R|`.
+/// A relative radial change `r` of λ moves `ln|R|` by `|S|·r` to
 /// first order (`S` as in [`mode_allowance`]). The margin-scaled rule (`r ≤ H/(3|S|)` for
 /// `H > 0`) bounds the error by a third of the *held* growth, `|T − H| ≤ H/3`, so
 /// `T ∈ [2H/3, 4H/3]`, i.e. `H ∈ [3T/4, 3T/2]`; for `H ≤ 0` it keeps the mode inside the
 /// stability region (`T ≤ 0`, both terms 0). It demands `r → 0` as `|R| → 1`, so a run at the
-/// boundary dt used to re-linearise on 302 of 347 steps (verification report §16.5). With the
+/// boundary dt used to re-linearise on 302 of 347 steps. With the
 /// floor `r ≤ eta/|S|` a step is held either under the margin rule (as above) or under the
 /// floor, where `|T − H| ≤ eta` and hence `|max(H, 0) − max(T, 0)| ≤ eta`. Summing over the
 /// run (`E ≥ 0` on both kinds of step) and with `N·eta = ln 2 / 6`:
@@ -1056,7 +1056,7 @@ const MONITOR_MARGIN_SAFETY: f64 = 3.0;
 /// before `E` reaches `(2/3)(1 − 1/6)·ln 2 = (5/9)·ln 2 ≈ 0.385 > ln √2 ≈ 0.347`, and refusal
 /// by the time `E` reaches `(4/3)(1 + 1/6)·ln 2 = (14/9)·ln 2 ≈ 1.078 < ln 4 ≈ 1.386` —
 /// inside the per-step growth oracle's acceptance band (refusal not before `E = ln √2`, not
-/// after `E = ln 4`; report §14.1), with margin for the second-order terms. (The earlier text
+/// after `E = ln 4`), with margin for the second-order terms. (The earlier text
 /// took the error as a third of the *true* growth and stated `[5/8, 7/4]·ln 2`.) The result
 /// is a deterministic function of the trajectory and `N`; `monitor_tests::
 /// f3_refusal_band_inside_the_oracle_band` recomputes the band from the constants.
@@ -1066,7 +1066,7 @@ const MONITOR_SPEED_FLOOR: f64 = 1.0;
 /// Position step (m) of the forward differences of the wind field (wind gradient).
 const MONITOR_WIND_DELTA: f64 = 1.0;
 
-/// The quantities the monitor's Jacobian depends on (R3-1, R4-3). The linearised right-hand
+/// The quantities the monitor's Jacobian depends on. The linearised right-hand
 /// side `f(t, x_rigid; actuators(t), cmd, env)` depends on
 /// * the air-relative body velocity `v_r = v_b − C_bn·w(t, p)` (airspeed, α, β, and so wind
 ///   and gusts, not only the inertial velocity),
@@ -1210,7 +1210,7 @@ struct StabilityMonitor {
     allowed: f64,
     lam_scale: f64,
     exposure: f64,
-    /// Absolute per-step growth tolerance of the allowance floor (R5-1).
+    /// Absolute per-step growth tolerance of the allowance floor.
     eta: f64,
     /// Number of linearisations so far (cost diagnostics and tests).
     linearisations: usize,
@@ -1291,8 +1291,8 @@ impl StabilityMonitor {
     ) -> Result<()> {
         if step > 0 {
             let now = Schedule::sample(model, env, cmd, t, x);
-            // re-linearise at once (no minimum gap, R4-2) when the change exceeds the
-            // margin-scaled allowance (R4-1), and in any case every MONITOR_MAX_GAP steps
+            // re-linearise at once (no minimum gap) when the change exceeds the
+            // margin-scaled allowance, and in any case every MONITOR_MAX_GAP steps
             let r = now.change(
                 &self.reference,
                 model,
@@ -1569,8 +1569,8 @@ pub fn flag_names(f: u32) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod monitor_tests {
-    //! Unit tests of the stability monitor's trigger inputs (R4-3) and of its margin-scaled
-    //! allowance (R4-1). Reference values: relative changes set by construction, and the RK4
+    //! Unit tests of the stability monitor's trigger inputs and of its margin-scaled
+    //! allowance. Reference values: relative changes set by construction, and the RK4
     //! real-axis stability boundary `z* = −2.785293563…` (`|R(z*)| = 1`), computed here by
     //! bisection on the polynomial itself, independently of `mode_allowance`.
     use super::*;
@@ -1736,7 +1736,7 @@ mod monitor_tests {
         assert_eq!(a, MONITOR_REL_CHANGE);
     }
 
-    /// R5-1: the allowance floor. At the RK4 boundary `|R(z*)| = 1` the bare rule allows no
+    /// The allowance floor. At the RK4 boundary `|R(z*)| = 1` the bare rule allows no
     /// change at all; with `eta` it allows `eta/|S|` (S by a central difference of
     /// `ln|R(s z)|`, independent of `mode_allowance`), and a radial change of that size moves
     /// `ln|R|` by at most `eta` (to 1e-3 relative: the second-order term is O(a²)).
@@ -1784,10 +1784,10 @@ mod monitor_tests {
         AircraftDynamicsModel::from_spec(s).unwrap()
     }
 
-    /// R5-1 (verifier test `r5_t1`, made deterministic): a trimmed stiff-roll GA run with RK4
+    /// A trimmed stiff-roll GA run with RK4
     /// at the step where the monitor's own linearisation puts the stiffest decaying mode on
     /// the boundary (`|R(dt·λ)| = 1`), 347 steps, roll-rate perturbation 0.002 rad/s. Before
-    /// the floor it re-linearised on 302 of 347 steps (scratch counter, report §16.5) against 6
+    /// the floor it re-linearised on 302 of 347 steps against 6
     /// at 0.999 × that dt. Criterion (fixed before running): at most twice the number of
     /// linearisations of the identical run at 0.999 × dt, and both runs accepted.
     #[test]
@@ -1841,7 +1841,7 @@ mod monitor_tests {
     /// `X ∈ [E k/(k+1) − F, E k/(k−1) + F]` and refusal at `X > ln 2` happens for
     /// `E ∈ [(ln 2 − F)(k−1)/k, (ln 2 + F)(k+1)/k]`. Reference: `[5/9, 14/9]·ln 2` for
     /// `k = 3`, `F = ln 2/6` (hand derivation), which must lie inside the oracle band
-    /// `[ln √2, ln 4]` (report §14.1). Tolerance: 4 ulp of the band ends (a few roundings).
+    /// `[ln √2, ln 4]`. Tolerance: 4 ulp of the band ends (a few roundings).
     #[test]
     fn f3_refusal_band_inside_the_oracle_band() {
         let (k, f, ln2) = (

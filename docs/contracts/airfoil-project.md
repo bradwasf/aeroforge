@@ -41,22 +41,21 @@ Coordinates are in chord units (x/c, y/c), and angles are in radians.
 `params` object generates finite geometry. One condition cannot be expressed in JSON Schema: for
 `naca4_modified` with an explicit `d1` (any `0 < x_max < 1`), the solved polynomials can make the
 half-thickness cross zero. The generator then raises `ValueError` and never returns negative
-thickness (verification VD-09). Mean lines in `naca6.mean_lines` may have opposite-sign `cl_i`;
-the end slopes are the analytic limits of the sum (VD-02).
+thickness. Mean lines in `naca6.mean_lines` may have opposite-sign `cl_i`;
+the end slopes are the analytic limits of the sum.
 
-Round 2 of the verification added two bounds, both stricter than the code:
+Two schema bounds are stricter than the code:
 - `naca16.cl_i` is limited to [−1.5, 1.5], the range over which the trailing-edge blend is measured
-  and documented (L ≤ 0.0122 c). The generator accepts larger values while a monotone blend exists
-  (VD-15).
+  and documented (L ≤ 0.0122 c). The generator accepts larger values while a monotone blend exists.
 - The PARSEC bounds in the table keep every schema-valid surface finite: each ordinate is linear
   in the six parameters, and over these bounds it is at most 4.25×10⁴ c. The generator accepts
-  0 < x_crest < 1 and raises `ValueError` if the coefficients or ordinates overflow (VD-14).
+  0 < x_crest < 1 and raises `ValueError` if the coefficients or ordinates overflow.
 
-Every invalid argument to a generator raises `ValueError`, never another exception type (VD-13,
-VD-16; one shared check, module doc §1).
+Every invalid argument to a generator raises `ValueError`, never another exception type (one shared
+check, module doc §1).
 
 **Numbers.** Every number is finite. JSON (RFC 8259) has no NaN or Infinity, but Python's `json`
-reads and writes the tokens `NaN`/`Infinity` by default. Rules (verification VD-03):
+reads and writes the tokens `NaN`/`Infinity` by default. Rules:
 - Writers serialise with `allow_nan=False`. Readers reject the tokens, e.g.
   `json.loads(text, parse_constant=reject)`.
 - Each schema's root applies `$defs/finite`, which rejects non-finite numbers anywhere in the

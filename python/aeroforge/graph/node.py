@@ -340,7 +340,7 @@ def _float_hex(v: float) -> str:
     """``float.hex``, except for a NaN, which ``float.hex`` prints as ``nan`` whatever its
     sign and payload: a NaN is keyed by its exact 64-bit pattern (``nan:<16 hex digits>``),
     because node code can read the sign and payload bits (``math.copysign``, ``struct``) and
-    return a *finite* output that depends on them (R5-5, R6-3)."""
+    return a *finite* output that depends on them."""
     if math.isnan(v):
         return "nan:" + struct.pack(">d", v).hex()
     return float.hex(v)
@@ -348,7 +348,7 @@ def _float_hex(v: float) -> str:
 
 def _complex_hex(v: complex) -> list[str]:
     """A complex number as the exact bits of its two parts (:func:`_float_hex`): ``repr``
-    prints every NaN part as ``nan`` whatever its sign and payload (R7-5)."""
+    prints every NaN part as ``nan`` whatever its sign and payload."""
     return [_float_hex(v.real), _float_hex(v.imag)]
 
 
@@ -452,7 +452,7 @@ def _slot_names(t: type) -> set[str]:
 
 def _is_c_type(t: type) -> bool:
     """True for a type implemented in compiled code: static types, immutable types, and heap
-    types made by ``PyType_FromSpec`` (PyO3, nanobind, pybind11; R5-2). A heap type counts as
+    types made by ``PyType_FromSpec`` (PyO3, nanobind, pybind11). A heap type counts as
     compiled when its own namespace holds a C method, slot wrapper or member/getset descriptor
     bound to it (Python code cannot make those, except the ``__slots__``, ``__dict__`` and
     ``__weakref__`` descriptors of a Python class), a ``__new__`` implemented in C for it, or
@@ -495,7 +495,7 @@ def _heap_type_is_c(t: type, mod: types.ModuleType | None) -> bool:
     return mod is not None and _is_extension_file(getattr(mod, "__file__", None))
 
 
-# --- where code comes from (key schemas /4 to /6, findings R4-1 and R5-1) ----------------
+# --- where code comes from (key schemas /4 to /6) ----------------------------------------
 #: The platform package. Its classes and modules are identified by a digest of the whole
 #: package tree, not walked by value: its internals hold registries and caches whose run-time
 #: values would make keys non-deterministic (see :func:`_platform_identity`).
@@ -613,7 +613,7 @@ def _dist_records(base: str, top: str) -> tuple[tuple[str, str], ...]:
             with open(os.path.join(d, "RECORD"), encoding="utf-8") as f:
                 record = f.read()
         except (OSError, UnicodeDecodeError):
-            continue  # no RECORD (or unreadable): owns nothing (R5-1)
+            continue  # no RECORD (or unreadable): owns nothing
         for t in _record_tops(record):
             index.setdefault(t, []).append((d, record))
     frozen = {t: tuple(v) for t, v in index.items()}
@@ -656,7 +656,7 @@ def _path_bases(path: str) -> list[str]:
 
 def _dist_of_file(top: str, path: str) -> dict[str, Any] | None:
     """Identity of the installed distribution(s) that own the file ``path`` of top-level
-    package ``top``, or None (R5-1, R6-2).
+    package ``top``, or None.
 
     A file is *installed* only if a distribution on ``sys.path`` has a ``RECORD`` that lists
     it with a hash, and the file's current content matches that hash. Anything else is
@@ -670,7 +670,7 @@ def _dist_of_file(top: str, path: str) -> dict[str, Any] | None:
     file, plus the digest of ``path`` itself. When several distributions list the file (two
     distributions owning one package, as ``opencv-python`` and ``opencv-contrib-python`` both
     own ``cv2/``), every one of them is included (``owners``), so upgrading any of them
-    re-runs the node (R6-2)."""
+    re-runs the node."""
     owners: list[list[str]] = []
     vouched: tuple[list[str], str] | None = None
     for base in _path_bases(path):
@@ -758,7 +758,7 @@ def _hashed_signature(path: str) -> tuple[int, ...] | None:
     return None if hit is None else hit[0]
 
 
-# --- the loaded image is the file that was hashed (R6-5) ----------------------------------
+# --- the loaded image is the file that was hashed ----------------------------------------
 #: ``image base -> identity`` of loaded images (an extension module is never unloaded).
 _memory_image_ids: dict[int, str | None] = {}
 #: ``(path, signature, in-memory identity) -> identity of that file version``.
@@ -787,7 +787,7 @@ def _check_image(path: str, base: int, sig: tuple[int, ...] | None, what: str) -
     """Raise :class:`UnattributableCodeError` unless the image loaded at ``base`` is the
     version of ``path`` with signature ``sig`` (the version whose digest enters the key).
     Compared by Mach-O ``LC_UUID``, ELF build-id (without one: the mapping's device and inode
-    plus every read-only segment's bytes, R7-6) and PE (the mapped file's volume and file ID,
+    plus every read-only segment's bytes) and PE (the mapped file's volume and file ID,
     then everything it maps; a PE image whose check cannot be made is never equal); another
     format is not checked (graph.md, 'Still not covered')."""
     with _file_lock:
@@ -835,8 +835,8 @@ def _module_image(mod: types.ModuleType, path: str, what: str) -> tuple[str, int
     modules on the heap, in no image; then the one loaded image whose real path is that of
     ``path`` (its ``__file__``). None only where images cannot be read at all (not CPython,
     no loader interface); if they can but none or several match, the image that runs is not
-    known and :class:`UnattributableCodeError` is raised: its loaded-image check (R6-5) and
-    the libraries it links (R7-4) would otherwise be skipped silently."""
+    known and :class:`UnattributableCodeError` is raised: its loaded-image check and
+    the libraries it links would otherwise be skipped silently."""
     md = _native.module_def_address(mod)
     info = _native.address_info(md) if md else None
     if info is not None:
@@ -916,7 +916,7 @@ _platform_checked: weakref.WeakSet[types.ModuleType] = weakref.WeakSet()
 
 def _platform_identity() -> dict[str, Any]:
     """:func:`_platform_tree`, after checking that every loaded AeroForge extension module
-    is the binary that was hashed (R6-5: a ``maturin develop`` between import and the first
+    is the binary that was hashed (a ``maturin develop`` between import and the first
     key computation, or between that and a later import, makes AeroForge's nodes
     uncacheable in this process instead of storing the old code's results under the new
     binary's key)."""
@@ -937,7 +937,7 @@ def _platform_identity() -> dict[str, Any]:
                         "the process is restarted (graph.md, 'Compiled code')"
                     )
                 _check_image(path, info[1], binaries[path], n)
-                # libraries outside the package tree that it links (R7-4)
+                # libraries outside the package tree that it links
                 links = _linked_identities(path, info[1], binaries[path], n, frozenset([root]))
                 if links:
                     _platform_links[n] = links
@@ -962,7 +962,7 @@ def _module_origin(modname: str) -> dict[str, Any] | None:
     * anything else (a project file, a notebook, ``python -c``, an ``exec`` namespace, an
       editable install, a legacy ``*.egg-info`` layout without ``RECORD``, a hand-edited
       installed file, a module shadowing a stdlib name): None. Project code is hashed by
-      content (R5-1).
+      content.
 
     Cached per module object and spec, like :func:`_module_source_digest`.
     """
@@ -1001,12 +1001,12 @@ def _compute_origin(modname: str, mod: types.ModuleType) -> dict[str, Any] | Non
     if not in_site and top in sys.stdlib_module_names and _under(path, _stdlib_dirs()):
         return {"python": _python_identity()}
     # a file listed with a matching hash in an installed distribution's RECORD (site-packages,
-    # or a ``--target`` directory on sys.path); anything else is project code (R5-1)
+    # or a ``--target`` directory on sys.path); anything else is project code
     origin = _dist_of_file(top, path)
     if origin is not None and _is_extension_file(path):
-        base = _check_loaded_module(mod, path, modname)  # R6-5
+        base = _check_loaded_module(mod, path, modname)
         if base is not None:
-            # libraries it links that its distribution does not list (R7-4)
+            # libraries it links that its distribution does not list
             records = frozenset([origin["record"], *(o[2] for o in origin.get("owners", ()))])
             links = _linked_identities(path, base, _hashed_signature(path), modname, records)
             if links:
@@ -1052,7 +1052,7 @@ def _globals_origin(g: Mapping[str, Any]) -> dict[str, Any] | None:
     return _module_origin(name)
 
 
-# --- compiled code (key schemas /6 and /7; findings R5-2, R6-1, R6-5) ---------------------
+# --- compiled code (key schemas /6 and /7) -----------------------------------------------
 #: ``id(obj) -> ((module name, attribute), ...)``: where a compiled object was found exposed;
 #: validated by identity on every use, so a reused id cannot return a wrong module.
 _definer_cache: dict[int, tuple[tuple[str, str], ...]] = {}
@@ -1085,7 +1085,7 @@ _MODULE_DICT = types.ModuleType.__dict__["__dict__"]
 
 def _loaded_extension_modules() -> list[tuple[str, types.ModuleType]]:
     """``(name, module)`` of every loaded extension module: module objects and instances of
-    ``ModuleType`` subclasses (R10-4), looked at through their ``__dict__``, so no lazily
+    ``ModuleType`` subclasses, looked at through their ``__dict__``, so no lazily
     loaded module (``importlib.util.LazyLoader``, whose modules are left out) is imported as
     a side effect of computing a key."""
     return [
@@ -1139,7 +1139,7 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
     the digest of the binary, which must match ``RECORD``), or, for project code, the digest
     of the extension binary. Either way the loaded image must be the file that was hashed
     (:func:`_check_loaded_module`), and the non-system libraries it links enter the key
-    (:func:`_linked_identities`, R7-4). Raises :class:`UnattributableCodeError` if none
+    (:func:`_linked_identities`). Raises :class:`UnattributableCodeError` if none
     applies."""
     name = getattr(mod, "__name__", None)
     if not isinstance(name, str) or _registered_module(name) is not mod:
@@ -1156,7 +1156,7 @@ def _module_code_identity(mod: types.ModuleType, what: str) -> dict[str, Any]:
             if digest is not None:
                 out: dict[str, Any] = {"binary": digest}
                 links = _module_links(mod, str(file), what, frozenset())
-                if links:  # project libraries it links (R7-4)
+                if links:  # project libraries it links
                     out["links"] = links
                 return out
     raise UnattributableCodeError(
@@ -1202,7 +1202,7 @@ def _interpreter_dlls(homes: Iterable[str]) -> set[str]:
     """The interpreter's own DLLs in its directories ``homes``: only the names CPython ships
     there (:data:`_INTERPRETER_DLL`), so another DLL placed next to the interpreter is still
     a library a key names. Every MSVC-built extension imports that C runtime; without this it
-    was keyed as a project library (found by the hosted Windows run, R7-4)."""
+    was keyed as a project library (found by the hosted Windows run)."""
     out: set[str] = set()
     for home in homes:
         try:
@@ -1250,7 +1250,7 @@ def _is_interpreter_image(path: str, base: int) -> bool:
 
 def _check_module_image(mod: types.ModuleType, path: str, base: int, what: str) -> None:
     """Raise :class:`UnattributableCodeError` unless the code at image base ``base`` lies in
-    the image extension module ``mod`` was loaded from (R7-2). A rebuilt extension that is
+    the image extension module ``mod`` was loaded from. A rebuilt extension that is
     imported again (``importlib.reload``, or ``del sys.modules[...]`` and ``import``) may be
     loaded as a second image of the same path, while functions of the first image are still
     referenced: they must not be keyed by the module now registered for that path, whose
@@ -1269,7 +1269,7 @@ def _check_module_image(mod: types.ModuleType, path: str, base: int, what: str) 
 def _binary_identity(path: str, base: int, what: str) -> Any:
     """Identity of the loaded binary ``path`` (image base ``base``) that holds code of
     ``what``: the interpreter; the extension module whose file it is, if the code lies in
-    that module's own image (:func:`_check_module_image`, R7-2;
+    that module's own image (:func:`_check_module_image`,
     :func:`_module_code_identity`); or, for another shared library loaded into the process,
     the digest of its file, which must be the image that is loaded, plus the libraries it
     links (:func:`_linked_identities`)."""
@@ -1321,7 +1321,7 @@ def _resolve_addresses(addrs: list[int], what: str, *, strict: bool = True) -> d
 
 def _code_files(obj: Any, what: str) -> dict[str, int]:
     """``{real path: image base}`` of the loaded binaries that hold the code of the C
-    function ``obj`` (its ``PyMethodDef``, R6-1), found from the object itself, never from
+    function ``obj`` (its ``PyMethodDef``), found from the object itself, never from
     the module it names. Empty if none can be read (a ufunc, a Cython function, or not
     CPython). Raises :class:`UnattributableCodeError` if code lies outside every loaded
     binary (generated at run time). Types: :func:`_type_code`."""
@@ -1336,13 +1336,13 @@ def _is_cython_function(f: Any) -> bool:
 
 
 def _type_code(t: type, what: str) -> tuple[dict[str, int], tuple[Any, ...]]:
-    """What holds the code of type ``t`` (R6-1, R7-1): ``({real path: image base}, Cython
+    """What holds the code of type ``t``: ``({real path: image base}, Cython
     functions)``. Read from the type object itself, never from the module it names:
 
     * a static type object (it lies in its binary's data segment);
     * its slot functions (``tp_new``, ``tp_dealloc``, ``tp_init``, ...;
       :func:`aeroforge.graph._native.type_slot_addresses`); for a heap type only those that no
-      type in its MRO has (an inherited slot is its base's code, keyed with the base, R7-3);
+      type in its MRO has (an inherited slot is its base's code, keyed with the base);
     * the C methods, slot wrappers and getset functions bound to it in its own namespace,
       and the ``PyMemberDef`` name strings of its own member descriptors;
     * the compiled functions in its own namespace (plain, ``staticmethod``,
@@ -1482,21 +1482,21 @@ def _one(ids: list[Any]) -> Any:
 def _c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> Any:
     """Identity of the compiled code that defines ``obj`` (a C type, a C function, a
     ufunc); cached per object (:func:`_cached_identity`). The module ``obj`` names
-    (``claimed``, its ``__module__``) is never trusted on its own (R6-1): PyO3 names a
+    (``claimed``, its ``__module__``) is never trusted on its own: PyO3 names a
     ``#[pyclass]`` without ``module = ...`` ``builtins.X``, a static type whose ``tp_name``
     has no dot reads ``builtins``, ``__module__`` can be reassigned, and a type may name the
     module that re-exports it. It counts only if it exposes ``obj`` as ``name``.
 
     * A C function or a static type: the binaries holding its code, read from the object
       (:func:`_code_files`, :func:`_type_code`), each keyed by :func:`_binary_identity`.
-    * A heap type (R7-1): the interpreter's code in it (``subtype_dealloc``,
+    * A heap type: the interpreter's code in it (``subtype_dealloc``,
       ``PyObject_GenericGetAttr``, the ``__dict__`` getset of every ``type()``-made class,
       the ``tp_new_wrapper`` of ``__new__``) is generic machinery, which never says what
       defines the type. Its definers are the other binaries holding its own slots, methods
       and members, and the modules of its Cython methods (:func:`_cython_identity`); without
       any, the module it names if that module exposes it (the interpreter for a builtin or
       stdlib module: ``functools.partial``), else every loaded extension module that exposes
-      it. Inherited code is keyed with the bases (:func:`_canon_class`, R7-3).
+      it. Inherited code is keyed with the bases (:func:`_canon_class`).
     * Otherwise (a ufunc, not CPython): the interpreter if ``claimed`` is a builtin or
       stdlib module that exposes ``obj`` as ``name``, plus every loaded extension module
       that exposes ``obj`` (for a ufunc, those of the claimed top-level package first:
@@ -1533,7 +1533,7 @@ def _compute_c_code_identity(obj: Any, name: str, claimed: Any, what: str) -> An
         _note_dependency(claimed, mod)
     origin = _module_origin(claimed) if honest else None
     if heap:
-        # the interpreter's generic code in a heap type never defines it (R7-1): without code
+        # the interpreter's generic code in a heap type never defines it: without code
         # of its own, the module it names if that exposes it (the interpreter for a builtin
         # or stdlib module), else every loaded extension module that exposes it
         if not ids and origin is not None and "python" in origin:
@@ -1561,7 +1561,7 @@ _globals_owner: dict[int, tuple[str, types.ModuleType]] = {}
 
 def _cython_identity(f: Any, what: str) -> Any:
     """A Cython function is keyed by the extension module it was defined in: the module whose
-    namespace is its read-only ``__globals__`` (not the module it names, R6-1)."""
+    namespace is its read-only ``__globals__`` (not the module it names)."""
     g = getattr(f, "__globals__", None)
     if not isinstance(g, dict):
         raise UnattributableCodeError(f"{what}: a Cython function without __globals__")
@@ -1682,7 +1682,7 @@ def _forget_identity(key: int, ref: Any) -> None:
         _identity_cache.pop(key, None)
 
 
-# --- shared libraries linked by a binary (R7-4) -------------------------------------------
+# --- shared libraries linked by a binary -------------------------------------------
 #: ``(path, signature, record hashes) -> [[file name, digest], ...]``.
 _links_cache: dict[tuple[str, tuple[int, ...], frozenset[str]], list[list[str]]] = {}
 #: ``image base -> install name`` (Mach-O ``LC_ID_DYLIB`` of a loaded image).
@@ -1790,7 +1790,7 @@ def _soname(path: str) -> str | None:
 
 def _file_key(path: str) -> tuple[Any, ...]:
     """The file ``path`` names, by device and inode (by its real path if it cannot be read):
-    two names of one file are one candidate, two files are two (R8-3)."""
+    two names of one file are one candidate, two files are two."""
     try:
         st = os.stat(path)
     except OSError:
@@ -1808,9 +1808,9 @@ def _resolve_linked(
     name (``LC_ID_DYLIB``) or by the path the name resolves to (``@loader_path``,
     ``@executable_path``, ``@rpath`` through the loader's ``LC_RPATH`` entries; checked: a
     second copy with the same install name loaded first is the one an extension calls),
-    glibc by file name or ``DT_SONAME`` (both collected, then told apart by device and inode,
-    R8-3), Windows by base name. Exactly one loaded image (one file) must match. If several do, which one was bound depends on the order they were loaded in, which
-    cannot be read back: :class:`UnattributableCodeError` (R7-4: ambiguous)."""
+    glibc by file name or ``DT_SONAME`` (both collected, then told apart by device and inode),
+    Windows by base name. Exactly one loaded image (one file) must match. If several do, which one was bound depends on the order they were loaded in, which
+    cannot be read back: :class:`UnattributableCodeError` (ambiguous)."""
     if os.name == "nt":  # pragma: no cover - Windows: the loader reuses a module by base name
         return _resolve_by_base_name(name, loader, images, what)
     by_base: dict[int, str] = {}
@@ -1825,7 +1825,7 @@ def _resolve_linked(
         # glibc binds DT_NEEDED to a loaded object whose name or DT_SONAME matches, else to
         # the file its search finds, reusing a loaded object of the same device and inode.
         # Candidates by file name and by DT_SONAME are collected together and told apart by
-        # the file they are (device and inode): two different files are ambiguous (R8-3).
+        # the file they are (device and inode): two different files are ambiguous.
         leaf = name.rpartition("/")[2]
         files: dict[tuple[Any, ...], tuple[str, int]] = {}
         for n, b in images:
@@ -1855,7 +1855,7 @@ def _resolve_by_base_name(
 ) -> tuple[str, int] | None:
     """Windows: the loader binds an import to a loaded module of that base name (case
     ignored). With more than one loaded, which one the code calls cannot be read back
-    (``GetModuleHandleW`` returns either), so that is ambiguous, as on POSIX (R7-4)."""
+    (``GetModuleHandleW`` returns either), so that is ambiguous, as on POSIX."""
     leaf = name.lower()
     by_base = {b: _real(n) for n, b in images if os.path.basename(n).lower() == leaf}
     if not by_base:
@@ -1878,7 +1878,7 @@ def _linked_identities(
     covered: frozenset[str] = frozenset(),
 ) -> list[list[str]]:
     """``[[file name, digest], ...]`` of the non-system shared libraries that the image of
-    ``path`` loaded at ``base`` links, directly or through each other (R7-4): Mach-O
+    ``path`` loaded at ``base`` links, directly or through each other: Mach-O
     ``LC_LOAD_DYLIB`` (``@rpath``, ``@loader_path``), ELF ``DT_NEEDED``, PE imports, each
     matched to the loaded image the loader bound it to (:func:`_resolve_linked`), which must
     be the file that is hashed (:func:`_check_image`). Libraries of the operating system
@@ -1978,17 +1978,17 @@ class _Walk:
     reached: set[int] = field(default_factory=set)
     """Ids of the project extension modules whose compiled code (or module object) the walk
     reached. Once any is, loaded project extensions enter the key
-    (:func:`_project_extensions`, R9-3, R10-2)."""
+    (:func:`_project_extensions`)."""
     deep: list[int] = field(default_factory=lambda: [0])
     """Above zero while canonicalising what a project extension's or a project compiled
     class's namespace holds: every function reached from there, also inside containers,
-    object state and enum values, is keyed with the globals it reads (R10-3)."""
+    object state and enum values, is keyed with the globals it reads."""
     sentinels: dict[int, int] = field(default_factory=dict)
-    """``id(bare object()) -> index`` in the order the walk met them (R11-3): which globals
+    """``id(bare object()) -> index`` in the order the walk met them: which globals
     share one sentinel is part of the key."""
 
 
-#: Path classes of the standard library: keyed by class name and text (R10-2).
+#: Path classes of the standard library: keyed by class name and text.
 _PATH_TYPES: frozenset[type] = frozenset(
     {
         pathlib.PurePath,
@@ -2001,7 +2001,7 @@ _PATH_TYPES: frozenset[type] = frozenset(
 )
 
 #: Builtin value types whose *subclasses* are hashed by their exact class, their base value
-#: and their instance state (R4-3), in this order (``bool`` cannot be subclassed).
+#: and their instance state, in this order (``bool`` cannot be subclassed).
 _VALUE_BASES: tuple[type, ...] = (
     int,
     float,
@@ -2069,7 +2069,7 @@ def _canon(
     """Canonical JSON-compatible form of a value that can influence a node's behaviour.
 
     Values are tagged by their *exact* type: a subclass of a builtin value type or of
-    ``numpy.ndarray`` is hashed by its class, its base value and its instance state (R4-3).
+    ``numpy.ndarray`` is hashed by its class, its base value and its instance state.
     Plain data maps to tagged JSON (numpy arrays by dtype, shape and a digest of their
     bytes; dicts in insertion order). Functions map to their code digest plus defaults,
     closure values and, for *member* functions and functions defined in the namespace ``ns``
@@ -2081,7 +2081,7 @@ def _canon(
     :class:`UncacheableNodeError`.
     """
     if w.deep[0]:
-        member = True  # reached from a project extension's namespace (R10-3)
+        member = True  # reached from a project extension's namespace
     t = type(v)
     if v is None or t is bool or t is int or t is str:
         return v
@@ -2095,7 +2095,7 @@ def _canon(
         return {t.__name__: repr(v)}
     if v is NotImplemented or v is Ellipsis:
         return {"singleton": repr(v)}
-    if v is PydanticUndefined:  # "no default" of pydantic fields and private attributes (R5-6)
+    if v is PydanticUndefined:  # "no default" of pydantic fields and private attributes
         return {"singleton": "PydanticUndefined"}
     if isinstance(v, type):
         return _canon_class(v, stack, w, ns)
@@ -2106,12 +2106,12 @@ def _canon(
         return {"list": [_canon(x, stack, w, ns) for x in v]}
     if t is tuple:
         return {"tuple": [_canon(x, stack, w, ns) for x in v]}
-    if t is set or t is frozenset:  # exact tags (R5-5): a frozenset is hashable, a set is not
+    if t is set or t is frozenset:  # exact tags: a frozenset is hashable, a set is not
         items = [_canon(x, stack, w, ns) for x in v]
         return {t.__name__: sorted(items, key=lambda x: json.dumps(x, sort_keys=True))}
     if t is dict or t is types.MappingProxyType:
         # insertion order is behaviour (iteration order, e.g. of a floating-point sum); a
-        # mappingproxy is read-only, so it is tagged apart from a dict (R5-5)
+        # mappingproxy is read-only, so it is tagged apart from a dict
         tag = "dict" if t is dict else "mappingproxy"
         return {tag: [[_canon(k, stack, w, ns), _canon(x, stack, w, ns)] for k, x in v.items()]}
     if isinstance(v, types.FunctionType):
@@ -2142,7 +2142,7 @@ def _canon(
             "self": _canon_self(v.__self__, stack, w, ns),
         }
     if isinstance(v, types.BuiltinFunctionType | types.BuiltinMethodType):
-        # a C function: keyed by the binary that holds its code (R5-2, R6-1), not by its name
+        # a C function: keyed by the binary that holds its code, not by its name
         owner = getattr(v, "__self__", None)
         qn = f"{getattr(v, '__module__', None)}.{v.__qualname__}"
         out: dict[str, Any] = {"builtin": qn}
@@ -2166,7 +2166,7 @@ def _canon(
             out["self"] = _canon(v.__self__, stack, w, ns)
         return out
     if t in (operator.itemgetter, operator.attrgetter, operator.methodcaller):
-        # e.g. the getter in a frozen pydantic model's generated ``__hash__`` (R5-6)
+        # e.g. the getter in a frozen pydantic model's generated ``__hash__``
         return {"operator": t.__name__, "reduce": _canon(v.__reduce__(), stack, w, ns)}
     if _is_module(v):
         return _canon_module(v, stack, w)
@@ -2190,18 +2190,18 @@ def _canon(
     if t is collections.deque:
         return {"deque": [_canon(x, stack, w, ns) for x in v], "maxlen": v.maxlen}
     if t is object:
-        # a bare ``object()`` (a sentinel): no state, and behaviour is identity only (R10-2),
+        # a bare ``object()`` (a sentinel): no state, and behaviour is identity only,
         # so it is keyed by the order in which the walk met it: two globals holding one
-        # sentinel get one index, two sentinels two (R11-3)
+        # sentinel get one index, two sentinels two
         return {"sentinel": w.sentinels.setdefault(id(v), len(w.sentinels))}
-    if t in _PATH_TYPES:  # its class and its text are the whole value (R10-2)
+    if t in _PATH_TYPES:  # its class and its text are the whole value
         return {"path": t.__name__, "value": str(v)}
-    if t is re.Pattern:  # a compiled regular expression: its source and flags (R10-2)
+    if t is re.Pattern:  # a compiled regular expression: its source and flags
         return {"re": _canon(v.pattern, stack, w, ns), "flags": v.flags}
     np = _registered_module("numpy")
     if np is not None:
         if isinstance(v, np.ufunc):
-            # keyed by the extension binary that defines it (R5-2); a ufunc made at run time
+            # keyed by the extension binary that defines it; a ufunc made at run time
             # (``np.frompyfunc``) is defined by no binary and makes the node uncacheable
             qn = f"ufunc {getattr(v, '__module__', None)}.{v.__name__}"
             return {
@@ -2218,7 +2218,7 @@ def _canon(
         elif _is_array_function_dispatcher(t):
             return _canon_array_function(v, stack, w, ns)
         elif v is _numpy_no_value():
-            # the default of many numpy functions' optional arguments (R11-5): a singleton
+            # the default of many numpy functions' optional arguments: a singleton
             return {"sentinel": "numpy._NoValue"}
         elif isinstance(v, np.dtype):
             return {"dtype": _canon(v.descr if v.fields else v.str, stack, w, ns)}
@@ -2278,8 +2278,8 @@ def _compiled(
     """``{"code": identity}`` of the compiled object ``obj`` (``compute()``, cached per object).
     If that identity depends on a *project* extension module, the walk is marked: compiled
     project code can call Python code through its module namespace (Cython's ``from helper
-    import h``, R8-1, R9-1, R9-2) and other project extensions' compiled code through
-    capsules (Cython ``cimport``, R9-3), so the node's key then holds every loaded project
+    import h``) and other project extensions' compiled code through
+    capsules (Cython ``cimport``), so the node's key then holds every loaded project
     extension, binary and namespace (:func:`_project_extensions`). Installed and platform
     extensions are covered by their distribution's ``RECORD`` or the package tree."""
     ident, projects = _identity_and_projects(obj, compute)
@@ -2337,7 +2337,7 @@ def _canon_array_function(
     v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None
 ) -> dict[str, Any]:
     """A numpy array-function dispatcher (most public numpy functions: ``np.sum``,
-    ``np.mean``, ``np.interp``, ``np.linspace``, ``np.dot``; R11-5). Its behaviour is the
+    ``np.mean``, ``np.interp``, ``np.linspace``, ``np.dot``). Its behaviour is the
     C dispatch code (its type, in numpy's binary), the implementation it wraps (read-only
     ``_implementation``: a Python function or a C function) and a function that picks the
     arguments to check for ``__array_function__``, which the object does not expose. Keyed,
@@ -2379,7 +2379,7 @@ def _canon_cffi_lib(v: Any, stack: tuple[int, ...], w: _Walk) -> dict[str, Any]:
     ``lib`` exposes into its extension module ``pkg._ffi``, which holds the ``Lib`` as
     ``lib``: keyed by that module's binary (:func:`_module_code_identity`: its installed
     distribution, or for project code the digest of the binary and the libraries it links,
-    marked reached, R9-3), so a rebuild changes the key. A ``Lib`` no registered extension
+    marked reached), so a rebuild changes the key. A ``Lib`` no registered extension
     module holds (``ffi.dlopen()`` of a shared library) calls code that is not keyed: the node
     is uncacheable."""
     name = getattr(v, "__name__", None)
@@ -2429,8 +2429,8 @@ def _annotated(e: UncacheableNodeError, where: str, name: str) -> UncacheableNod
 
 
 class _OrphanImageError(UnattributableCodeError):
-    """A loaded project extension image whose module left ``sys.modules`` (R11-4); a node
-    process cannot load that image, so a process node fails (R11-2)."""
+    """A loaded project extension image whose module left ``sys.modules``; a node
+    process cannot load that image, so a process node fails."""
 
     def __init__(self, paths: list[str], message: str) -> None:
         super().__init__(message)
@@ -2445,7 +2445,7 @@ class _ReachedThroughCompiledCode(UncacheableNodeError):
 def _extension_namespace(
     name: str, mod: types.ModuleType, stack: tuple[int, ...], w: _Walk
 ) -> dict[str, Any]:
-    """Every global of the project extension module ``mod`` by value (R8-1, R9-1, R9-2), as
+    """Every global of the project extension module ``mod`` by value, as
     the globals of a module held as a value are, functions as members (code, defaults,
     closures and the globals their code references, transitively): helpers it imported
     (plain, ``lru_cache``-wrapped, ``partial``, callable objects, classes), data it imported
@@ -2519,8 +2519,8 @@ _orphan_cache: list[Any] = []
 
 def _orphan_project_images() -> list[str]:
     """Paths of loaded project extension binaries that back no module in ``sys.modules``
-    (R10-4: a module removed from ``sys.modules`` after another extension took a capsule of
-    it; the image stays loaded and its code callable, R11-4), sorted. Only images with an
+    (a module removed from ``sys.modules`` after another extension took a capsule of
+    it; the image stays loaded and its code callable), sorted. Only images with an
     interpreter-tagged suffix are recognised. Cached per pass and under a stamp."""
     cache = getattr(_identity_local, "pass_cache", None)
     if cache is not None and "orphans" in cache:
@@ -2561,17 +2561,17 @@ def _orphan_project_images() -> list[str]:
 
 def _project_extensions(stack: tuple[int, ...], w: _Walk) -> list[dict[str, Any]]:
     """The loaded project extension modules, for a node whose walk reached compiled code of
-    one (R9-3). Which other extension a compiled function calls, and which values it reads,
+    one. Which other extension a compiled function calls, and which values it reads,
     cannot always be read: Cython ``cimport`` and other capsules (``PyCapsule_Import``) keep
     the callee's function pointers in C statics, outside every namespace, and an extension
-    may store a callback or a value into another one's C statics at start-up (R11-1). So
+    may store a callback or a value into another one's C statics at start-up. So
     every loaded project extension is keyed by its binary (with the libraries it links) and
     its whole namespace by value (:func:`_extension_namespace`), sorted by name; a value
     there without a canonical form makes the node uncacheable, with a reason naming the
     extension and the name (``runtime_state`` restores caching). Each namespace is
     canonicalised once per :func:`_identity_pass` (one ``compute_inputs``) for all the
     nodes that need it. A project extension image still loaded whose module left
-    ``sys.modules`` makes the node uncacheable (:func:`_orphan_project_images`, R11-4)."""
+    ``sys.modules`` makes the node uncacheable (:func:`_orphan_project_images`)."""
     out: list[dict[str, Any]] = []
     for n, m in _loaded_project_extensions():
         ident, _ = _identity_and_projects(m, lambda m=m, n=n: _module_code_identity(m, n))
@@ -2592,7 +2592,7 @@ def _project_extensions(stack: tuple[int, ...], w: _Walk) -> list[dict[str, Any]
 def _pass_namespace(name: str, mod: types.ModuleType, w: _Walk) -> dict[str, Any]:
     """:func:`_extension_namespace` of ``mod`` for walk ``w``. It does not depend on the node
     (canonicalised with its own walk from an empty stack), only on ``w.runtime``, so it is
-    computed once per pass; the sentinels it met are renumbered into ``w`` (R11-3)."""
+    computed once per pass; the sentinels it met are renumbered into ``w``."""
     cache = getattr(_identity_local, "pass_cache", None)
     key = ("namespace", id(mod), w.runtime)
     hit = cache.get(key) if cache is not None else None
@@ -2625,7 +2625,7 @@ def _renumber_sentinels(form: Any, order: list[int], w: _Walk) -> Any:
 
 def loaded_project_extension_files() -> list[tuple[str, str | None]]:
     """``(name, file)`` of every loaded project extension module, for a spawned node
-    process to load before it checks the implementation identity (R10-1)."""
+    process to load before it checks the implementation identity."""
     return [(n, _module_dict(m).get("__file__")) for n, m in _loaded_project_extensions()]
 
 
@@ -2633,7 +2633,7 @@ def load_project_extensions(exts: list[tuple[str, str | None]]) -> None:
     """Import the project extension modules ``exts`` (from
     :func:`loaded_project_extension_files` in the parent process) in a spawned node process:
     by name if the name finds the parent's file, otherwise from that file (another module of
-    the same name may come first on this process's ``sys.path``, R11-2). Raises ``ImportError`` naming
+    the same name may come first on this process's ``sys.path``). Raises ``ImportError`` naming
     the module if neither works: the node then fails; it is never run under a key that
     describes other code."""
     import importlib
@@ -2645,7 +2645,7 @@ def load_project_extensions(exts: list[tuple[str, str | None]]) -> None:
         err: BaseException | None = None
         try:
             # by name only if the name finds the parent's file; otherwise another module of
-            # that name earlier on sys.path would be loaded (R11-2)
+            # that name earlier on sys.path would be loaded
             spec = importlib.util.find_spec(n)
             origin = getattr(spec, "origin", None)
             if f is None or (origin and os.path.realpath(origin) == os.path.realpath(f)):
@@ -2758,7 +2758,7 @@ def _canon_module(m: types.ModuleType, stack: tuple[int, ...], w: _Walk) -> dict
     if origin is not None:
         return {"module": name, "origin": origin}
     if _is_project_extension(name, m):
-        w.reached.add(id(m))  # its compiled code is reachable through it (R9-3)
+        w.reached.add(id(m))  # its compiled code is reachable through it
     out: dict[str, Any] = {}
     for k in sorted(m.__dict__):
         if k.startswith("__") and k.endswith("__"):
@@ -2825,8 +2825,8 @@ def _canon_class(
     or, for project code, by content. Content is every attribute resolved across the MRO up
     to the first base with an origin (:func:`_class_attrs`); for enum classes also the
     members (values and per-member state); for pydantic models also the JSON Schema and the
-    core schema, which holds every validator, serializer, default factory and nested model
-    (R4-2). Every class also carries its metaclass when that is not ``type`` (R8-2): the
+    core schema, which holds every validator, serializer, default factory and nested model.
+    Every class also carries its metaclass when that is not ``type``: the
     metaclass's ``__call__`` runs on ``v()``, its other methods on class attribute access."""
     if issubclass(v, AnalysisNode) and v is not AnalysisNode:
         return {"node": _identity_doc(v, stack)}  # metaclass and cycles handled there
@@ -2846,8 +2846,8 @@ def _origin_source(origin: Any) -> Any:
 def _compiled_class_members(
     t: type, project: bool, stack: tuple[int, ...], w: _Walk
 ) -> list[list[Any]]:
-    """What a compiled heap type's own namespace holds besides its compiled code (R8-1,
-    R9-1, R9-2): for a class of a project extension (``project``) every value by value
+    """What a compiled heap type's own namespace holds besides its compiled code:
+    for a class of a project extension (``project``) every value by value
     (Python functions however wrapped, callable objects, data, other extensions' functions),
     as members; for another compiled class (installed: its ``RECORD`` covers its Python
     code) the Python functions only. Left out: bookkeeping entries, descriptors bound to the
@@ -2904,10 +2904,10 @@ def _canon_class_body(
 ) -> dict[str, Any]:
     qn = _qualname(v)
     if _is_c_type(v):
-        # a C type (static or heap, R5-2): keyed by the code that defines it (the
+        # a C type (static or heap): keyed by the code that defines it (the
         # interpreter, or the extension binary with its distribution's identity), and by
-        # its bases, whose code it inherits and which may lie in other binaries (R7-3); a
-        # compiled class holding Python functions also by those (R8-1)
+        # its bases, whose code it inherits and which may lie in other binaries; a
+        # compiled class holding Python functions also by those
         if id(v) in stack:
             return {"recursive": qn}
         stack = (*stack, id(v))
@@ -2970,7 +2970,7 @@ def _canon_class_body(
 def _canon_self(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] | None) -> Any:
     """The object a method is bound to. An instance of a Python class (no compiled class in
     its MRO but ``object``) is keyed by its class and instance state even without a call or
-    descriptor hook: the method runs on it (``partial(S().run)``, R9-1)."""
+    descriptor hook: the method runs on it (``partial(S().run)``)."""
     t = type(v)
     if (
         isinstance(v, type)
@@ -3007,7 +3007,7 @@ def _canon_object(v: Any, stack: tuple[int, ...], w: _Walk, ns: dict[str, Any] |
 
 def _modname(t: Any) -> str | None:
     """``t.__module__`` if it is a string; None otherwise. A heap type made by
-    ``PyType_FromSpec`` with an undotted name has no ``__module__`` at all (R6-4)."""
+    ``PyType_FromSpec`` with an undotted name has no ``__module__`` at all."""
     name = getattr(t, "__module__", None)
     return name if isinstance(name, str) else None
 
@@ -3101,7 +3101,7 @@ def _module_source_digest(modname: str) -> str | None:
     path = getattr(mod, "__file__", None)
     digest = _file_digest(str(path)) if isinstance(path, str) and path else None
     if digest is not None and _is_extension_file(path):
-        _check_loaded_module(mod, str(path), modname)  # R6-5: the loaded image was hashed
+        _check_loaded_module(mod, str(path), modname)  # the loaded image was hashed
     with _module_digest_lock:
         _module_digest_cache[modname] = (mod, spec, digest)
     return digest
@@ -3131,10 +3131,10 @@ def _identity_doc(cls: type, stack: tuple[int, ...] = ()) -> dict[str, Any]:
                 "class": _qualname(meta),
                 "attrs": _class_attrs(meta, stack, w, base={type, object}),
             }
-            mm = type(meta)  # the metaclass's own metaclass, as for reached classes (R9-4)
+            mm = type(meta)  # the metaclass's own metaclass, as for reached classes
             if mm is not type:
                 doc["metaclass"]["metaclass"] = _canon_class(mm, (*stack, id(meta)), w, None)
-    if w.reached:  # compiled code of a project extension was reached (R9-3, R10-2)
+    if w.reached:  # compiled code of a project extension was reached
         doc["project_extensions"] = _project_extensions(stack, w)
     return doc
 
@@ -3192,7 +3192,7 @@ def implementation_identity(cls: type[AnalysisNode]) -> dict[str, Any]:
     except (UnattributableCodeError, _ReachedThroughCompiledCode) as e:
         _warn_once(f"node {ident} is uncacheable: {e}")
         out: dict[str, Any] = {"class": ident, "code": None, "uncacheable": str(e)}
-        if isinstance(e, _OrphanImageError):  # a process node cannot run it (R11-2)
+        if isinstance(e, _OrphanImageError):  # a process node cannot run it
             out["orphan_images"] = e.paths
         return out
     except UncacheableNodeError as e:

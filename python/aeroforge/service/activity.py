@@ -30,7 +30,7 @@ __all__ = ["CLIENT_ID_RE", "CLIENT_TTL_S", "MAX_CLIENTS", "ActivityRegistry"]
 CLIENT_TTL_S = 120.0
 MAX_CLIENTS = 64
 MAX_DETAIL = 200
-CLIENT_ID_RE = re.compile(r"\A[A-Za-z0-9_-]{8,64}\Z")  # \Z: no trailing newline (DV-12)
+CLIENT_ID_RE = re.compile(r"\A[A-Za-z0-9_-]{8,64}\Z")  # \Z: no trailing newline
 
 
 class ActivityRegistry:

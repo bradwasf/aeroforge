@@ -1,8 +1,7 @@
 """Run the pre-registered TP 1538 comparisons (validation-plan.json) and print the results.
 
-Run: ``uv run python data/reference/f16-tp1538/run_validation.py [--json OUT]``. The tables
-in validation/reports/f16-reference.md are this script's output. tests/test_f16_tp1538.py
-asserts the same comparisons with the same tolerances.
+Run: ``uv run python data/reference/f16-tp1538/run_validation.py [--json OUT]``.
+tests/test_f16_tp1538.py asserts the same comparisons with the same tolerances.
 
 Diagnostics marked POST HOC are not part of the plan. They are computed after the
 pre-registered result to find the root cause of a disagreement, and they change no verdict.

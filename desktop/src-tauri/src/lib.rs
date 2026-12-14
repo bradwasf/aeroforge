@@ -229,7 +229,7 @@ fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Show why this second instance cannot start (DV-31): the running instance did not answer.
+/// Show why this second instance cannot start: the running instance did not answer.
 fn show_already_running<R: Runtime>(app: &tauri::App<R>, msg: &'static str) -> tauri::Result<()> {
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("starting.html".into()))
         .title("AeroForge")
@@ -785,7 +785,7 @@ pub fn run() {
             let data = data_dir(&handle);
             std::fs::create_dir_all(&data)?;
             let _ = APP_VERSION.set(handle.package_info().version.to_string());
-            // DV-31: one instance per data folder, decided before anything in it is touched.
+            // One instance per data folder, decided before anything in it is touched.
             // A second instance starts no service and reads no token: it asks the running one
             // to come to the front and exits; it takes over only from an instance that exits.
             let mut claim = instance::claim_waiting(&data, instance::RACE_WAIT);

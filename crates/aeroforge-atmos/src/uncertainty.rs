@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn density_factor_domain() {
-        // D4 regression: non-positive factors are invalid; factors so extreme that ρ or ν
+        // Regression: non-positive factors are invalid; factors so extreme that ρ or ν
         // over/underflow are out of domain; the boundary of a representable state is accepted.
         let at = |f: f64| {
             perturbed_atmosphere(

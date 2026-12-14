@@ -29,8 +29,8 @@ from 2.4e-14 to 2.3e-15 (range–bearing, σ = 10 m). What remains is inherent: 
 ``α√(n+κ)σ`` from a mean of size ``‖x‖`` carry ``u‖x‖`` absolute rounding, a relative
 ``u‖x‖/(ασ)`` (7.3e-6 against J P Jᵀ at α = 1e-3, σ = 1e-6 m, r = 200 m; 5e-9 at α = 1).
 
-**α is required** (no default). The pre-registered study (report §14.4–14.5,
-validation/scripts/ukf_alpha_study3.py; Bayesian design; α ∈ {1e-3, 1e-2, 0.1, 0.5, 1};
+**α is required** (no default). The pre-registered study
+(validation/scripts/ukf_alpha_study3.py; Bayesian design; α ∈ {1e-3, 1e-2, 0.1, 0.5, 1};
 range–bearing at n = 4, 12, 40 and the UNGM benchmark of Arulampalam et al. 2002) found no α
 that is consistent within its CI of the best on every benchmark, and the trade-off is large, so
 no value is safe as a default. The evidence table and selection guidance are in

@@ -19,14 +19,9 @@ analyses/nodes/structures.py
   structures.wing_box   sizing node (needs span_load)
 ```
 
-**Status.** Section properties (`section.py`), the cantilever beam (`beam.py`) and the wing-box
-sizing are *numerically verified*: the independent verification
-(validation/reports/structures-verification.md) recommends that class for each part once its
-medium findings are fixed, and SV-1 to SV-7 are fixed and their strict-xfail verifier tests now pass
-(validation/reports/structures.md §7). SV-8 is accepted: the wing-box tip-deflection
-`numerical_error` is indicative, not a bound (§5). The module is **not benchmark validated**: no
-measured structure has been compared. Every estimate it outputs carries `validity = unvalidated`,
-or `outside_domain` when a domain flag fires. Its `model_uncertainty` is `None` (unquantified).
+**Outputs.** Every estimate the module outputs carries `validity = unvalidated`, or
+`outside_domain` when a domain flag fires. Its `model_uncertainty` is `None` (unquantified). The
+wing-box `numerical_error` is indicative, not a bound (§5).
 
 ## 1. Frame and sign conventions
 
@@ -63,10 +58,9 @@ round-off).
 - **Local reference point.** Areas, the centroid, second moments, torque equivalence and the
   shear centre are computed relative to a pole `P₀`, the mean of the nodes. Only absolute
   positions (centroid, shear centre, moments about the origin) are translated back. Moments
-  taken about the global origin would be small differences of large terms, and they lost
-  precision quadratically with the section's distance from it: 1.3e-5 of the width at 1e5
-  widths. The remaining loss is only the rounding of the absolute result, about ε × distance:
-  4e-12 of the width at 1e5 widths (validation report §7, SV-2).
+  taken about the global origin would be small differences of large terms, losing precision
+  quadratically with the section's distance from it. The remaining loss is only the rounding
+  of the absolute result, about ε × distance.
 
 - **Centroid and second moments** of the walls plus booms: `Izz = ∫z̃² dA`, `Ixx = ∫x̃² dA`,
   `Ixz = ∫x̃z̃ dA` about the centroid [LAGACE-U15 p. 9 (booms); ASM-B4 B4.5.1.4 p. 9
@@ -120,8 +114,8 @@ breakpoint is a node. Every integral (S, M, slope, deflection, twist, and the el
 at Gauss points and ends) then uses 6-point Gauss–Legendre quadrature, which is exact to
 degree 11. The closed-form cantilever cases are therefore reproduced to round-off at any mesh.
 Point loads must sit on nodes, to `NODE_MATCH_REL × max(span, |y|, 1)` with
-`NODE_MATCH_REL = 1e-12`. The validation report lists the closed forms ([ASM-B4] Table
-B4.1.1-2, Vol. I §B4 pp. 3–4).
+`NODE_MATCH_REL = 1e-12`. The closed forms are in [ASM-B4] Table B4.1.1-2 (Vol. I §B4
+pp. 3–4).
 
 `solve_cantilever` raises `BeamInputError`, a `ValueError` whose `field` attribute and message
 name the field (e.g. `y`, `point_loads[2].y`, `stiffness.ei`), for:
@@ -152,17 +146,12 @@ name the field (e.g. `y`, `point_loads[2].y`, `stiffness.ei`), for:
   - `relief_half_wing` is `n g` times the mass the box carries: the box itself (when
     `box_mass_relief`), the distributed masses and the point masses.
   - So `root_shear = lift_half_wing − relief_half_wing`, to round-off.
-
-  Before the SV-5 fix, with `root_y` outboard of the first strips, the reported lift
-  integrated `L'` from the first strip instead of from `y₀`. It was 23 % above the lift the
-  beam carries in the stub-loading node case, and 26 % above in the verification's synthetic
-  case. The beam loads, sizing, deflection and twist were not affected.
 - **Inertia relief.** `−n g m'(y)` acts on the box material itself (when `box_mass_relief`),
   on user distributed masses and on point masses (`point_masses`, or `mass_items` placed at
   their CG). The box is the right half (`y ≥ 0`) under symmetric loading, so the mirror image
-  of every carried mass is implied: a `mass_items` entry at `y < 0` is rejected (issue #86;
-  it used to be mirrored with `|y|`, so a box listed with both engines carried both, doubling
-  the inertia relief, which is unconservative). List the starboard item of a symmetric pair.
+  of every carried mass is implied: a `mass_items` entry at `y < 0` is rejected (mirroring it
+  would let a box listed with both engines carry both, doubling the inertia relief, which is
+  unconservative). List the starboard item of a symmetric pair.
   An item at exactly `y = 0` lies on the plane of symmetry: it is one item, not a mirrored
   pair, so the right-half box carries half of its mass, with a warning (carried whole, the
   implied mirror would count it twice). Only `y = 0` exactly is halved: an item at any
@@ -241,33 +230,25 @@ stations.
 
 **Spanwise discretisation and its error estimate.** Each element is sized at mid-span for the
 worst load over the element, which makes the scheme first order in the element length:
-- the observed order is 1.06–1.31 (validation report §4);
 - the beam mesh is a coarse mesh of `m = ⌈n_elements/2⌉` uniform elements plus a node at
   every load breakpoint (VLM strip centres, section stations, mass stations), with every
   element then bisected. The node also sizes on the coarse mesh, an exact halving of every
   element length, and reports `|value(fine) − value(coarse)|` as the `numerical_error` of the
   box mass, tip deflection and tip twist;
 - for a first-order scheme this is the Richardson estimate of the error of the reported
-  (fine) value. It is indicative, not a bound: measured true ÷ estimate 0.97–1.04 on the
-  three cases of validation report §4 (issue #86). Before #86 the node halved only the uniform
-  count, and the strip nodes stayed in both meshes, so the change was not a halving and the
-  true error reached 2.3 × the estimate;
+  (fine) value. It is indicative, not a bound;
 - why it is not a bound: if a quantity converges at observed order `p`, the estimate
   `|v(h) − v(2h)|` equals `(2^p − 1)` times the true error. So true ÷ estimate is
-  `1/(2^p − 1)`, which is above 1 whenever `p < 1`. The tip deflection's observed order is
-  about 0.99 on the 31 off-grid strips of issue #86. That predicts 1.014, against 1.0136
-  measured by the independent verification (finding SV-8). The ratio is ≤ 1.1 only while
+  `1/(2^p − 1)`, which is above 1 whenever `p < 1`. The ratio is ≤ 1.1 only while
   `p ≥ log₂(1 + 1/1.1) = 0.933`; it is 1.23 at `p = 0.86` and 1.35 at `p = 0.8`. The
   estimate is kept as the unscaled Richardson value, not inflated by a safety factor: a
-  factor would make it conservative but not a proven bound, and would change every reported
-  `numerical_error`. SV-8 (low) is accepted as this documented limitation: the verifier's
-  check that every estimate bounds its error stays in place as a strict xfail on that case.
+  factor would make it conservative but not a proven bound.
 
 ## 6. Materials (`materials.py`)
 
 `handbook_material(key)` returns a canonical `Material` whose `source` begins with
 "MIL-HDBK-5J B-basis allowables:". Values are transcribed from [MIL-HDBK-5J], L direction,
-B-basis. The keys say so (issue #86); the earlier keys `al2024_t3_sheet` / `al7075_t6_sheet`
+B-basis. The keys say so; the earlier keys `al2024_t3_sheet` / `al7075_t6_sheet`
 and the earlier names `typical_material` / `TYPICAL_MATERIALS` remain as aliases:
 
 | key | table | F_tu | F_ty | F_cy | F_su | E | G | w |

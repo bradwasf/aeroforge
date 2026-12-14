@@ -330,9 +330,6 @@ def test_d5_navion_neutral_point_uses_25pct_values_consistently() -> None:
         # moment transfer back to the implied test CG reproduces the printed test-CG value
         back = c + row["cl_alpha"] * (row["implied_test_cg_mac"] - 0.25)
         assert back == pytest.approx(row["cm_alpha_at_test_cg"], rel=1e-12)
-    report = (ROOT / "validation" / "reports" / "analyses.md").read_text()
-    for x in rows:
-        assert f"{100 * x['x_np_mac']:.1f}" in report
 
 
 def test_g0_constant_is_exact() -> None:

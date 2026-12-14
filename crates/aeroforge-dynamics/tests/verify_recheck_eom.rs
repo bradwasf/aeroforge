@@ -13,7 +13,7 @@
 //!   are the original verifier's distribution. The crate's `nondim_rate_clamped` flag must equal
 //!   the reference's own clamp detection. Every rotor regime (normal, VRS-momentum,
 //!   turbulent-wake, windmill brake) and the clamp must each occur at least 20 times.
-//! * RC-E2 removed in the round-3 resolution (report §12.7, §13): it asserted the withdrawn claim
+//! * RC-E2 removed in the round-3 resolution: it asserted the withdrawn claim
 //!   "errors 2–60× smaller" and could never pass. The corrected per-state table is checked by
 //!   `verify_r3_eom.rs::r3_e1_per_state_error_table` (±10 %) and its cause by `r3_e2`.
 #![recursion_limit = "512"]

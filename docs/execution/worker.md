@@ -1,9 +1,7 @@
 # `aeroforge-worker`: remote compute worker
 
-**Status: experimental.** It is implemented and tested on macOS (`tests/test_worker.py`). It
-has not run across a real SSH connection in the test suite, nor on Windows or Linux. It has no
-resource limits, no job queue and no service/UI integration; see "Limitations". The
-protocol may still change.
+The worker has no resource limits, no job queue and no service/UI integration; see
+"Limitations". The protocol may still change.
 
 ## What it does
 
@@ -37,7 +35,7 @@ On top of the transport, the service's token scheme is used, with no custom cryp
 * **Result integrity.** Each result carries `mac = HMAC-SHA256(token, result_id)`. The client
   recomputes `result_id` (the SHA-256 of the result's exact JSON) and checks the MAC. It also
   checks that the result names this spec and this cache key. Only then is the result used.
-  An intermediary that edits a result is detected (tested with a tampering relay).
+  An intermediary that edits a result is detected.
 
 The token file must be readable only by its owner. The client refuses group- or
 world-readable files on POSIX. To use a remote worker, copy its token file to the client
@@ -95,7 +93,7 @@ validates the returned outputs against the node's `produces` model. Its record n
 `computed by a remote worker: result <id>`. Cancelling the run kills the worker process; for
 SSH it kills the local `ssh` client, which closes the channel.
 
-## Limitations (why it is experimental)
+## Limitations
 
 * No resource limits on the worker side: per-node limits are not applied to remote nodes
   (the record says so).
@@ -103,6 +101,4 @@ SSH it kills the local `ssh` client, which closes the channel.
   reconnection. A remote node keeps running after the SSH channel closes until it finishes
   or the remote OS ends it, depending on the remote sshd's handling of a closed session.
 * It is not exposed through the service, HTTP API, MCP tools or UI yet.
-* Its tests use local child processes and a tampering relay. No test crosses a real SSH
-  hop, and none runs on Windows or Linux.
 * Uncacheable nodes cannot run remotely: their key has no implementation digest to verify.

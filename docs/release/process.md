@@ -87,7 +87,7 @@ deployment", read 2026-12-10). This repository was private on the Free plan when
 approval gate, together with the maintainer's own signature: nothing an installed app accepts can
 exist before the maintainer has signed it locally. An environment with required reviewers could be
 added where the plan allows it; it would not replace offline signing, because a token with the
-`workflow` scope can change the workflow that names the environment (verification report DV-2).
+`workflow` scope can change the workflow that names the environment.
 
 Checklist before publishing:
 1. Workflow: every job green, including both `lifecycle` jobs (download their reports).

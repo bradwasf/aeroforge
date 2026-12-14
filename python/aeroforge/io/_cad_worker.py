@@ -35,11 +35,11 @@ class CadLimitError(CadReadError):
 BREP_EPS = 1e-12
 """Relative tolerance requested from OCP's adaptive Gauss integration (``BRepGProp`` with
 ``Eps``). OCP's default integration has a fixed order and is wrong on B-spline and boolean
-faces (−22 % on a lofted NACA 0012 wing: GI-R2-E1). The adaptive values are reported as GProp
+faces (−22 % on a lofted NACA 0012 wing). The adaptive values are reported as GProp
 values with OCP's own error estimate, never as exact: OCP's estimate is not a bound. On exact
 rational B-spline faces (a NURBS sphere, a GTransform ellipsoid) the adaptive integral
 converges to a value off by 1e-9 (volume) and up to 1.5e-4 (area) while the estimate says
-~1e-16 (GI-R3-E1). Measured against closed forms on planar, cylindrical, spherical, toroidal
+~1e-16. Measured against closed forms on planar, cylindrical, spherical, toroidal
 and polynomial B-spline solids: ≤ 1.3e-12 (STEP), ≤ 1.8e-9 (IGES, 10 printed digits)."""
 
 
@@ -100,7 +100,7 @@ def brep_properties(shape: Any, has_free_edges: bool) -> dict[str, Any]:
 
     The volume is ``None`` when the sewn shape has free edges: OCP's volume integral returns a
     number for any set of faces (πr²h for a capless tube), so an open B-rep bounds no volume,
-    however small its holes (GI-R3-E2)."""
+    however small its holes."""
     out: dict[str, Any] = {"brep_eps": BREP_EPS}
     for key, vol in (("brep_volume", True), ("brep_area", False)):
         if vol and has_free_edges:
@@ -162,7 +162,7 @@ def _sewn(shape: Any, tol: float) -> Any:
     """Sew the faces of ``shape`` so that faces meeting along an edge share it. IGES stores
     trimmed surfaces with their own boundary curves, and STEP files may hold unsewn faces;
     BRepMesh only meshes a shared edge identically on both sides once it is a single edge,
-    which is what makes the tessellation watertight (GI-V13). Falls back to ``shape``."""
+    which is what makes the tessellation watertight. Falls back to ``shape``."""
     try:
         from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
 
@@ -289,11 +289,11 @@ def tessellate(
     t = t[keep]
     # Independent check of the B-rep volume: a watertight tessellation whose points lie within
     # the deflection δ of the surface encloses a volume within δ·A of it (first order). It
-    # checks the volume only to δ·A, so it never makes the GProp values exact (GI-R3-E1).
+    # checks the volume only to δ·A, so it never makes the GProp values exact.
     vt = _tess_volume(v, t)
     extra = {
         **brep,
-        "brep_exact": False,  # GProp values are never claimed exact (GI-R3-E1/E3)
+        "brep_exact": False,  # GProp values are never claimed exact
         "brep_free_edges": n_free,
         "brep_free_edge_length": free_len,
         "tessellation_volume": vt,

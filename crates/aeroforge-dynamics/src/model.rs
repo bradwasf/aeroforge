@@ -23,7 +23,7 @@
 //! `F = F₀ + F_α̇·α̇`, this is a scalar linear equation `α̇ = α̇₀ + k·α̇` with
 //! `k = (u_r F_α̇,z − w_r F_α̇,x)/(m(u_r²+w_r²))`, solved exactly: `α̇ = α̇₀/(1 − k)`.
 //!
-//! Rate bound (D3): the α̇ terms are linear only for `|α̇̂| = |α̇|c̄/(2V) ≤ nondim_rate_max`,
+//! Rate bound: the α̇ terms are linear only for `|α̇̂| = |α̇|c̄/(2V) ≤ nondim_rate_max`,
 //! i.e. `|α̇| ≤ L = nondim_rate_max·2V/c̄` (the smallest `L` over the elements with α̇ terms).
 //! Beyond it the terms are evaluated at `±L`, so the equation becomes
 //! `α̇ = α̇₀ + k·clamp(α̇, −L, L)`. For `1 − k > 0` the map `α̇ − k·clamp(α̇)` is strictly
@@ -523,7 +523,7 @@ impl AircraftDynamicsModel {
     }
 
     /// Altitude scale (m) on which the force model's direct altitude dependence varies, for
-    /// the fixed-step stability monitor (R4-3): the smallest altitude-breakpoint spacing of the
+    /// the fixed-step stability monitor: the smallest altitude-breakpoint spacing of the
     /// propulsion tables (multilinear interpolation, so the slope changes at breakpoints), and
     /// [`DEFAULT_ALTITUDE_SCALE`] when the model has none. Density, speed of sound and gravity
     /// are watched directly; this covers the remaining altitude dependence.
@@ -709,7 +709,7 @@ impl AircraftDynamicsModel {
                 alpha_dot = ad0;
             }
         } else if vt >= V_MIN_AERO && has_ad {
-            // near-pure sideslip: α (hence α̇) undefined; α̇ terms dropped and flagged (O7)
+            // near-pure sideslip: α (hence α̇) undefined; α̇ terms dropped and flagged
             fl |= flags::ALPHA_DOT_SINGULAR;
         }
         let pdot = c_nb * v_b;

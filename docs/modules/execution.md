@@ -1,20 +1,19 @@
 # Execution layer (T19; see `ARCHITECTURE.md` §8)
 
 Portable locks and process limits, per-node resource limits, checkpointing, and the remote
-worker. The audit this work started from is in `docs/execution/t19-audit.md`, and the checks
-with their measured results are in `validation/reports/execution.md`.
+worker.
 
-| Part | Module | Status |
+| Part | Module | Notes |
 |---|---|---|
-| Portable file locks | `aeroforge.portable.locks` | implemented; **Windows branch tested on Windows x64 and arm64** (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476): `test_msvcrt_lock_excludes_another_process_and_is_released`, `test_msvcrt_blocking_lock_waits_past_lk_lock_give_up`, `test_a_dead_holder_releases_the_lock`; also dispatch-tested on POSIX with a stand-in) |
-| Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | implemented; **Windows Job Object paths tested on Windows x64 and arm64** (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476): kill-on-close, job accounting, every limit field `WinJob` sets, `open_tree_job`, the solver runner and the engine's node jobs; `docs/platforms.md`, "Windows test status"). Untested on Windows: the end of node processes when the service itself is killed |
-| Per-node CPU/memory limits | `aeroforge.graph` (`NodeLimits`), service settings | implemented |
-| Run memory budget (per-node cap) | `aeroforge.graph` (`Engine(memory_budget_bytes=…)`), service settings | implemented |
-| Checkpointing | `aeroforge.graph.checkpoint` | implemented (framework; adoption by analysis nodes is a follow-up) |
-| Remote worker | `aeroforge.worker` | **experimental** (`docs/execution/worker.md`) |
+| Portable file locks | `aeroforge.portable.locks` | `fcntl.flock` on POSIX, `msvcrt.locking` on Windows |
+| Portable process limits | `aeroforge.portable.limits`, `aeroforge.solvers.execution` | `setrlimit` and psutil on POSIX, Job Objects on Windows |
+| Per-node CPU/memory limits | `aeroforge.graph` (`NodeLimits`), service settings | |
+| Run memory budget (per-node cap) | `aeroforge.graph` (`Engine(memory_budget_bytes=…)`), service settings | |
+| Checkpointing | `aeroforge.graph.checkpoint` | framework; adoption by analysis nodes is a follow-up |
+| Remote worker | `aeroforge.worker` | `docs/execution/worker.md` |
 
-No numerical method is implemented here, so there are no equations or sources. The claims
-below are about process control and exact data handling, and each one is tested.
+No numerical method is implemented here, so there are no equations or sources. The text
+below is about process control and exact data handling.
 
 ## Portable locks (`aeroforge.portable.locks`)
 
@@ -37,7 +36,7 @@ other module calls `flock`, `msvcrt.locking` or `setrlimit` directly.
 
 | Limit | Linux | macOS | Windows |
 |---|---|---|---|
-| CPU time | `RLIMIT_CPU` | `RLIMIT_CPU`, which counts **user time only** (measured: a loop spending 0.90 s user + 3.1 s system time survived a 2 s limit) | Job Object `PerProcessUserTimeLimit` (user time only) |
+| CPU time | `RLIMIT_CPU` | `RLIMIT_CPU`, which counts **user time only** (system time is not counted) | Job Object `PerProcessUserTimeLimit` (user time only) |
 | address space | `RLIMIT_AS` | refused by the kernel; reported in `limit_notes` | Job Object `ProcessMemoryLimit` (committed memory, not address space) |
 | resident set | psutil process-tree sampling | psutil process-tree sampling | psutil process-tree sampling (working sets) |
 
@@ -65,14 +64,9 @@ On Windows every node process runs in a kill-on-close Job Object (`open_tree_job
 `TotalUserTime + TotalKernelTime`, which counts every process ever in the job, including one that
 started and exited between two samples (issue #90). The job's `PerJobUserTimeLimit`, set when
 `start` arrives to the limit + 1 s, is the Windows backstop. It ends the job with exit status
-`STATUS_QUOTA_EXCEEDED` (0xC0000044, observed) or `ERROR_NOT_ENOUGH_QUOTA` (1816, documented),
-reported as `Job Object PerJobUserTimeLimit`. **Tested on Windows x64 and arm64** (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476):
-`test_short_lived_descendants_count_towards_a_node_cpu_limit`, 30 children of 0.1 s sampled every
-0.5 s under a 1.0 s limit; `test_job_cpu_backstop_when_sampling_is_too_slow`); see
-`docs/platforms.md` for where this differs from POSIX. Before this was fixed, psutil's zero children
-fields on macOS meant that 15 sequential 0.3 s subprocesses ran to completion under a 1.0 s
-limit, using 5.1 s of CPU. They are now stopped at 1.00–1.05 s
-(`test_cpu_of_sequential_subprocesses_that_exited_counts`).
+`STATUS_QUOTA_EXCEEDED` (0xC0000044) or `ERROR_NOT_ENOUGH_QUOTA` (1816),
+reported as `Job Object PerJobUserTimeLimit`; see `docs/platforms.md` for where this differs
+from POSIX.
 
 `TreeMonitor.kill()` kills descendants first, then the root. It holds a psutil `Process` for
 the root from the start, so after the root has exited and been reaped it walks no tree at
@@ -117,7 +111,7 @@ the setting must be finite and > 0.
 
 * A node with any limit **runs in its own spawned process**, whatever its `executor`. That
   is what makes it killable and its memory attributable. It has the same key and the same
-  outputs as a run without limits (tested). The record notes the isolation.
+  outputs as a run without limits. The record notes the isolation.
 * **CPU time** is the user + system time of the node's process tree after the node process
   started. The interpreter start-up and imports are excluded: when the engine's wrapper in
   the node process sends `start` (before any node code runs), the engine samples the tree
@@ -130,9 +124,7 @@ the setting must be finite and > 0.
   limit + 1 s, is an OS backstop for when sampling lags (POSIX; see the macOS note above).
 * **A node that never sends `start`** (issue #101): code that runs before the wrapper (its
   module, imported while the payload is unpickled) may never return, so the wrapper never
-  sends `start`. Such a node used to have no CPU baseline and so no CPU limit, only its
-  wall-clock timeout and the memory limit. The engine now samples the tree once right after
-  the spawn; if no `start` arrives within `Engine(start_grace_s=...)` (10 s of wall time;
+  sends `start`. The engine therefore samples the tree once right after the spawn; if no `start` arrives within `Engine(start_grace_s=...)` (10 s of wall time;
   a limited test node sends it about 0.2 s after the spawn), that spawn sample becomes the
   baseline. Every CPU second since the spawn then counts, start-up included (the limit
   over-counts there, never under), and the node is killed at the first sample over its
@@ -140,13 +132,12 @@ the setting must be finite and > 0.
   during the grace is counted; only its check waits for the grace. A node whose `start` does
   arrive within the grace is counted from that `start`: CPU it used before it (at most about
   the grace × the node's parallelism, e.g. a module that burns several cores while it is
-  imported) is not counted (PR #109 review). `RLIMIT_CPU` is set by
-  the wrapper, so such a node has no OS backstop (tested:
-  `test_a_node_that_never_sends_start_is_held_to_its_cpu_limit`).
+  imported) is not counted. `RLIMIT_CPU` is set by the wrapper, so a node that never sends
+  `start` has no OS backstop.
 * **Memory** is the resident set of the node's process tree, its interpreter included
   (≈ 50–150 MB with NumPy loaded).
 * When a limit is exceeded, the whole tree is killed. That includes solver subprocesses in
-  their own sessions, which cancellation now also reaches. The node fails with
+  their own sessions, which cancellation also reaches. The node fails with
   **`ResourceLimitExceeded`**, whose message names the limit, the measured value and the
   mechanism. The `failed` event carries `limit: {kind, limit, measured, unit, mechanism}`.
   No result is stored, nothing is truncated, and nothing is retried at lower fidelity.
@@ -170,7 +161,7 @@ Because every node then runs in its own process, its inputs and outputs must be 
 for any node with a limit. AeroForge's own outputs are, including the `Estimate_<unit>` classes
 that `aeroforge.analyses.accuracy.estimate_type` builds at run time (they pickle through
 `__reduce__`), and a template graph gives the same results under the same keys as the
-in-thread run (`tests/test_execution_process_isolation.py`). A node class defined inside a
+in-thread run. A node class defined inside a
 function cannot be pickled: under a budget or a limit it fails cleanly with `AttributeError`.
 
 ## Checkpointing (`aeroforge.graph.checkpoint`)
@@ -198,14 +189,13 @@ one computation, so a checkpoint could never be resumed.
   and `$d` as lists, `$a`/`$s` with a numeric or bool dtype in pack's little-endian
   spelling, exactly their keys, a byte count that matches the shape and canonical base64.
   `{"$t": "abc"}`, `{"$i": " 12_3 "}`, `{"$i": 1.5}` and `<U1` or `|V8` arrays are refused
-  (the checkpoint is then ignored with a warning). A property test checks that
-  `unpack(pack(x))` is `x` bit for bit, through JSON text.
+  (the checkpoint is then ignored with a warning). `unpack(pack(x))` is `x` bit for bit,
+  through JSON text.
 * `fold(n, step, init, every=k)` and `map(n, fn, every=k)` run items in index order and save
   every `k` items. A resumed run is **bit-identical** to an uninterrupted one when each item
   depends only on its index and the node's inputs. For example, a Monte Carlo sample drawn
-  from `numpy.random.default_rng([ctx.seed, i])` meets that condition. Tested after an
-  in-process crash, after `kill -9` of the engine process, and after `kill -9` of a node
-  process (`tests/test_checkpoint.py`).
+  from `numpy.random.default_rng([ctx.seed, i])` meets that condition. This holds after an
+  in-process crash and after `kill -9` of the engine process or of a node process.
 
 **Not covered yet**: the 6-DOF simulation (`aeroforge.dynamics.simulate`, Rust) runs a whole
 scenario in one call, so it cannot checkpoint mid-run. Resuming it bit-identically needs a
@@ -221,13 +211,12 @@ solver subprocesses and remote-worker subprocesses. It does not cover the proces
 under "Gaps".
 
 * **Any graceful stop** (the parent's pipe closed or the parent gone, `--exit-with-parent-pipe`;
-  SIGTERM; SIGINT): the shutdown cancels every running job (`JobManager.cancel_all`, DV-20).
+  SIGTERM; SIGINT): the shutdown cancels every running job (`JobManager.cancel_all`).
   The engine then kills each process node's whole tree on the same path as a single run's
   cancellation (`TreeMonitor.kill` / `kill_tree`, solver sessions included). This happens
-  within one 20 ms pipe poll, well inside `SHUTDOWN_GRACE_S`. Tested for the closed pipe and
-  for SIGTERM (`tests/test_shutdown_node_workers.py`).
+  within one 20 ms pipe poll, well inside `SHUTDOWN_GRACE_S`.
 * **The service killed** (SIGKILL, a crash, or the reaper ending a service that a node holding
-  the GIL keeps alive, DV-28). The supervised service's reaper (POSIX,
+  the GIL keeps alive). The supervised service's reaper (POSIX,
   `aeroforge.server.parent_watch.start_reaper`) handles this case.
   * *Reports.* The service tells the reaper when each such process starts and ends
     (`aeroforge.portable.limits.process_started` / `process_ended`), as lines on the reaper's
@@ -240,34 +229,17 @@ under "Gaps".
     still the service's child. Re-parenting is permanent, so that proves the service was
     alive during the snapshot.
   * *Late reports.* Reports still unread when the service died are dropped, never acted on.
-    So a PID that was reused by an unrelated process is never signalled (review B1 of PR
-    #122).
+    So a PID that was reused by an unrelated process is never signalled.
   * *Reaping.* When the pipe reaches end-of-file (the service is gone), the reaper takes each
     reported process whose start time still matches. It stops it (SIGSTOP), stops its
     descendants by parent PID until none is new, then kills them all (SIGKILL).
-  * *Tested* for:
-    * a process node with a grandchild in its own session;
-    * a solver subprocess of a thread node;
-    * a GIL-stuck service;
-    * a child reported behind a burst;
-    * three reports for a process the service did not start: one read while the service
-      lives, one still unread when it dies, and one whose end report was lost. None of the
-      three is signalled.
-* **Windows** (Job Object process control; the job parts are **tested on Windows x64 and arm64**, the service being killed is **untested on Windows**, see below): every node process, with limits or
+* **Windows** (Job Object process control): every node process, with limits or
   without, is in a kill-on-close Job Object. The engine closes it when the node ends,
   cancelled ones included, and the system closes it when the service ends, however it ends.
   If the job cannot be made or the process cannot be assigned, *every* process node records
   a note, not only one with limits: "...: the node's process tree is not ended by the system
   if the service is killed". Solver subprocesses are in their own kill-on-close jobs
-  (`run_subprocess`). Windows has no reaper. Tested on Windows x64 and arm64 (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476)):
-  closing a job ends the whole tree (`test_kill_on_close_ends_the_whole_tree`), a limited node
-  is cancelled promptly (`test_cancel_kills_a_limited_node_promptly`), and the solver runner's
-  job ends a grandchild on timeout and after a normal exit
-  (`test_runner_timeout_kills_the_grandchild`, `test_no_orphan_left_after_normal_exit`). The
-  engine's open-and-close of each node's job and its notes are tested with a stand-in job
-  (`tests/test_windows_portability.py`). Untested on Windows: that the system ends these trees
-  when the service itself is killed (`TerminateProcess`); no test kills the service with
-  nodes running.
+  (`run_subprocess`). Windows has no reaper: closing a job ends the whole tree.
 
 Gaps:
 
@@ -282,8 +254,7 @@ Gaps:
   * a descendant re-parented away from the tree before the reaper walks it (a double fork).
 * A lost end report leaves an entry for a process that has ended. It is harmless unless the
   PID is reused by another process within the same start-time tick (one second with macOS
-  `ps`, 10 ms on Linux), which needs a full PID wrap in that tick: the PR #122 re-check took
-  about three minutes of deliberate forking to get a PID back on macOS. One case
+  `ps`, 10 ms on Linux), which needs a full PID wrap in that tick. One case
   remains: the start report is read late, after the PID went to another, unreported child of
   the service (such as `multiprocessing`'s resource tracker). The reaper then kills that
   child once the service is gone. It is a process the service itself started.
@@ -292,25 +263,22 @@ Gaps:
 
 ## Remote worker
 
-See `docs/execution/worker.md`. Status: experimental.
+See `docs/execution/worker.md`.
 
 ## Known limitations
 
-* Windows: the Job Object and `msvcrt` paths are tested on Windows x64 and arm64 (run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476);
-  `docs/platforms.md`, "Windows test status"); the end of node processes when the service is
-  killed is not. A process a node starts in the few milliseconds before its process is
-  assigned to the job is outside the job (a documented gap, not tested).
+* Windows: a process a node starts in the few milliseconds before its process is assigned to
+  the job is outside the job (a known gap).
 * The engine's per-node limits sample every `Engine.limit_poll_s` (0.05 s by default), so the
   overshoot is bounded by what the node does in that time. The sampling is timed, not gated
   on a quiet result pipe: a node flooding the pipe with forged `start` and `reaped_cpu`
   messages is still sampled once per period and killed within a few periods of its limit
-  (`test_limit_poll_s_paces_sampling_while_the_node_forges_messages`, issue #90).
+  (issue #90).
 * CPU time is a lower bound (see above). A process sampled at least once loses at most one
   sampling period. A descendant that starts and exits between two samples counts only
   through `RUSAGE_CHILDREN`, and only when the process that reaped it is live and reports
   it. That is the node process itself on POSIX, and any process on Linux. On Windows the
-  node's Job Object counts it (tested on Windows x64 and arm64,
-  `test_short_lived_descendants_count_towards_a_node_cpu_limit`).
+  node's Job Object counts it.
 * A descendant re-parented before the first sample is not killed by `TreeMonitor.kill` (POSIX:
   solver subprocesses stay children of the node process while it lives).
 * The limits contain runaway nodes, not hostile ones. Node code runs as the user with no

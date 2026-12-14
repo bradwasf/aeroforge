@@ -303,8 +303,8 @@ class GeometryPropertiesNode(AnalysisNode):
                 "total_wetted_area and it has no volume and no numerical error"
             )
         if opts.numerical_error == "richardson":
-            # a finer (or coarser) level that is an invalid shell while the base mesh is valid
-            # (verification R5-G2): the base row reports the base mesh, as geometry.mesh does,
+            # a finer (or coarser) level that is an invalid shell while the base mesh is valid:
+            # the base row reports the base mesh, as geometry.mesh does,
             # and stays in the total; its estimate is already unquantified with the reason
             # (richardson_errors); say so here too, never silently
             for level, other in (("refined", fine), ("coarse", coarse)):
@@ -334,7 +334,7 @@ class GeometryPropertiesNode(AnalysisNode):
                     volume=c.volume,
                     analytic_volume=c.analytic_volume,
                     # same definition as the geometry.mesh row: a closed shell whose edge
-                    # topology is watertight (an invalid wing is built open; R4-G3)
+                    # topology is watertight (an invalid wing is built open)
                     watertight=closed[c.name] and c.topology.watertight,
                     euler_characteristic=c.topology.euler_characteristic,
                     numerical_error_method=e.method if e else method,
@@ -353,7 +353,7 @@ class GeometryPropertiesNode(AnalysisNode):
         else:
             total_err = sum(a for a in area_errs if a is not None)
         if lofted and method == "richardson":
-            # the result is only as good as its weakest component (R4-G3)
+            # the result is only as good as its weakest component
             weak = next((r for r in lofted if r.numerical_error_method != "richardson"), None)
             if weak is not None:
                 why = weak.numerical_error_method.removeprefix("unquantified: ")

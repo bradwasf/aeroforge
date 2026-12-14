@@ -1,4 +1,4 @@
-//! One app instance per data folder, and so per AeroForge home (DV-31, restoring round 2's O-8).
+//! One app instance per data folder, and so per AeroForge home (restoring an earlier rule).
 //!
 //! The first instance holds an exclusive OS lock (`flock` on POSIX, `LockFileEx` on Windows,
 //! through `std::fs::File::try_lock`) on `<data>/instance.lock` for as long as it runs; the OS
@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// What a second instance reports (the round-2 O-8 wording "already in use" is kept).
+/// What a second instance reports (the earlier wording "already in use" is kept).
 pub const ALREADY_RUNNING: &str = "AeroForge is already running with this data folder (its data \
      is already in use by that AeroForge window, which has been brought to the front).";
 

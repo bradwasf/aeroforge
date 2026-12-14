@@ -3,12 +3,12 @@
 //! observed RK4 order on the full aircraft model, the numerical integrator error estimate,
 //! attitude through θ = ±90°, airspeed → 0, and NaN handling.
 //!
-//! TOLERANCES (fixed before the first run; see validation/reports/dynamics-verification.md §1):
+//! TOLERANCES (fixed before the first run):
 //! * T-INT-E: total energy E = KE + U_g + U_b over 20 s, RK4 dt = 0.01 s: |ΔE| ≤ 1e-8·E_scale,
 //!   E_scale = max |terms|. RK4 per-step error ≈ (ω dt)^5/120 ≈ 1e-12 for ω ≈ 1 rad/s.
 //! * T-INT-H: NED-vertical angular momentum about the CG and horizontal linear momentum
 //!   (exactly conserved: the only external forces are vertical): ≤ 1e-8 relative.
-//!   POST-RUN CORRECTION (recorded in the report §1, item V-1): the horizontal-velocity check was
+//!   POST-RUN CORRECTION: the horizontal-velocity check was
 //!   first scaled by |v_NE(0)| ≈ 3 m/s and failed at 1.8e-7 m/s. The integrated quantity is the
 //!   body velocity, whose magnitude grows to ≈ 100 m/s during the 20 s fall, so the RK4 error
 //!   of its rotated horizontal part scales with max|v|. The scale was corrected to max|v|; the
@@ -22,7 +22,7 @@
 //! * T-ROB-LOOP: a constant pitch rate in vacuum, θ passing ±90°: quaternion vs the analytic
 //!   rotation (cos(qt/2), 0, sin(qt/2), 0) ≤ 1e-10.
 //! * T-ROB-V0: forces finite and → 0 as V → 0; flags set below V_MIN_AERO.
-//!   POST-RUN CORRECTION (report §1, item V-2): the bound was first written as |F| ≤ 1e-2 N at
+//!   POST-RUN CORRECTION: the bound was first written as |F| ≤ 1e-2 N at
 //!   V = 1.001e-3 m/s from the static terms (q̄S ≈ 1e-5 N) alone; that estimate forgot the rate
 //!   terms, which scale as ¼ρVS c̄ CL_q q (∝ V, ≈ 1.2e-2 N here) and are physically correct. The
 //!   bound is now derived from the derivative-model formula:

@@ -166,8 +166,8 @@ def _jsonable(x: Any) -> Any:
 
 def solver_identity_version(version: str, executable_sha256: str | None) -> str:
     """``SolverIdentity.version`` of a resolved solver: the detected version banner, plus
-    ``+sha256:<digest>`` of the executable for external solvers (AVL, XFOIL; verification
-    finding K1 of PR #34). Two builds that print the same banner, e.g. AVL 3.52 compiled with
+    ``+sha256:<digest>`` of the executable for external solvers (AVL, XFOIL; PR #34).
+    Two builds that print the same banner, e.g. AVL 3.52 compiled with
     other flags or patches, then give different node cache keys. In-process solvers have no
     executable and keep the bare banner."""
     return f"{version}+sha256:{executable_sha256}" if executable_sha256 else version

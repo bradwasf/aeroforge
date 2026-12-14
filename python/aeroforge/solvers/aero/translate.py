@@ -8,7 +8,7 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   ``asb.WingXSec(xyz_le=leading_edge, chord, twist=degrees(twist))``. Both define twist as a
   LE-up rotation about the local spanwise axis through the leading edge (AeroSandbox uses the
   y–z-projected direction to the next section, bisected at interior sections).
-* Kink sections (round-3 defect N5): at an interior section where the y–z direction turns by
+* Kink sections: at an interior section where the y–z direction turns by
   κ, the geometry module joins the two panels in the mitre plane and keeps the twist θ in each
   panel's own plane; AeroSandbox rotates the xsec about the bisector. The kink xsec is emitted
   with ``tan θ' = tan θ / cos(κ/2)`` and ``c' = c √(cos²θ + sin²θ / cos²(κ/2))``
@@ -31,7 +31,7 @@ Mapping (canonical model: docs/modules/model.md; conventions: docs/conventions.m
   (the other exact fix of the section shape) would flip the sweep sign and invert the taper
   (measured: ΔCm = −0.56 on a 31°-swept −y wing). Before the fix such a surface was analysed
   with opposite camber and twist (TE off by 2c sin θ).
-* Mirroring (re-check defect R1): a surface marked ``symmetric`` whose leading-edge trace lies
+* Mirroring: a surface marked ``symmetric`` whose leading-edge trace lies
   in the plane of symmetry y = 0 (every section's |y_LE| ≤ :data:`IN_PLANE_TOL_REL` × its largest
   chord; e.g. a centre-line fin with the schema default ``symmetric: true``) would be reflected
   onto itself and analysed twice. It is translated **unmirrored**, with a warning and a
@@ -100,7 +100,7 @@ RECTANGLE_SHAPE = 10.0
 IN_PLANE_TOL_REL = 1e-6
 #: A mirrored surface whose whole leading-edge trace stays within this fraction of its largest
 #: chord from y = 0 (but outside :data:`IN_PLANE_TOL_REL`) nearly coincides with its mirror
-#: image. It is rejected as ambiguous (round-3 defect N1): analysed as entered it counts the
+#: image. It is rejected as ambiguous: analysed as entered it counts the
 #: surface twice (side force ×2.00 AeroBuildup, ×1.35 LiftingLine at 1.1e-6 c), and whether a
 #: centre-line surface or a twin pair is meant cannot be inferred.
 NEAR_PLANE_REL = 0.05
@@ -109,8 +109,8 @@ FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 #: Version of the canonical model → AeroSandbox mapping. It is part of the aero-table inputs
 #: hash of canonical models (``database.build_aero_table``) and of the adapter result settings,
 #: so results of an older mapping are never mistaken for current ones.
-#: 1: initial; 2: section orientation σ of the geometry module (geometry re-check RC1);
-#: 3: mitre sections at kinks (round-3 N5) and rejection of near-plane mirrored surfaces (N1);
+#: 1: initial; 2: section orientation σ of the geometry module (ee98a56);
+#: 3: mitre sections at kinks and rejection of near-plane mirrored surfaces;
 #: 4: folded surfaces (#46) rejected, or flagged with ``allow_uncored_overlap``;
 #: 5: the mapping in this module is unchanged. The bump marks #81 (PR #99), whose change is in
 #: ``_asb.apply_controls``: control deflections are taken as rotations about the hinge axis
@@ -120,7 +120,7 @@ FLAG_IN_PLANE_MIRROR = "translate.symmetric_ignored_in_plane"
 #: adapter results carry ``_asb.ADAPTER_VERSION`` 5 for the same reason). Reworded for #103.
 TRANSLATION_VERSION = 5
 #: Structured warning code: a surface lies over itself (its sections fold back; #46, the AVL
-#: path's N1g/N1h rule, :func:`aeroforge.solvers.aero.avl.surface_self_overlap`).
+#: path's fold rule, :func:`aeroforge.solvers.aero.avl.surface_self_overlap`).
 FLAG_FOLDED_SURFACE = "translate.folded_surface"
 #: Consequence stated in the #46 warning of the AeroSandbox path. Measured (see
 #: docs/modules/aero-adapters.md "Folded and near-vertical surfaces", data in
@@ -314,7 +314,7 @@ def _wing_to_asb(aircraft: Any, wid: str, wing: Any, warnings: list[str],
             twist = -twist
         xsecs.append(asb.WingXSec(xyz_le=le.tolist(), chord=float(chord),
                                   twist=math.degrees(twist), airfoil=af))
-    # N5: kink xsecs carry the geometry module's mitre section (LE and TE exact). Cuts inserted
+    # Kink xsecs carry the geometry module's mitre section (LE and TE exact). Cuts inserted
     # inside a panel are collinear (s = 1) and unchanged.
     for x, s_k in zip(xsecs, kink_stretch([x.xyz_le for x in xsecs]), strict=True):
         if s_k > 1.0 + KINK_TOL:
@@ -396,7 +396,7 @@ def aircraft_to_asb(aircraft: Any, moment_ref_struct: Sequence[float] | None = N
     flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
-    # #46: the AVL path's exact fold test (N1g/N1h), same thresholds, before the translation
+    # #46: the AVL path's exact fold test, same thresholds, before the translation
     # (its kink mitre divides by zero on an exact fold). Imported here: avl imports this module.
     from aeroforge.solvers.aero.avl import surface_self_overlap
 

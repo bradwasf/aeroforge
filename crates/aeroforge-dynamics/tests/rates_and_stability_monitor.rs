@@ -1,6 +1,6 @@
 //! Implementer regression tests for the resolution of re-check finding R4 (along-trajectory
 //! fixed-step stability) and of the D3 rate-bound recommendation (validated-data flag at
-//! 0.25, numerical clamp kept at 0.5); validation/reports/dynamics-verification.md §11.
+//! 0.25, numerical clamp kept at 0.5).
 //!
 //! EXPECTATIONS AND TOLERANCES (written before the first run):
 //! * F1 rate flags on the GA model at V = 50 m/s: p̂ = 0.2 → neither `nondim_rate_unvalidated`
@@ -23,7 +23,7 @@
 //!   inside RK4's real-axis limit −2.785), where RK4 is stable but inaccurate for that mode
 //!   (R(−2.5) = 0.648 vs e^{−2.5} = 0.082 per step). The bound is now 1e-2 rad/s, the
 //!   "silently wrong" threshold of the verifier's RC-A4 for the same scenario; after the
-//!   refusal time the unrefused run reached |Δp| up to 4.5 rad/s (§10, RC-A4).
+//!   refusal time the unrefused run reached |Δp| up to 4.5 rad/s (RC-A4).
 #![recursion_limit = "512"]
 mod common;
 

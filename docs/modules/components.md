@@ -1,9 +1,6 @@
 # Component manager (`aeroforge.components`)
 
-Status: **implemented** (T23, branch `feat/component-manager`). Tests and end-to-end evidence are
-in `validation/reports/components.md`. Independently verified once (`validation/reports/components-verification.md`,
-VC-01..VC-16); the fixes are in the same validation report, pending re-verification. Module status uses the
-status classes in `README.md` ("Module status"). The design (component model, minisign threshold trust,
+The design (component model, minisign threshold trust,
 transactional store, licence gating, and interfaces) is in
 `docs/design/component-manager.md`.
 
@@ -71,7 +68,7 @@ loader, and declare an OS floor at least as high as the measured one and no high
 platform policy (`packaging/components/platform-policy.json`). That policy is the
 maximum floor measured on everything shipped (macOS 26.0 from the static GCC runtime, glibc
 2.38 from `gcc:14`'s `libgfortran.a`), and it is the single source of truth for the supported
-OS minimums; a test keeps it equal to the measured catalogue. It carries `NOTICES.json` listing every statically linked or bundled
+OS minimums. Each payload carries `NOTICES.json` listing every statically linked or bundled
 library with its licence texts, and static libraries must be declared in the definition (the
 build fails on an undeclared one). `scripts/components/binscan.py` enforces all of this in the
 build and again in `check_release.py` (design §6). The XFOIL and AVL builds pass it and are

@@ -55,7 +55,7 @@ pub mod flags {
     /// 0.75 R section Reynolds number below `rotor::CL_MAX_DEFAULT_MIN_RE` (2.5·10⁶, where the
     /// default stops exceeding the NACA 0012 data of McCroskey 1987 Fig. 13 by more than 10 %):
     /// its blade stall flag fires too late (low-Re sections stall near `C_l` ≈ 0.84–1.25, and
-    /// ≈ 1.3–1.5 at Re = 10⁶–2·10⁶). Set the rotor's `cl_max` (O-R3-1, R4-4).
+    /// ≈ 1.3–1.5 at Re = 10⁶–2·10⁶). Set the rotor's `cl_max`.
     pub const ROTOR_CL_MAX_DEFAULT_LOW_RE: u32 = 1 << 13;
 
     /// `(name, bit)` pairs for telemetry consumers.

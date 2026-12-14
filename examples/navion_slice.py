@@ -18,7 +18,7 @@ and the web IDE make):
 12. report with provenance     HTML/Markdown/JSON evidence with a content hash
 
 It then compares the derivatives, trim and modes with the published Navion data using the
-tolerances pre-registered in ``docs/slice/m2-validation.md`` (Part 1).
+tolerances in ``validation()`` below.
 
 Usage (from a clean checkout)::
 
@@ -209,7 +209,7 @@ def run_slice(out_dir: Path) -> dict[str, Any]:
 
 
 # =============================================================================================
-# comparison with the published data (tolerances pre-registered in docs/slice/m2-validation.md)
+# comparison with the published data
 # =============================================================================================
 def _ref() -> dict[str, float]:
     data = json.loads((NAVION / "source-data.json").read_text())
@@ -263,7 +263,7 @@ _DERIVS = (
 
 
 def _teper(ref: dict[str, float], key: str) -> float:
-    if key == "teper:Cm_de":  # m2-validation.md Part 1: Mδe Iy / (q̄ S c̄), S = 184 ft²
+    if key == "teper:Cm_de":  # Mδe Iy / (q̄ S c̄), S = 184 ft²
         return ref["dimderiv.teper.Mde"] * ref["teper.Iy"] / (
             ref["teper.flight.qbar"] * ref["teper.S_fig"] * ref["teper.c"]
         )

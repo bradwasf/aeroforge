@@ -9,20 +9,20 @@ Layout under ``<project>/results/``::
 Envelope: ``{"key", "content_sha256", "record"}``, written in the exact JSON form
 (:func:`aeroforge.model.canonical.exact_json`): object keys in insertion order and ``-0.0``
 kept, so a stored analysis output is read back with the key order and float bits it was
-produced with (R5-3). ``content_sha256`` is the SHA-256 of the exact JSON of ``record``, so
+produced with. ``content_sha256`` is the SHA-256 of the exact JSON of ``record``, so
 reordering keys or flipping the sign of a zero is detected like any other edit. A record whose
-keys are sorted at every level (every record written before fix round 5) has the same exact
+keys are sorted at every level (every record written by earlier versions) has the same exact
 and canonical text, so older records still verify.
 
 Every read checks, against the key asked for: the envelope ``key``, the record's own ``key``
 field when the record has one (graph records always do; it lies inside the hashed content),
 and ``content_sha256``. A record copied over another key's file with only the envelope
-``key`` edited is therefore rejected (R5-4). Keys must be 64 lowercase hex characters
+``key`` edited is therefore rejected. Keys must be 64 lowercase hex characters
 (SHA-256), which also rules out path traversal.
 
 Nesting is bounded explicitly: an envelope nested deeper than :data:`MAX_DEPTH` arrays and
 objects is refused when stored and reported as :class:`CorruptResultError` when read, before
-it is parsed (R7-7: the parser would otherwise exhaust the interpreter's recursion limit).
+it is parsed (the parser would otherwise exhaust the interpreter's recursion limit).
 
 Concurrency: writers replace files atomically (``atomic_write``) and readers take no lock. On
 Windows a read that meets a concurrent replace of the same file (refs, failure records), and a
@@ -125,11 +125,11 @@ class ResultStore:
             raw = read_shared(path)
         except FileNotFoundError:
             return None
-        if _too_deep(raw):  # R7-7: never stored (``_envelope``), so the file was altered
+        if _too_deep(raw):  # never stored (``_envelope``), so the file was altered
             raise CorruptResultError(f"result {path} nests deeper than {MAX_DEPTH} levels")
         try:
             # a stored record never holds NaN or infinity (exact_json refuses them), so the
-            # tokens ``NaN``, ``Infinity`` and ``-Infinity`` mean the file was altered (R6-6)
+            # tokens ``NaN``, ``Infinity`` and ``-Infinity`` mean the file was altered
             env = json.loads(raw, parse_constant=_refuse_constant)
         except (ValueError, RecursionError) as e:
             raise CorruptResultError(f"result {path} is not valid JSON: {e}") from e

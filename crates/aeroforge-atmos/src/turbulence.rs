@@ -70,9 +70,9 @@
 //! * nose `ρ = (l, 0, 0)` in yaw: the y-component is `l ∂v_g/∂x − r l = −(r + r_g) l` with
 //!   `r_g = −∂v_g/∂x`, i.e. an airplane yaw rate `r + r_g`.
 //!
-//! So the aerodynamic model sees `ω + ω_g` but `v − v_g`. (Derivation by the independent
-//! verifier, `tests/verify_dryden.rs`, reproduced here; the signs of the generated `q_g` and
-//! `r_g` are confirmed statistically there.) Only the rate *effect* is added: the rigid-body
+//! So the aerodynamic model sees `ω + ω_g` but `v − v_g` (derivation also in
+//! `tests/verify_dryden.rs`, which checks the signs of the generated `q_g` and `r_g`
+//! statistically). Only the rate *effect* is added: the rigid-body
 //! kinematics (`q̇ = ½ q ⊗ ω`) still use the inertial body rates `ω`, never `ω + ω_g`.
 //!
 //! The medium/high-altitude intensity versus probability-of-exceedance chart (MIL-F-8785C

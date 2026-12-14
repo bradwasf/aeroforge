@@ -208,7 +208,7 @@ def test_c10_fact_redirected_log_mode_and_forged_origin_redemption(server):
 
 def _residual_text() -> str:
     web = (ROOT / "docs" / "modules" / "web.md").read_text()
-    res = web[web.index("**Residual risks.**"):web.index("Covered by `tests/test_server_ui_auth.py`")]
+    res = web[web.index("**Residual risks.**"):web.index("## Settings")]
     sec = (ROOT / "SECURITY.md").read_text()
     return (res + "\n" + sec[sec.index("Known limits"):]).lower()
 

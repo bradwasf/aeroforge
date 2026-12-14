@@ -15,11 +15,8 @@ home lock, the component store lock):
 
 The backends are passed in as module objects (``fcntl``, ``msvcrt``, or stand-ins with the
 same attributes) so callers that let tests replace them keep doing so, and so the Windows
-dispatch is unit-tested on POSIX with a stand-in (``tests/test_portable_locks.py``).
-The Windows branch is written to the documented ``msvcrt.locking`` semantics and is tested on
-Windows x64 and arm64 (run https://github.com/bradwasf/aeroforge/actions/runs/49197995476:
-exclusion between processes, a blocking :func:`lock` waiting past ``LK_LOCK``'s give-up, release
-by a killed holder; ``tests/test_windows_only.py``).
+dispatch can be exercised on POSIX with a stand-in. The Windows branch is written to the
+documented ``msvcrt.locking`` semantics.
 """
 
 from __future__ import annotations

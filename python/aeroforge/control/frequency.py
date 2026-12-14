@@ -16,7 +16,7 @@ Used by :func:`aeroforge.control.lti.loop_margins` and friends. Two paths:
 * **Budget fallback, ``n <= 20``.** The exact work of one public call shares one wall-time
   budget (:mod:`aeroforge.control.exact`, "Budgets"). When it is exhausted, the call finishes
   on the floating-point path with the first-order error *estimate* below (no exact error
-  evaluation, R5-D5), so its cost is bounded by that of the floating-point path; the results
+  evaluation), so its cost is bounded by that of the floating-point path; the results
   carry ``unverified`` with ``reason = "exact_budget"``. A failure of the floating-point path
   itself is returned as a flag (``float_failed``, ``peak_failed``), never raised from a
   valid loop.
@@ -26,7 +26,7 @@ Evaluation error (:func:`evaluate_with_error`)
 ``G(p) = C (pI - A)^-1 B`` is computed by LU with partial pivoting. For ``n <= 20`` the returned
 error is a proven bound: ``|G_float - G_exact|`` rounded up, with ``G_exact`` the exact rational
 value of the same realisation at the same binary64 point. For ``n > 20``, and inside the
-floating-point path of :func:`crossings` / :func:`hinf_norm` for any ``n`` (R5-D5), it is the
+floating-point path of :func:`crossings` / :func:`hinf_norm` for any ``n``, it is the
 first-order estimate
 
     err(p) = gamma (|y|' (|A| + |p| I) |x| + |y|' |B| + |C| |x|)
@@ -44,8 +44,8 @@ with one more solve for ``M^-1 r`` (a refinement step used only for the estimate
 (:func:`_solve_error` has the derivation and what is not covered). The last two terms cover
 the rounding of the value to binary64.
 
-It is **not** a bound. Without the bracket, round 3 measured actual/estimate up to 26.7 on
-companion forms and 1.1e14 on an all-pass (R3-D4). #121 found misses on 133 of 2300 extreme
+It is **not** a bound. Without the bracket, actual/estimate reached 26.7 on
+companion forms and 1.1e14 on an all-pass. #121 found misses on 133 of 2300 extreme
 realisations, and the first version of the bracket still missed on 8 of about 7100 points in
 the PR #123 review corpus. Measured with the bracket: 0 misses in the four seeded corpora of
 the validation report (18 881 evaluated points). Remaining limit: the computed adjoint and the
@@ -71,13 +71,13 @@ Floating-point crossover search (:func:`crossings`, ``n > 20``)
    pencils (the SISO case of the Hamiltonian test of Boyd, Balakrishnan & Kabamba (1989) for the
    first; a direct construction for the second), Cayley-mapped for discrete loops. Each seed
    adds grid points at relative offsets ``1e-2 ... 1e-10``. A discrete loop with poles at both
-   ``z = 1`` and ``z = -1`` has no Cayley centre and gets no seeds (R3-D1; exact path only
+   ``z = 1`` and ``z = -1`` has no Cayley centre and gets no seeds (exact path only
    below 21 states).
 5. **Resonance refinement** around every lightly damped (``zeta < 0.5``) pole and zero.
 6. **Bracketing.** A grid point's sign is *resolved* when ``|f| > err_f`` (``|Im L| > err``
    for phase), relative to the error *estimate*. Consecutive resolved points of opposite sign
    bracket an odd number of crossings; one is reported, polished with Brent's method (if Brent
-   does not converge, bisection on the binary64 grid, at most 64 halvings, R5-D6). A loop of
+   does not converge, bisection on the binary64 grid, at most 64 halvings). A loop of
    order ``n`` has at most ``n`` gain and ``n`` phase crossings in ``w > 0`` (the boundary
    polynomials have degree ``n`` in ``x = w^2``); brackets beyond ``2n + 8`` of a kind are
    evaluation noise and are flagged ``crossing_unresolved`` instead of polished, which bounds
@@ -86,7 +86,7 @@ Floating-point crossover search (:func:`crossings`, ``n > 20``)
    ``crossing_ill_conditioned``; equal-sign flanks with unresolved points of both computed signs
    between them are flagged ``crossing_unresolved`` and nothing is reported there.
 7. **Phase crossings** need ``Re L < -err`` at the root; an undecidable side is flagged
-   ``crossing_unresolved`` (endpoints ``w = 0`` and Nyquist included, R3-D2), except within
+   ``crossing_unresolved`` (endpoints ``w = 0`` and Nyquist included), except within
    ``1e-6`` of a boundary zero of ``L``.
 8. **Poles on the stability boundary** (``|Re lambda| <= 1e-10 |lambda|`` or ``||z| - 1| <=
    1e-10``, eigenvalue or cluster mean, PBH-minimal) are excluded (Nyquist indentation).
@@ -99,7 +99,7 @@ the style of Bruinsma & Steinbuch (1990) [BRUINSMA-STEINBUCH1990] with pencil ei
 test of [BBK1989]); ``value`` is ``|G|`` at the reported frequency minus its error estimate and
 ``upper`` the level at which the floating-point pencil shows no imaginary-axis eigenvalue (tol
 ``1e-6``), plus the estimate. Neither is proven, and a sharp resonance missed by the pencil and
-the initial grid makes ``value`` far too low (R3-D3), which is why this path is flagged.
+the initial grid makes ``value`` far too low, which is why this path is flagged.
 
 References: [BBK1989], [BRUINSMA-STEINBUCH1990], [HIGHAM2002] in SOURCES.md; the exact path's
 references are listed in :mod:`aeroforge.control.exact`.
@@ -165,7 +165,7 @@ class Realisation:
     A transfer function whose binary64 coefficients are finite but whose floating-point
     realisation overflows (``1e300/(1e-300 s + 1)``) keeps its exact ``tf``; its matrices are
     then not finite (``finite`` is false) and only the exact path can use it -- the
-    floating-point path reports ``float_failed`` / ``peak_failed`` (R5-D1). ``tf_stop`` is the
+    floating-point path reports ``float_failed`` / ``peak_failed``. ``tf_stop`` is the
     reason the exact transfer function could not be formed within the budget (then
     :meth:`rational` raises :class:`aeroforge.control.exact.ExactBudgetExceeded`).
     """
@@ -194,7 +194,7 @@ class Realisation:
         return self.tf is not None or self.n <= EXACT_MAX_STATES
 
     def require_finite(self) -> None:
-        """Raise ``ValueError`` if the floating-point realisation is not finite (R5-D1)."""
+        """Raise ``ValueError`` if the floating-point realisation is not finite."""
         if not self.finite:
             raise ValueError("the floating-point realisation of this transfer function "
                              "overflows; only the exact path can evaluate it")
@@ -277,7 +277,7 @@ def realisation(sys: object) -> Realisation:
             if np.all(np.isfinite(num)) and np.all(np.isfinite(den)):
                 nz = np.nonzero(den)[0]
                 if nz.size and den.size - 1 - nz[0] <= EXACT_MAX_STATES:
-                    try:  # the gcd counts against the caller's budget (R5-D5)
+                    try:  # the gcd counts against the caller's budget
                         tf = ex.RationalLoop.from_tf(num, den, dt)
                     except ex.ExactBudgetExceeded as exc:
                         stop = exc.reason
@@ -294,7 +294,7 @@ def realisation(sys: object) -> Realisation:
     if not finite:
         if tf is None and stop is None:
             raise ValueError("system matrices must be finite")
-        # R5-D1: finite transfer-function coefficients whose float realisation overflows;
+        # finite transfer-function coefficients whose float realisation overflows;
         # the exact path needs only the coefficients (Realisation docstring)
         return Realisation(A, B, C, d, dt, tf, stop)
     if n:
@@ -303,7 +303,7 @@ def realisation(sys: object) -> Realisation:
 
 
 def _scaled_exactly(x: np.ndarray, y: np.ndarray) -> bool:
-    """``y`` is ``x`` times powers of two with no rounding (R4-D5).
+    """``y`` is ``x`` times powers of two with no rounding.
 
     A product by a power of two is exact unless it overflows or lands in the subnormal range
     (or flushes to zero); this checks, conservatively, that every nonzero entry stays finite
@@ -324,7 +324,7 @@ def _balance_exact(A: np.ndarray, B: np.ndarray, C: np.ndarray
     A similarity by a diagonal of powers of two leaves the transfer function unchanged exactly
     as long as no entry overflows or underflows. When one would, the data are kept unbalanced,
     so the exact transfer function and the floating-point evaluation both refer to the data
-    handed in (R4-D5).
+    handed in.
     """
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -343,7 +343,7 @@ def _balance_exact(A: np.ndarray, B: np.ndarray, C: np.ndarray
 #: Binary exponent beyond which a pencil entry is rescaled before the complex LU solve.
 #: LAPACK's complex division (Accelerate, reference ``zladiv``-free paths) forms ``|z|^2``,
 #: which overflows for ``|z| > 2^511.5`` and loses precision below ``|z| ~ 2^-511``; 480 leaves
-#: room for pivot growth (R6-D2).
+#: room for pivot growth.
 _SOLVE_SAFE_EXP = 480
 
 #: A solution of the unscaled LU is kept when its row-scaled backward error is at most
@@ -426,7 +426,7 @@ def _unscaled_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
 
 def _csolve(M: np.ndarray, R: np.ndarray) -> np.ndarray:
     """``np.linalg.solve(M, R)`` (complex; batched ``(k, n, n)`` or single ``(n, n)``), robust
-    to pencils scaled far from 1 (R6-D2) and to right-hand sides and solutions that span the
+    to pencils scaled far from 1 and to right-hand sides and solutions that span the
     binary64 range (#85 F1, #121).
 
     **Unscaled path.** A matrix whose nonzero entries all have binary exponents within
@@ -732,7 +732,7 @@ def evaluate_with_error(A: np.ndarray, B: np.ndarray, C: np.ndarray,
 
     For ``n <= EXACT_MAX_STATES`` the error is a proven bound (the actual error against the exact
     rational value, rounded up); above, and inside the floating-point path of a budget
-    fallback (:func:`estimates_only`, R5-D5), a first-order estimate that is not a bound (module
+    fallback (:func:`estimates_only`), a first-order estimate that is not a bound (module
     docstring, "Evaluation error"). A point on a pole gives ``inf`` for both.
     """
     pts = np.asarray(pts, complex).ravel()
@@ -798,8 +798,8 @@ _ESTIMATE_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar(
 def estimates_only() -> Iterator[None]:
     """Within the block, :func:`evaluate_with_error` returns the first-order error estimate for
     every ``n`` (no exact rational evaluation). The floating-point paths of :func:`crossings`
-    and :func:`hinf_norm` run inside it, so a budget fallback costs no exact arithmetic
-    (R5-D5)."""
+    and :func:`hinf_norm` run inside it, so a budget fallback costs no exact arithmetic.
+    """
     tok = _ESTIMATE_ONLY.set(True)
     try:
         yield
@@ -1248,7 +1248,7 @@ def _brent(f: Callable[[float], float], a: float, b: float) -> float:
 
     Brent's method (``scipy.optimize.brentq``, at most 200 iterations). If it does not converge
     or rejects the bracket (``RuntimeError`` / ``ValueError``), :func:`_bisect_bits` finishes
-    the search; this never raises (R5-D6).
+    the search; this never raises.
     """
     try:
         with np.errstate(all="ignore"):
@@ -1265,14 +1265,14 @@ def _bisect_bits(f: Callable[[float], float], a: float, b: float) -> float:
     non-negative floats, so every step halves the number of floats in the bracket: at most 64
     evaluations. The bracket keeps the points where ``f > 0`` equals ``f(a) > 0`` on the
     left (a NaN compares as not positive); the left end is returned. ``a = -0.0`` is treated
-    as ``+0.0``; with a NaN end the other end is returned (N8).
+    as ``+0.0``; with a NaN end the other end is returned.
     """
     if math.isnan(a) or math.isnan(b):
-        # N8: no bracket; return the end that is a number (NaN only if both are NaN)
+        # no bracket; return the end that is a number (NaN only if both are NaN)
         return b if math.isnan(a) else a
     if not (0.0 <= a <= b and math.isfinite(b)):
         return a
-    a = abs(a)  # N8: -0.0 has the sign bit set, so its bit pattern is not ordered with b's
+    a = abs(a)  # -0.0 has the sign bit set, so its bit pattern is not ordered with b's
     ia, ib = (int(v) for v in np.array([a, b], float).view(np.int64))
     with np.errstate(all="ignore"):
         side = f(a) > 0
@@ -1380,7 +1380,7 @@ def unverified_flag(what: str, reason: str | None = None, kind: str = "all") -> 
     """Error-severity flag attached to every floating-point-path result.
 
     ``reason`` is ``None`` for ``n > EXACT_MAX_STATES``; otherwise why the exact path stopped
-    (:class:`aeroforge.control.exact.ExactBudgetExceeded`, R4-D3).
+    (:class:`aeroforge.control.exact.ExactBudgetExceeded`).
     """
     why = (f"the loop has more than {EXACT_MAX_STATES} states" if reason is None
            else f"the exact path stopped ({reason})")
@@ -1400,8 +1400,8 @@ def exact_loop(r: Realisation) -> tuple[ex.RationalLoop | None, str | None]:
         return None, exc.reason
 
 
-#: Exceptions of the floating-point path that are returned as flags, never raised (R4-D3,
-#: R5-D6). ``ArithmeticError`` covers overflow, floating-point and zero-division errors.
+#: Exceptions of the floating-point path that are returned as flags, never raised.
+#: ``ArithmeticError`` covers overflow, floating-point and zero-division errors.
 FLOAT_FAILURES = (ValueError, np.linalg.LinAlgError, ArithmeticError, RuntimeError)
 
 
@@ -1418,7 +1418,7 @@ def crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
         if lp is not None:
             try:
                 return _exact_crossings(lp)
-            except ex.ExactBudgetExceeded as exc:  # R4-D3: degrade to the flagged float path
+            except ex.ExactBudgetExceeded as exc:  # degrade to the flagged float path
                 reason = exc.reason
     return _fallback_crossings(r, n_grid, reason)
 
@@ -1430,7 +1430,7 @@ def _fallback_crossings(r: Realisation, n_grid: int, reason: str | None) -> Cros
             cs = _float_crossings(r, n_grid)
     except FLOAT_FAILURES as exc:
         # the floating-point search itself failed (e.g. overflow in the pencil): no crossing
-        # information at all, flagged -- never raised from a valid loop (R4-D3)
+        # information at all, flagged -- never raised from a valid loop
         e = np.zeros((0, 2))
         fail = {"code": "crossing_unresolved", "severity": "error", "kind": "all",
                 "reason": "float_failed", "interval": [0.0, r.nyquist],
@@ -1562,7 +1562,7 @@ def _float_crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
         elif r.n and math.isfinite(gain_crossover_bound(r)):
             right_sign = int(np.sign(_markov2(r)[2]))
     # A loop of order n has at most n crossings of each kind in w > 0 (module docstring, 6):
-    # brackets beyond the cap are noise and are flagged, not polished (bounded cost, R5-D5).
+    # brackets beyond the cap are noise and are flagged, not polished (bounded cost).
     cap = 2 * r.n + 8
     gc: list[tuple[float, float, float]] = []
     brackets, unresolved = _scan(f, ef, cut, right_sign)
@@ -1639,7 +1639,7 @@ def _float_crossings(r: Realisation, n_grid: int = 20000) -> CrossingSet:
             pc.append((x, x, x))
         elif not (np.isfinite(v) and v.real > ev):
             # L is real at the endpoint, but the side of the origin is not resolved: flag,
-            # never drop silently (round-3 R3-D2)
+            # never drop silently
             flag_unresolved("phase", float(x), float(x))
     gc.sort()
     pc.sort()
@@ -1674,9 +1674,9 @@ class PeakGain:
     rounded up (:func:`aeroforge.control.exact.exact_peak`). ``exact = False`` (``n > 20``):
     ``value`` is ``|G|`` at the reported frequency minus its error estimate and ``upper`` the
     level at which the floating-point pencil shows no imaginary-axis eigenvalue plus that
-    estimate; neither is proven and a sharp resonance can be missed entirely (R3-D3).
+    estimate; neither is proven and a sharp resonance can be missed entirely.
     ``eval_error`` is the error estimate at the peak (0 on the exact path). ``fallback`` is
-    the reason the exact path stopped (budget, R4-D3) when a loop of at most 20 states was
+    the reason the exact path stopped (budget) when a loop of at most 20 states was
     handled by the floating-point path, else ``None``.
     """
 
@@ -1719,7 +1719,7 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
     a realisation that is not finite, or ``|G|`` evaluated as 0 at every sample while ``G``
     is not proven identically zero -- a ``G`` proven zero, e.g. only through uncontrollable
     or unobservable modes, returns a peak of 0, #85 F2) or
-    ``LinAlgError`` (a ``ValueError`` subclass), and no other exception (R6-D2);
+    ``LinAlgError`` (a ``ValueError`` subclass), and no other exception;
     :func:`aeroforge.control.lti.loop_margins` and :func:`aeroforge.control.lti.disk_margin`
     turn those into the flag ``peak_failed``.
     """
@@ -1728,7 +1728,7 @@ def hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGa
         if lp is not None:
             try:
                 pk = ex.exact_peak(list(lp.num), list(lp.den), lp.dt, rtol=rtol)
-            except ex.ExactBudgetExceeded as exc:  # R4-D3: degrade to the flagged float path
+            except ex.ExactBudgetExceeded as exc:  # degrade to the flagged float path
                 reason = exc.reason
             else:
                 return PeakGain(pk.value, pk.upper, pk.omega, pk.iterations, 0.0, True)
@@ -1810,7 +1810,7 @@ def _identically_zero(r: Realisation) -> bool | None:
 def _float_hinf_norm(r: Realisation, rtol: float = 1e-10, max_iter: int = 60) -> PeakGain:
     """Floating-point level-set iteration (``n > 20``); bounds are estimates, not proven."""
     if r.n and axis_pole_frequencies(r).size:
-        # N9: a floating-point tolerance test, not a proof that the peak is infinite
+        # a floating-point tolerance test, not a proof that the peak is infinite
         raise ValueError(
             "floating-point peak search: a controllable and observable eigenvalue of A (or "
             "the mean of a cluster of eigenvalues, i.e. a numerically split repeated pole) is "
@@ -1908,7 +1908,7 @@ def closed_loop_stability(r: Realisation) -> tuple[bool | None, dict[str, Any] |
 
     ``flag`` is ``None`` on the exact path and above 20 states (that path is flagged by its
     callers); ``unverified`` (``reason = "exact_budget"``, kind ``"stability"``) when the exact
-    test ran out of budget and floating-point eigenvalues decided (R5-D5);
+    test ran out of budget and floating-point eigenvalues decided;
     ``stability_unresolved`` (error; ``stable = False``) when no decision was possible.
     """
     with ex.budget():

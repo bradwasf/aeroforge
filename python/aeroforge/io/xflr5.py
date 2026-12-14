@@ -31,8 +31,8 @@ Semantics used (wing-local axes; X aft, Y right, Z up, as AeroForge's structural
 * Foils are referenced by name: ``<name>.dat`` is looked up in ``airfoil_files`` (default:
   the plane file's directory). Flaps are foil properties and are not in the plane file.
 
-These semantics were checked against the independent verifier's port of XFLR5 v6's surface
-construction (``tests/verify_geometry_import_xflr5.py``).
+These semantics follow XFLR5 v6's surface construction (an independent port of it is in
+``tests/verify_geometry_import_xflr5.py``).
 """
 
 from __future__ import annotations
@@ -344,8 +344,8 @@ def _polyline_distance(p: np.ndarray, poly: np.ndarray) -> float:
 def _foil_switch_shape_distance(model: Aircraft, inb: str, canon: str) -> float:
     """Symmetric Hausdorff distance (chord units) between XFLR5's inboard foil as XFLR5
     uses it (analytic NACA, or the .dat points as given, joined linearly: not the geometry
-    module's normalised re-chording) and the canonical foil as the loft samples it
-    (GI-R2-D1). Both curves are sampled densely (NACA and canonical: 4000 cosine stations a
+    module's normalised re-chording) and the canonical foil as the loft samples it.
+    Both curves are sampled densely (NACA and canonical: 4000 cosine stations a
     side; .dat: each segment split 64 ×) and point-to-segment distances taken both ways. The
     distance to a curve is 1-Lipschitz, and every point of a sampled curve lies within half a
     step (arc ≈ chord, 1 % allowance) of a sample, so half the largest step of each sampling

@@ -1,5 +1,5 @@
 //! Round-4 re-check of the along-trajectory fixed-step stability monitor after the R3-1
-//! redesign (fix e9faad9 / fc99253). validation/reports/dynamics-verification.md §14.
+//! redesign (fix e9faad9 / fc99253).
 //!
 //! EXPECTATIONS AND TOLERANCES: copied from §14.1 (written and committed before the first run).
 //!
@@ -20,7 +20,7 @@
 //! * R4-M4 gusts at every phase of the 8-step deferral window: expected FAIL when the gust
 //!   starts and ends inside the window; no false positive anywhere.
 //!
-//! Corrections after the first run (§14.7): R4-M2 chose dt from the worst-|R| mode at dt 0.01
+//! Corrections after the first run: R4-M2 chose dt from the worst-|R| mode at dt 0.01
 //! (a near-neutral mode) instead of the stiffest decaying mode (test bug, fixed); R4-M0 was split
 //! into the eigenvalue check (a) and the RC-A4 refusal check (b, criterion unchanged, failed).
 #![recursion_limit = "512"]
@@ -336,8 +336,8 @@ fn r4_m0_oracle_self_check() {
     assert!(rel <= 1e-3);
 }
 
-/// R4-M0 (b), split from the self-check after the first run (§14.7): the criterion is the one
-/// fixed in §14.1 (`ln √2 ≤ E(k_r) ≤ ln 4`) and is unchanged. It failed (E(k_r) = 1.64), the
+/// R4-M0 (b), split from the self-check after the first run: the criterion is the one
+/// fixed before the first run (`ln √2 ≤ E(k_r) ≤ ln 4`) and is unchanged. It failed (E(k_r) = 1.64), the
 /// same held-linearisation lag as R4-M2.
 #[test]
 fn r4_m0b_rc_a4_dive_refusal_vs_per_step_contract() {

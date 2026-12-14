@@ -20,7 +20,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data" / "reference" / "navion" / "source-data.json"
-REPORT = ROOT / "validation" / "reports" / "analyses.md"
 
 # exact definitions: ft = 0.3048 m, slug = lbf·s²/ft = 0.45359237·9.80665/0.3048 kg
 FT_ = 0.3048
@@ -29,10 +28,6 @@ SLUG_ = 0.45359237 * 9.80665 / FT_
 DOC = json.loads(DATA.read_text())
 V = {v["id"]: v["value"] for v in DOC["values"]}
 R_X_LIGHT_GA_1ENG = 0.27  # JSBSim aeromatic++ AeroLightGA (as transcribed by the implementer)
-
-
-def _report() -> str:
-    return REPORT.read_text()
 
 
 def test_ixx_errors_recomputed_and_honestly_reported() -> None:
@@ -49,11 +44,6 @@ def test_ixx_errors_recomputed_and_honestly_reported() -> None:
     assert round(est_s) == 2516 and round(ref_t) == 1421 and round(est_t) == 2354
     assert 100 * err_s == pytest.approx(44.4, abs=0.05)
     assert 100 * err_t == pytest.approx(65.7, abs=0.05)
-    rep = _report()
-    # reported, prominent and not tuned away: both errors appear verbatim, nothing claims
-    # validation of the inertia estimate
-    assert "+44.4 %" in rep and "+65.7 %" in rep
-    assert "order-of-magnitude only" in rep
     from aeroforge.analyses.mass_properties import ROSKAM_RADII_AEROMATIC
 
     assert ROSKAM_RADII_AEROMATIC["light_ga"][1][0] == R_X_LIGHT_GA_1ENG  # not re-tuned
@@ -92,7 +82,6 @@ def test_conflicting_flap20_lateral_values_not_used_as_targets() -> None:
         *ROOT.glob("python/aeroforge/analyses/**/*.py"),
         *ROOT.glob("tests/test_analyses_*.py"),
         *ROOT.glob("validation/scripts/analyses_*.py"),
-        REPORT,
     ]
     for f in files:
         text = f.read_text()

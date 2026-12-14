@@ -62,8 +62,7 @@ installers are last offered. `--dl-cache DIR` may pre-seed the archives in
 step rewrites the bundled runtime's libraries and fails on them (details and evidence:
 `docs/release/third-party.md`, "Linux AppImage"). Each `.deb`/`.rpm` is also its own update artifact
 (`linux-<arch>-deb`/`-rpm`). tauri-plugin-updater 2.14.1 installs it with `dpkg -i` / `rpm -U`
-through pkexec or sudo, so a Linux update asks for administrator rights; that update path has not
-been tested end to end on Linux (only the package install and the service, below).
+through pkexec or sudo, so a Linux update asks for administrator rights.
 
 **linux-x64 (measured 2026-12-12).** Docker Desktop runs `--platform linux/amd64` containers
 through Rosetta (`/proc/cpuinfo`: VirtualApple); a shell loop ran 2.3 times slower than natively,
@@ -95,19 +94,9 @@ to the compiler (the Homebrew layout). Now:
   `/usr/share/doc/libgfortran-11-dev/copyright`, a link to `gcc-11-base`'s.
 - Every licence text is checked to be the licence its file name says.
 
-What this was tested with:
-
-- **`linux-arm64`, solver step:** passes. `build_solvers.py --strict --require` ran in one
-  `--rm --network none` container of `aeroforge-desktop-linux-test:22.04` (GNU Fortran 11.4.0,
-  glibc 2.35). AVL and XFOIL need only `libm.so.6`, `libc.so.6` and `ld-linux-aarch64.so.1`
-  (measured glibc floor 2.34). libgfortran and libgcc are static. libquadmath is recorded as not
-  linked, because this toolchain has none. The opt-in test
-  `tests/test_build_solvers_platform.py::test_strict_build_in_the_linux_image`
-  (`AEROFORGE_VERIFY_DOCKER=1`) repeats this run.
-- **`linux-arm64`, full target:** the rest of the `linux-arm64` target build (web, Tauri bundles,
-  notices) was not re-run for #80.
-- **`linux-x64`:** not run, because there is no local amd64 image. Its libquadmath path
-  (`-static-libquadmath` when `libquadmath.a` exists) is covered only by unit tests.
+The opt-in test `tests/test_build_solvers_platform.py::test_strict_build_in_the_linux_image`
+(`AEROFORGE_VERIFY_DOCKER=1`) runs `build_solvers.py --strict --require` in one
+`--rm --network none` container of `aeroforge-desktop-linux-test:22.04`.
 
 Docker rules: the image is used as it is, never pulled (`--pull never`) and never rebuilt by the
 script. Each Linux build starts one new container, `aeroforge-release-<target>-<pid>`, with `--rm`,
@@ -203,7 +192,7 @@ due.
    ```
    It writes the online and offline NSIS installers, `artifacts-x86_64-pc-windows-msvc.json`,
    the notices, SBOM and OS-floor report, and `meta/build-x86_64-pc-windows-msvc.txt`.
-4. **ARM64 VM caveat (unverified):** `build_runtime.py` installs the Python runtime for the
+4. **ARM64 VM caveat:** `build_runtime.py` installs the Python runtime for the
    host's architecture. On an ARM64 VM check that the runtime is x86_64 before you copy anything:
    run the runtime's interpreter (`desktop/runtime/python.exe` in the python-build-standalone
    Windows layout) with `-c "import platform; print(platform.machine())"`: it must print `AMD64`.

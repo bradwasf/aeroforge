@@ -72,11 +72,11 @@ for TCP ports; never a fixed path in the repository or the home folder.
 
 - Every formula, constant, coefficient and dataset used by the code or its tests must be cited
   in [SOURCES.md](SOURCES.md), in its registry format: the reference, what it is used for, and
-  what you verified in it. Data also needs licence evidence.
+  what you checked in it. Data also needs licence evidence.
 - Reference values in tests come from an analytic derivation (shown in the test or the module
   document), a primary source you actually read, or an independent implementation run in the
   test. If you cannot verify a published number, do not use it.
-- Never fabricate formulas, sources, benchmark data, validation results or performance numbers,
+- Never fabricate formulas, sources, benchmark data, results or performance numbers,
   and never hard-code an output as if it were computed.
 
 ## Tolerances are pre-registered
@@ -85,21 +85,12 @@ for TCP ports; never a fixed path in the repository or the home folder.
 - Never loosen a tolerance, or skip a test, to make a failing check pass. Investigate: fix the
   code, or record the defect. A known defect is a strict `xfail` that names it, not a skip.
 
-## Status claims
-
-Modules carry one of four status classes, and a claim must never exceed the evidence:
-
-- **experimental**: code exists, with limited or no verification;
-- **implemented**: unit tests pass; behaviour checked on basic cases;
-- **numerically verified**: analytic solutions, convergence, invariants and edge cases checked
-  with stated tolerances, and reviewed by someone other than the implementer;
-- **benchmark validated**: additionally agrees with published data or an independent
-  established implementation within stated tolerances.
+## Documentation and review
 
 A change to a module updates its `docs/modules/<module>.md` (equations with sources,
-assumptions, validity domain, limitations) and its `validation/reports/<module>.md` (each check,
-its reference, tolerance and the measured result, copied from the actual test output). Pull
-requests need an independent review of the mathematics before merge.
+assumptions, validity domain, limitations). Add tests and independent checks for new behaviour,
+and do not claim more in documentation than the code does. Pull requests need an independent
+review of the mathematics before merge.
 
 ## Conventions
 

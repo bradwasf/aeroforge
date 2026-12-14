@@ -110,7 +110,7 @@ class _UiFiles:
     """The built web UI (``web/dist``) as static files, with security headers.
 
     Serves the pinned, resolved directory, and checks every file before serving it
-    (:meth:`~aeroforge.server.uitree.PinnedUiDir.check`, RW8): a replaced directory gets 503,
+    (:meth:`~aeroforge.server.uitree.PinnedUiDir.check`): a replaced directory gets 503,
     a file or directory another user could write gets 403, and a request path that passes
     through a symlink inside the tree gets 404."""
 
@@ -136,7 +136,7 @@ class _UiFiles:
                     return "", None  # no symlinks inside the served tree: 404
                 try:
                     full, st = super().lookup_path(path)
-                except PermissionError:  # e.g. an ACL denying readsecurity: not 401 (O17)
+                except PermissionError:  # e.g. an ACL denying readsecurity: not 401
                     raise HTTPException(503, "the web UI directory cannot be checked") \
                         from None
                 if st is not None:
@@ -192,7 +192,7 @@ class _UiFiles:
             # StaticFiles raises for a missing file, a refused path (traversal, symlink out)
             # and a wrong method. Answer here, through the same header wrapper, so an error
             # page carries the UI's CSP, nosniff, Referrer-Policy and COOP like every other
-            # static response (RW4). StaticFiles raises before it starts a response.
+            # static response. StaticFiles raises before it starts a response.
             await PlainTextResponse(str(e.detail), status_code=e.status_code,
                                     headers=e.headers)(scope, receive, send_with_headers)
 
@@ -201,7 +201,7 @@ Rev = Annotated[str | None, Query(description="Revision id or unique prefix (def
 
 
 _END = object()
-#: While the agent is silent, a heartbeat line every this many seconds (AI-D8).
+#: While the agent is silent, a heartbeat line every this many seconds.
 CHAT_HEARTBEAT_S = 1.0
 
 
@@ -210,7 +210,7 @@ async def _chat_lines(assistant: Any, first: dict[str, Any],
     """Stream a chat turn's events. The sync event iterator is pumped by a thread, so this
     never blocks the event loop and notices a closed connection while the agent is silent
     (Starlette cancels it on disconnect, and a heartbeat write fails on a dead socket); the
-    turn is then cancelled (AI-D8)."""
+    turn is then cancelled."""
     loop = asyncio.get_running_loop()
     q: asyncio.Queue[Any] = asyncio.Queue()
     finished = False
@@ -274,7 +274,7 @@ def create_app(
     or an ancestor); a :class:`~aeroforge.server.uitree.PinnedUiDir` is used as pinned (the
     server CLI pins the checkout's default ``web/dist`` with the stricter checkout rules). Pass
     ``ui_origins=[]`` with ``ui_dir`` to accept only the app's own origin, as the server CLI
-    does when no ``--ui-origin`` is given (RW7). ``launch_codes`` issues the one-time codes that
+    does when no ``--ui-origin`` is given. ``launch_codes`` issues the one-time codes that
     the UI exchanges for the token (``POST /api/auth/exchange``).
 
     ``component_confirmations`` is the
@@ -354,9 +354,9 @@ def create_app(
 
     # Typed answers for the project-store errors that project data can trigger, so none is a
     # 500 with a traceback: a write the project refuses (a planted or unusable .lock, a
-    # read-only or full file system, an event log that cannot be written: RW22, RW31, RW32),
-    # an unreadable revision file (RW27-RW29), and a revision id that names no revision, as
-    # defence in depth behind _open's head check (RW26), answered without echoing it (RW34);
+    # read-only or full file system, an event log that cannot be written),
+    # an unreadable revision file, and a revision id that names no revision, as
+    # defence in depth behind _open's head check, answered without echoing it;
     # and a damaged or unreadable event log, on which the store fails closed (#18).
     @app.exception_handler(ProjectWriteError)
     @app.exception_handler(RevisionUnreadableError)

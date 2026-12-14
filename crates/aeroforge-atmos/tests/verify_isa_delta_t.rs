@@ -135,8 +135,7 @@ fn delta_t_adversarial() {
         us1976_delta_t(86_000.0, -t86),
         Err(AtmosError::OutOfDomain(_))
     ));
-    // ΔT = −186 K gives T ≈ 0.87 K. Re-check of fixes (verification report, "Re-check of
-    // fixes", R1): this originally required the call to *succeed*, which pinned the lower limit
+    // ΔT = −186 K gives T ≈ 0.87 K. Re-check of fixes (R1): this originally required the call to *succeed*, which pinned the lower limit
     // at T > 0 although no source supports Sutherland, γ = 1.40 or the ideal gas there (air
     // condenses; N2 boils at 77.3 K). The intent was "no panic, no NaN"; the test now accepts
     // either rejection (OutOfDomain) or an Ok state whose fields are all finite and positive.

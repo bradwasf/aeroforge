@@ -381,7 +381,7 @@ class AgentSession:
                 if before.get("head") and head_now != before["head"]:
                     self.svc.set_head(pid, before["head"], by=by)
                 elif before.get("head") is None and head_now is not None:
-                    # the project had no model before the chat (AI-D4)
+                    # the project had no model before the chat
                     self.svc.clear_head(pid, by=by)
                 restored.append({"project": pid, "head": before.get("head")})
             except Exception as e:  # typed by the shared store-error mapping, as over HTTP

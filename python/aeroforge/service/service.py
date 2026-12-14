@@ -239,7 +239,7 @@ class AeroForgeService:
         self.jobs = JobManager(self.bus)
         self.activity_registry = ActivityRegistry()
         self._graph_lock = threading.Lock()
-        # project id -> (log.jsonl/log.head stamp, integrity problem or None): RW10
+        # project id -> (log.jsonl/log.head stamp, integrity problem or None)
         self._log_checks: dict[str, tuple[tuple[Any, ...], str | None]] = {}
         self._log_checks_lock = threading.Lock()
         self._authority = SessionAuthority()
@@ -313,7 +313,7 @@ class AeroForgeService:
         return {**self.activity(), "draining": self.jobs.draining()}
 
     # =====================================================================================
-    # shutdown: never outlive the server (DV-20)
+    # shutdown: never outlive the server
     # =====================================================================================
     def begin_shutdown(self) -> int:
         """The server is shutting down: refuse new jobs and cancel the running ones (graph
@@ -450,8 +450,8 @@ class AeroForgeService:
     # =====================================================================================
     def _open(self, project_id: str, *, need_head: bool = True) -> Project:
         """Open a project; ``ProjectUnreadableError`` (422) if its ``project.json`` does not
-        load (RW21) or, when ``need_head``, its ``head`` names no revision (RW26) or one the
-        checked reader refuses: corrupt, empty, not its hash, a FIFO or a directory (RW27).
+        load or, when ``need_head``, its ``head`` names no revision or one the
+        checked reader refuses: corrupt, empty, not its hash, a FIFO or a directory.
         Listing revisions and reports and moving the head (the repair) pass
         ``need_head=False``."""
         root = project_dir(self.projects_dir, project_id)
@@ -469,15 +469,15 @@ class AeroForgeService:
                 if not _REV_FULL.match(head):
                     raise ValueError(f"project.json's head names no revision{_REPAIR}")
                 try:
-                    p.check_revision(head)  # exists, regular, intact, valid model (RW27, RW41)
+                    p.check_revision(head)  # exists, regular, intact, valid model
                 except P.RevisionNotFoundError:
                     raise ValueError(f"project.json's head names no revision{_REPAIR}") from None
                 except P.RevisionUnreadableError as e:
                     raise ValueError(f"the head {e}{_REPAIR}") from None
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OSError) as e:
             # A typed 422 with the problem escaped, not a 500 whose traceback (with the
-            # crafted project text in it) goes to the server's terminal (RW21).
-            why = e.strerror if isinstance(e, OSError) and e.strerror else e  # no path (RW42)
+            # crafted project text in it) goes to the server's terminal.
+            why = e.strerror if isinstance(e, OSError) and e.strerror else e  # no path
             raise ProjectUnreadableError(
                 f"project {project_id!r} cannot be loaded: {printable(why)}") from None
         return p
@@ -492,7 +492,7 @@ class AeroForgeService:
             try:
                 out.append(self._summary(d.name, self._open(d.name)))
             except Exception as e:  # a corrupt project must not hide the others
-                # an OSError's str() holds its absolute filename: keep only its text (RW48)
+                # an OSError's str() holds its absolute filename: keep only its text
                 why = e.strerror if isinstance(e, OSError) and e.strerror else e
                 out.append({"id": d.name, "error": f"{type(e).__name__}: {printable(why)}"})
         return out
@@ -500,7 +500,7 @@ class AeroForgeService:
     def _summary(self, project_id: str, p: Project) -> dict[str, Any]:
         """The project's listing row. A file it reads that cannot be read (``approvals/``,
         ``revisions/``, ``project.json`` unreadable) is a typed 422 whose message names no
-        path, not a 500 (RW48)."""
+        path, not a 500."""
         try:
             return self._summary_row(project_id, p)
         except OSError as e:
@@ -586,13 +586,13 @@ class AeroForgeService:
         try:
             # exclusive: the project directory is claimed with an exclusive mkdir, so of two
             # same-name creators exactly one owns it; the other gets the same conflict as the
-            # check above (RW46). A create refused after the claim removes only the directory
-            # it made, so the name stays free (RW39).
+            # check above. A create refused after the claim removes only the directory
+            # it made, so the name stays free.
             p = Project.create(root, name, exclusive=True, **kw)
         except ProjectExistsError:
             raise ConflictError(f"project {pid!r} already exists") from None
         except OSError as e:
-            # a read-only projects directory is a typed refusal, not a 500 (RW45)
+            # a read-only projects directory is a typed refusal, not a 500
             if e.errno in WRITE_ERRNOS:
                 raise as_write_error(e) from None
             raise
@@ -634,7 +634,7 @@ class AeroForgeService:
             if head is None:
                 raise NotFoundError("project has no revisions")
             if not (isinstance(head, str) and _REV_FULL.match(head)):
-                # a dangling head (only reachable with need_head=False): never echoed (RW34)
+                # a dangling head (only reachable with need_head=False): never echoed
                 raise NotFoundError("the project's head names no revision; give a revision id")
             return head
         if not isinstance(ref, str) or not _REV_PREFIX.match(ref):
@@ -868,7 +868,7 @@ class AeroForgeService:
 
     def clear_head(self, project_id: str, *, by: HumanSession) -> dict[str, Any]:
         """Return a project to no head (as created without a model); revisions are kept.
-        Verified human sessions only (used by the assistant's undo, AI-D4)."""
+        Verified human sessions only (used by the assistant's undo)."""
         self._authority.require_human(by, "move the project head")
         p = self._open(project_id, need_head=False)
         p.clear_head()
@@ -993,7 +993,7 @@ class AeroForgeService:
     ) -> dict[str, Any]:
         """Edit the analysis graph in place (agent tier): read, ``edit(doc)`` and write happen
         under the project lock and the graph lock, so concurrent edits (parallel MCP calls,
-        an agent and a human) are serialised and none is lost (AI-D6). The write is the one
+        an agent and a human) are serialised and none is lost. The write is the one
         ``PUT …/graph`` uses: logged first (write-ahead), or refused with nothing changed."""
         agent = self._require_agent(by, "edit the analysis graph")
         p = self._open(project_id)
@@ -1002,7 +1002,7 @@ class AeroForgeService:
             edit(doc)
             defn = parse_definition(doc)
             build_graph(defn, self.plugins.node_types)
-            # the same write-ahead logged write as PUT …/graph (RW32)
+            # the same write-ahead logged write as PUT …/graph
             p.write_logged({p.root / "graph.json": _graph_bytes(defn)}, "graph_changed",
                            actor=agent.name, actor_kind="ai_agent", session=session,
                            nodes=len(defn.nodes))
@@ -1216,7 +1216,7 @@ class AeroForgeService:
         actor = self._actor(by)
         self._require_section_for_agent(actor, "imports", "import geometry")
         # the project first: a project that does not load answers project_unreadable on every
-        # route, whatever the request holds (RW21, RW26)
+        # route, whatever the request holds
         p = self._open(project_id)
         if path is not None and not allow_paths:
             raise PathNotAllowedError(
@@ -1367,7 +1367,7 @@ class AeroForgeService:
         defn = parse_definition(definition)
         build_graph(defn, self.plugins.node_types)
         # project lock, then graph lock: the same order as agent_edit_graph. The write and
-        # its event are one step (RW32).
+        # its event are one step.
         with p._lock(), self._graph_lock:
             p.write_logged({p.root / "graph.json": _graph_bytes(defn)}, "graph_changed",
                            actor=actor.name, nodes=len(defn.nodes))
@@ -1399,7 +1399,7 @@ class AeroForgeService:
     ) -> Engine:
         # the execution settings' node limits are human-only; graph.json is agent-writable,
         # so a node's own limit may only tighten them unless a human approved the run
-        # (``override_budget``, which ``require_human`` gates) (review B1). The memory
+        # (``override_budget``, which ``require_human`` gates). The memory
         # budget caps every node's memory whatever the approval.
         return Engine.for_project(
             p,
@@ -2152,7 +2152,7 @@ def _same_unit(a: str, b: str) -> bool:
 
 
 def _unit_problem(c: Any, names: list[str], inputs: list[dict[str, Any]]) -> str | None:
-    """Dimensional analysis of the whole expression against the bound (D8); a message if
+    """Dimensional analysis of the whole expression against the bound; a message if
     inconsistent, else None."""
     from aeroforge.model.quantity import parse_unit_expression
     from aeroforge.service.constraint_math import UnitMismatch, expression_dimension

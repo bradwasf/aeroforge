@@ -245,7 +245,7 @@ def normalise_coordinates(
     # relative to its result, so ``q`` carries no error from a large offset, and the spline
     # and LE root see O(size) coordinates. Evaluated at the raw coordinates instead, a file
     # placed |offset|/size = 6.6e4 from the origin put the re-found LE 1.4e-10 c from the
-    # origin (fix round 1 of PR #41; the same conditioning is the verifier's E-5).
+    # origin.
     ref = p[0].copy() if p.ndim == 2 and len(p) and p.shape[1] == 2 else np.zeros(2)
     q = p - ref
     sp = LoopSpline(q)

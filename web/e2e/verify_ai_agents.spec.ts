@@ -1,6 +1,6 @@
 /**
- * Independent verification of always-present assistant and default agent mode (criteria E5 in
- * validation/reports/ai-agents-verification.md, written before this ran).
+ * Independent verification of always-present assistant and default agent mode (criteria E5,
+ * written before this ran).
  *
  *  A1  Nothing installed: after Re-scan the panel shows ONE calm line ("No AI agent found…"),
  *      no dialog, no role=alert banner, no toast; Send is disabled; the rest of the app keeps

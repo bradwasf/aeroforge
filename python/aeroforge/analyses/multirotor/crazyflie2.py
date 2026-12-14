@@ -1,8 +1,8 @@
 """Reference quadcopter: Bitcraze Crazyflie 2.0, built from public measured data.
 
 Every number comes from ``crazyflie2_source_data.json`` (values as printed, with source, page
-and table) or is derived here from those numbers by the stated algebra. Nothing is tuned to the
-validation data (validation/reports/multirotor.md §0).
+and table) or is derived here from those numbers by the stated algebra. Nothing is tuned to
+comparison data.
 
 Frames
     Crazyflie firmware body frame: x forward, y left, z up. AeroForge structural frame: x aft,

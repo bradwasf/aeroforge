@@ -1,4 +1,4 @@
-//! Implementer tests for the round-3 resolution (validation/reports/dynamics-verification.md §13).
+//! Implementer tests for the round-3 resolution.
 //!
 //! EXPECTATIONS AND TOLERANCES (fixed before the first run):
 //! * M-a (R3-1, deferred trigger): on the stiff-roll GA (RK4, dt 0.025) a 3 m/s headwind step

@@ -425,7 +425,7 @@ _BRENT_RTOL = 4 * _EPS
 #: estimate is accurate to far better than the factor 2 allowed here.
 _SLOPE_SAFETY = 2.0
 
-#: Rounding floor of the mission totals, in ulps of |x| (defect R2). Each total is a sum of
+#: Rounding floor of the mission totals, in ulps of |x|. Each total is a sum of
 #: segment results, each the end state of an adaptive integration whose accumulated rounding
 #: is several ε|x|; differences between study levels at that level (measured ≈ 1e-15 relative,
 #: ≈ 4–9 ε, on the node test mission) carry no convergence information. 64 ε ≈ 1.4e-14|x|
@@ -450,7 +450,7 @@ def cruise_root_terms(
     xtol: float,
     rtol: float,
 ) -> tuple[dict[str, float], float]:
-    """Bound on the cruise-distance root error's effect on each mission total (defect R1).
+    """Bound on the cruise-distance root error's effect on each mission total.
 
     ``r_fine`` is the mission solved with root tolerance ``xtol`` and integrator ``rtol``. Its
     cruise distance R lies within ``δR = xtol + 4ε|R|`` of the zero of the surplus function
@@ -581,7 +581,7 @@ class MissionNode(AnalysisNode):
             )
             for (rt, xt), x in zip(levels, runs, strict=True)
         ]
-        # cruise-distance root error (defect R1): every study level's Brent root lies within
+        # cruise-distance root error: every study level's Brent root lies within
         # δR = xtol + 4ε|R| of the zero of its own surplus function (SciPy brentq termination),
         # and that error can be common to all levels, so |middle − fine| cannot see it. It is
         # bounded per quantity by 2·|∂x/∂R|·δR_fine, with ∂x/∂R a one-sided finite difference

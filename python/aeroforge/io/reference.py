@@ -155,7 +155,7 @@ def read_obj(
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """OBJ ``v`` and ``f`` records [OBJ-SPEC]. The file is read line by line from the bytes
     (no decoded copy, no list of lines) into flat ``array.array`` buffers of 8-byte numbers,
-    so peak memory is a small multiple of the file size (GI-V18). Vertices that no face
+    so peak memory is a small multiple of the file size. Vertices that no face
     uses are dropped (reported)."""
     verts = array.array("d")
     tris = array.array("q")
@@ -224,7 +224,7 @@ def read_obj(
                 non_simple += 1
             elif len(set(idx)) < len(idx):
                 # not a simple polygon (a vertex repeats): its fan triangles would repeat
-                # triangles, about one per two bytes of file (GI-R2-B5). Keep each distinct
+                # triangles, about one per two bytes of file. Keep each distinct
                 # triangle once and drop those with a repeated vertex.
                 non_simple += 1
                 kept: set[tuple[int, int, int]] = set()
@@ -295,7 +295,7 @@ _GLTF_NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 class _GltfSchema:
     """Type checks for glTF JSON members: every wrong type, missing required member or index
-    out of range raises a :class:`GeometryImportError` naming the member (GI-V16)."""
+    out of range raises a :class:`GeometryImportError` naming the member."""
 
     def __init__(self, src: str) -> None:
         self.src = src
@@ -453,7 +453,7 @@ def _read_gltf(
         kind = "gltf"
     # every JSON container or value after the first is introduced by "[", "{" or ","
     # (counted in strings too, so this over-counts): bounds the Python objects json.loads
-    # builds before any geometry is read (GI-R2-B4)
+    # builds before any geometry is read
     n_json = json_bytes.count(b"[") + json_bytes.count(b"{") + json_bytes.count(b",")
     if n_json > lim.max_gltf_json_values:
         raise LimitExceededError(
@@ -532,8 +532,8 @@ def _read_gltf(
     accessors = js.arr(g.get("accessors"), "accessors")
     max_count = max(lim.max_vertices, 3 * lim.max_triangles)
     cache: dict[int, np.ndarray] = {}
-    # Instancing amplification is bounded by the bytes present (GI-R2-B3); memory itself is
-    # bounded by Limits.max_triangles, checked as triangles are produced (GI-R3-B3/B6)
+    # Instancing amplification is bounded by the bytes present; memory itself is
+    # bounded by Limits.max_triangles, checked as triangles are produced
     budget = int(
         min(
             max(lim.gltf_triangle_budget_floor, lim.max_gltf_triangles_per_byte * present),
@@ -543,7 +543,7 @@ def _read_gltf(
 
     def accessor(ai: Any, want: tuple[str, ...], what: str) -> np.ndarray:
         """Read accessor ``ai`` (validated). The declared count is only trusted after the
-        byte range it implies has been checked against the bytes present (GI-V15)."""
+        byte range it implies has been checked against the bytes present."""
         ai = js.index(ai, len(accessors), what)
         if ai in cache:
             return cache[ai]
@@ -589,7 +589,7 @@ def _read_gltf(
         if normalized:
             # [GLTF2 §5.1.2] core glTF POSITION is float; normalized integer positions exist
             # only through KHR_mesh_quantization, which is not supported. Refuse rather than
-            # read raw integers or guess a dequantization (GI-R2-B2).
+            # read raw integers or guess a dequantization.
             raise GeometryImportError(
                 f"{src}: accessor {ai}: normalized integer vertex data (KHR_mesh_quantization) "
                 "is not supported; export POSITION as float"
@@ -631,7 +631,7 @@ def _read_gltf(
             raise GeometryImportError(f"{src}: node cycle through node {ni}")
         if ni in seen:
             # glTF 2.0 §3.5.4: the node hierarchy is a set of disjoint strict trees. A shared
-            # child would be walked once per path (exponential in the depth, GI-V14).
+            # child would be walked once per path (exponential in the depth).
             raise GeometryImportError(
                 f"{src}: node {ni} has more than one parent or is listed twice (the glTF node hierarchy must be disjoint trees)"
             )
@@ -1093,7 +1093,7 @@ def import_reference(
     )
     if "brep_area" in extra:
         # B-rep values: OCP adaptive GProp with its own error estimates, never claimed exact
-        # (GI-R3-E1: OCP's estimate is not a bound on rational B-spline faces).
+        # (OCP's estimate is not a bound on rational B-spline faces).
         bv, ba = extra["brep_volume"], extra["brep_area"]
         vol_txt = (
             f"B-rep volume {bv:.9g} m³ (OCP estimate {extra['brep_volume_error']:.1e} relative)"

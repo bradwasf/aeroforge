@@ -116,7 +116,7 @@ class IndexSource:
 
 
 Acceptance = bool | Mapping[str, str]
-"""Licence acceptance for an install (VC-11).
+"""Licence acceptance for an install.
 
 ``{component id: sha256 of the terms text}``: the caller displayed exactly those terms and the
 human accepted them (a UI passes the hashes it obtained from :meth:`ComponentManager.plan_install`).
@@ -130,7 +130,7 @@ _INSTALL_ATTEMPTS = 3
 
 @dataclass
 class PlanStep:
-    """One component of an install plan, checked but not yet downloaded (VC-09)."""
+    """One component of an install plan, checked but not yet downloaded."""
 
     src: IndexSource
     manifest: Manifest
@@ -150,7 +150,7 @@ class PlanStep:
 
 def plan_digest(steps: Iterable[PlanStep]) -> str:
     """SHA-256 of what an install plan will do: each component's id, version, revision, artifact
-    name and hash, and the licence terms hash to be accepted (R2-F1: a confirmation is bound to
+    name and hash, and the licence terms hash to be accepted (a confirmation is bound to
     the plan it displayed, not only to the request)."""
     doc = [[s.manifest.id, str(s.manifest.version), s.manifest.revision, s.artifact.name,
             s.artifact.sha256, s.terms_sha256] for s in steps]
@@ -197,7 +197,7 @@ class ComponentManager:
         self.store = Store(root)
         self._trust_arg = trust_root
         self.ssl_context = ssl_context
-        self.stale_sources: dict[str, str] = {}  # source id -> why it is ignored (VC-02)
+        self.stale_sources: dict[str, str] = {}  # source id -> why it is ignored
         self.host = host or host_platform()
         self._runtime = runtime
         self._now = now or (lambda: datetime.now(UTC))
@@ -262,7 +262,7 @@ class ComponentManager:
         trusted = self.trusted_keyset()
         if stored and ks_version < trusted.version:
             # An index accepted earlier from another source, signed before a rotation that
-            # was accepted later (VC-02). It stays usable only if its signatures still meet
+            # was accepted later. It stays usable only if its signatures still meet
             # the *current* keyset's threshold (keys retired by the rotation no longer count).
             try:
                 verify_threshold(raw, sig, trusted, "index.json")
@@ -379,7 +379,7 @@ class ComponentManager:
                                                      allow_expired=True, check_rollback=True,
                                                      stored=True)
                 except TrustError as e:
-                    # One source's stale trust state must not hide every other source (VC-02);
+                    # One source's stale trust state must not hide every other source;
                     # it is reported and ignored until refreshed.
                     self.stale_sources[d.name] = str(e)
                     continue
@@ -439,7 +439,7 @@ class ComponentManager:
             current = self.trusted_keyset()
             if isinstance(ksv, int) and not isinstance(ksv, bool) and ksv > current.version:
                 # ``keyset_version`` comes from the not-yet-verified index: bound the span, and
-                # verify each transition before fetching the next (R2-T1), so a hostile mirror
+                # verify each transition before fetching the next, so a hostile mirror
                 # gets at most one request pair past the last valid link.
                 check_transition_span(current, ksv)
                 for v in range(current.version + 1, ksv + 1):
@@ -702,7 +702,7 @@ class ComponentManager:
 
     def plan_install(self, cid: str, version: str | None = None, *, from_upstream: bool = False,
                      with_dependencies: bool = True) -> list[PlanStep]:
-        """Resolve the whole dependency closure and check every member (VC-09).
+        """Resolve the whole dependency closure and check every member.
 
         Revocation, licence verdict, redistribution, index expiry, platform, Python runtime,
         conflicts and disk space are checked for the component *and every dependency* before
@@ -771,7 +771,7 @@ class ComponentManager:
         during the call cannot change what is installed. With ``expect_plan`` (the
         :func:`plan_digest` of the plan a confirmation prompt displayed), a plan that differs in
         any version, revision, artifact hash or licence terms hash is refused with
-        :class:`ConflictError` before anything is downloaded (R2-F1).
+        :class:`ConflictError` before anything is downloaded.
         """
         _, root = self.find_manifest(cid, version)
         version = root.ref
@@ -931,7 +931,7 @@ class ComponentManager:
                 "python": python_info,
                 "installed_at": utcnow(),
                 # unique per install: a remove and reinstall of the same version within one
-                # second writes an otherwise identical record (R3-S2)
+                # second writes an otherwise identical record
                 "install_id": secrets.token_hex(16),
                 "manifest": m.raw,
             }
@@ -1029,8 +1029,8 @@ class ComponentManager:
         """Re-hash installed trees (and external files) and run detection smoke tests.
 
         Hashing and smoke tests run without the store lock (they can take minutes). A result
-        other than ``ok`` is confirmed under the lock (R2-S4) by the record's unique
-        ``install_id`` (R3-S2: a remove and reinstall of the same version within one second
+        other than ``ok`` is confirmed under the lock by the record's unique
+        ``install_id`` (a remove and reinstall of the same version within one second
         writes an otherwise identical record): if the component was removed meanwhile by another
         process it is left out; if it was reinstalled, the new install is checked instead (up to
         three times). A file-system error is reported as ``failed``, never raised.
@@ -1150,7 +1150,7 @@ class ComponentManager:
         """
         removed = []
         with self.store.locked():
-            # The records are read under the lock (VC-16): another process may have removed
+            # The records are read under the lock: another process may have removed
             # the component between the caller's decision and this point.
             recs = self.installed(cid)
             if not recs:
@@ -1274,7 +1274,7 @@ class ComponentManager:
         With ``expect_plan`` (the :func:`plan_digest` of all the steps of :meth:`plan_update`
         that a confirmation prompt displayed), sources are not refreshed and a different plan is
         refused with :class:`ConflictError` before anything is installed; each install is then
-        bound to its share of that plan (R2-F1 for updates, round-3 verification).
+        bound to its share of that plan (also for updates).
         """
         if expect_plan is None and refresh and self.sources_config()["sources"]:
             self.check_updates()
@@ -1291,8 +1291,8 @@ class ComponentManager:
                              expect_plan=plan_digest(left) if expect_plan is not None else None)
             except (ComponentError, OSError) as e:
                 if done:
-                    # the updates already installed stay (each was confirmed); say which (O2),
-                    # also when the failure is an OSError such as a full disk (C-R7-1)
+                    # the updates already installed stay (each was confirmed); say which,
+                    # also when the failure is an OSError such as a full disk
                     e.completed = [dict(x) for x in done]  # type: ignore[attr-defined]
                     note = ", ".join(f"{x['id']} {x['installed']} -> {x['available']}" for x in done)
                     if isinstance(e, OSError) and e.strerror is not None:
@@ -1396,7 +1396,7 @@ def run_detect(exe: Path, det: dict[str, Any], *, store: Any) -> str:
 
     The executable is run by absolute path (never through PATH), with a minimal environment,
     and must print a match of ``det['version_regex']`` within ``timeout_s`` (default 20 s).
-    The work dir is a live scratch transaction of the store (VC-12): crash recovery in another
+    The work dir is a live scratch transaction of the store: crash recovery in another
     process skips it while this process holds it, and removes it if this process died.
     """
     env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "TMP", "TEMP", "LANG", "HOME")}

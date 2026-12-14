@@ -146,8 +146,7 @@ def vertical_tail(
     Design* text, "Weights" page
     (https://computationaldesignlab.github.io/aircraft-design/weight_and_balance/weight.html,
     read 2026-12-10, which attributes its tail weights to Raymer eqs. 15.47–15.48), and in a
-    CEST-2018 conference paper found by the independent verifier
-    (validation/reports/analyses-verification.md, D1). The book itself was not read. The
+    CEST-2018 conference paper. The book itself was not read. The
     difference is a factor ``(S_vt/ft²)^-0.003`` (−0.85 % at 17 ft²) relative to AeroSandbox;
     the oracle test documents it.
     """

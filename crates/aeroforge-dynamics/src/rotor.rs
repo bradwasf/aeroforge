@@ -109,9 +109,9 @@ pub enum RotationSense {
 pub const DEFAULT_CL_MAX: f64 = 1.7;
 
 /// Section Reynolds number below which [`DEFAULT_CL_MAX`] overestimates the measured NACA 0012
-/// `C_l,max` by more than 10 % (O-R3-1, R4-4): 2.5·10⁶. Source: McCroskey (1987) Fig. 13
+/// `C_l,max` by more than 10 %: 2.5·10⁶. Source: McCroskey (1987) Fig. 13
 /// ("Maximum lift vs. Reynolds number; Groups 1-2, no trip; M < 0.25", printed p. 1-11),
-/// upper bounding curve, digitised by the implementer from a 300 dpi render of the NTRS scan
+/// upper bounding curve, digitised from a 300 dpi render of the NTRS scan
 /// (axes calibrated on the printed ticks): 1.49 at Re = 2·10⁶, 1.55 at 2.5·10⁶, 1.58 at 3·10⁶,
 /// 1.63 at 4·10⁶, 1.66 at 5·10⁶, 1.71 at 10⁷ (lower curve 1.35, 1.50, 1.53, 1.58 at 2·10⁶,
 /// 4·10⁶, 5·10⁶, 10⁷). The upper curve reaches 1.7/1.10 = 1.545 at Re ≈ 2.5·10⁶; below it the
@@ -129,7 +129,7 @@ pub const CL_MAX_DEFAULT_MIN_RE: f64 = 2.5e6;
 /// Low-Speed Airfoil Data*, Vol. 1 (1995), Fig. 4.64, tabulated in the UIUC data file
 /// `volume01/LIFT01.TXT`, run MS00281 (SOURCES.md [SELIG1995]); data produced under the UIUC
 /// Low-Speed Airfoil Tests program (https://m-selig.ae.illinois.edu/). The section's measured lift
-/// slope near zero lift (≈ 5.6–5.8 /rad at these Re, fitted by the implementer) matches the
+/// slope near zero lift (≈ 5.6–5.8 /rad at these Re, fitted to that data) matches the
 /// academic quad's `lift_slope` 5.7. Cambered thin sections reach ≈ 1.0–1.25 at the same Re
 /// (SD7003, E387 in the same source), so this is a conservative choice for an unspecified
 /// section: set the actual section's value when it is known.

@@ -1,10 +1,10 @@
 //! Round-5 re-check of the along-trajectory fixed-step stability monitor after the round-4
 //! resolution (60a77d0: margin-scaled allowance, immediate re-linearisation, extra trigger
-//! inputs). validation/reports/dynamics-verification.md §16.
+//! inputs).
 //!
 //! EXPECTATIONS AND TOLERANCES: §16.1 (written and committed before the first run).
 //!
-//! Oracle: the round-4 per-step growth oracle (§14.1), re-implemented here unchanged. On the
+//! Oracle: the round-4 per-step growth oracle, re-implemented here unchanged. On the
 //! crate's own RK4 trajectory (telemetry every step), at every step k: my own central-difference
 //! Jacobian of the 13 rigid-body components of the public `AircraftDynamicsModel::rhs`
 //! (commands held at `cmd(t_k)`, step 1e-6·max(|x_j|, 1)), eigenvalues by nalgebra's Schur
@@ -13,7 +13,7 @@
 //! * too late: an accepted run with `E(end) > ln 4`, or a refusal with `E(k_r − 1) > ln 4`;
 //! * too early: a refusal with `E(k_r) < ln √2`.
 //!
-//! Every scenario family asserts 0 too late and 0 too early (§16.1 targets).
+//! Every scenario family asserts 0 too late and 0 too early.
 mod common;
 
 use aeroforge_core::Vec3;
@@ -106,7 +106,7 @@ impl Environment for Env {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Own oracle (round-4 oracle, §14.1)
+// Own oracle (round-4 oracle)
 // ---------------------------------------------------------------------------------------------
 
 /// Own RK4 real-axis boundary: `|R(x)| = 1`, x < 0, by bisection on the polynomial.
@@ -705,12 +705,12 @@ fn r5_m6_run_at_the_suggested_dt() {
 // R5-T1: cost at the boundary dt (thrashing; defect R5-1)
 // ---------------------------------------------------------------------------------------------
 
-/// The allowance goes to 0 at |R| = 1 from both sides (§16.1 A), so a steady, trimmed run at
+/// The allowance goes to 0 at |R| = 1 from both sides, so a steady, trimmed run at
 /// the exact boundary dt re-linearises on almost every step (scratch counter: 302 of 347 steps;
-/// 0.999 × that dt: 6, the 64-step rule only). Criterion (fixed before running, §16.1 E: one
+/// 0.999 × that dt: 6, the 64-step rule only). Criterion (fixed before running: one
 /// re-linearisation per step expected): the run at the boundary dt may cost at most 3× the
 /// identical run at 0.999 × that dt (same number of steps). Measured by the minimum of 9 runs
-/// each, interleaved; the scratch A/B timing found ×8.2–9.0 (new/new, §16.5). Defect R5-1 is
+/// each, interleaved; the scratch A/B timing found ×8.2–9.0 (new/new). Defect R5-1 is
 /// fixed (issue #40: absolute floor of the allowance, `sim.rs` `MONITOR_ABS_GROWTH`); the
 /// deterministic counterpart is `sim::monitor_tests::r5_1_no_thrashing_at_the_boundary_dt`.
 #[test]

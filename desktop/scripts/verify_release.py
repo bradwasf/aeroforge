@@ -6,7 +6,7 @@ Independent of the Tauri CLI and of the signing step. Checks:
 * every ``*.sig`` is a valid minisign signature (Ed25519; ``ED`` = BLAKE2b-512 pre-hashed) of its
   file **by the updater public key** (``desktop/updater/pubkey.txt`` or ``--pubkey``), including
   the global signature over the trusted comment, and the trusted comment's ``version:`` field
-  *equals* ``--version`` (exact, DV-3);
+  *equals* ``--version`` (exact);
 * ``latest.json``: version equals ``--version``; every platform's ``signature`` equals the
   ``.sig`` of the file its ``url`` names; every URL is https and under ``--base-url``; each
   platform key names the file built for it (``darwin-aarch64`` →
@@ -143,7 +143,7 @@ def verify_dir(d: Path, version: str, base_url: str, pubkey_text: str,
         target = d / s.name[: -len(".sig")]
         try:
             trusted = verify_sig(target.read_bytes(), s.read_text(), key_id, pk)
-            if signed_version(trusted) != version:  # exact, never a substring (DV-3)
+            if signed_version(trusted) != version:  # exact, never a substring
                 errors.append(f"{s.name}: trusted comment does not name version {version}: {trusted!r}")
             sigs[target.name] = s.read_text().strip()
         except (OSError, ValueError) as e:

@@ -562,7 +562,7 @@ def mean_lines_combined(
 
     Ordinates and slopes are summed ([NASA-TMX3069] p. 6; [NASA-TM4741] p. 8). At x = 0 and
     x = 1 single lines have infinite slopes, and lines of opposite-sign c_li would give
-    ``inf - inf``. There the slope is the limit of the sum (verification VD-02): with
+    ``inf - inf``. There the slope is the limit of the sum: with
     ``C0 = Σ c_li/(2π(a+1))`` (all lines) the slope tends to ``+inf·sign(C0)`` at x -> 0, and with
     ``C1 = Σ_{a=1} c_li/(4π)`` to ``-inf·sign(C1)`` at x -> 1; when such a coefficient is zero (to
     1e-12 of the sum of its terms' magnitudes) the logarithms cancel and the finite limit is used

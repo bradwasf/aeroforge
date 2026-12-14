@@ -27,8 +27,7 @@ Every module, binding, data file and UI must follow these. Changing a convention
 - Euler angles: 3-2-1 sequence, yaw ψ, pitch θ, roll φ; `C_nb = Rz(ψ)·Ry(θ)·Rx(φ)`.
   This equals nalgebra's `UnitQuaternion::from_euler_angles(φ, θ, ψ)`.
 - Kinematics: `q̇ = ½ q ⊗ [0, ω_b]`, `ω_b = [p, q, r]` body rates relative to the inertial frame
-  (NED for flat-Earth). Quaternion is renormalised after each integrator step (documented as a
-  projection; drift is reported in validation).
+  (NED for flat-Earth). Quaternion is renormalised after each integrator step (a projection).
 
 ## Aerodynamic angles and controls
 - Air-relative body velocity `v_rel = [u, v, w] − C_bn · w_ned` (wind is the air velocity in NED).
@@ -102,7 +101,7 @@ Properties: exact identity for an unswept hinge (Λ_h = 0, any |δ| ≤ 90°); o
 on [−90°, 90°] with δ_s(±90°) = ±90°; |δ| > 90° is rejected; δ_s = cos Λ_h δ + O(δ³). AVL
 rotates its panel normals about the hinge vector and linearises about δ = 0 (amake.f:
 Δn = (h × n) δ), whose streamwise component is cos Λ_h δ: the same first-order factor, so
-control derivatives agree in it (tests/test_asb_hinge_deflection.py). The section-plane
+control derivatives agree in it. The section-plane
 intersection is not the trailing-edge drop angle atan(cos Λ_h sin δ), which equals δ_s only to
 first order and is not the identity for an unswept hinge at finite δ. Commands on one surface
 add as δ (rotations about one axis) before the conversion. On a mixed panel (elevon,

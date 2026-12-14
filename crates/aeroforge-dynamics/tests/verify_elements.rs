@@ -3,7 +3,7 @@
 //! including descent states) and of the actuator model (lag, rate and position limits, and
 //! stiff lags under fixed-step RK4).
 //!
-//! TOLERANCES (fixed before the first run; see validation/reports/dynamics-verification.md §1):
+//! TOLERANCES (fixed before the first run):
 //! * T-AT: aero-table force/moment vs hand computation: ≤ 1e-10·(1 + |ref|) per component.
 //! * T-ROT-H: hover inflow, C_T and power vs the closed form λ_h = (σa/16)(√(1 + 64θ.75/(3σa)) − 1):
 //!   ≤ 1e-12 relative.
@@ -257,7 +257,7 @@ fn rotor(kappa: f64, cd0: f64) -> RotorElement {
 
 #[test]
 fn verify_rotor_hover_closed_form() {
-    // Closed-form hover inflow for a linearly twisted blade (re-derived in the report §2.5):
+    // Closed-form hover inflow for a linearly twisted blade:
     // λ_h = (σa/16)(√(1 + 64 θ_.75/(3σa)) − 1), θ_.75 = θ0 + 0.75 θ_tw; C_T = 2 λ_h²;
     // P = κ T v_h + ρ A (ΩR)³ σ c_d0 / 8.
     let (kappa, cd0) = (1.15, 0.011);

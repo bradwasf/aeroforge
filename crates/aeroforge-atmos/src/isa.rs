@@ -57,8 +57,8 @@ pub const H_GEOMETRIC_MAX: f64 = 86_000.0;
 /// deviations found in the atmosphere below 86 km. At higher temperatures vibrational
 /// excitation of N₂ and O₂ raises the specific heats, so a constant γ = 1.40 (and hence
 /// `Cs = (γR*T/M)^½`) is no longer an appropriate model; the bound also keeps `T^{3/2}` in
-/// Sutherland's law finite (verification defect D5: ΔT = 10³⁰⁰ K gave μ = ν = ∞).
-/// Corroborated by the re-check: NACA Report 1135 gives γ = 1.387 at 500 K, so constant
+/// Sutherland's law finite (without it ΔT = 10³⁰⁰ K would give μ = ν = ∞).
+/// NACA Report 1135 gives γ = 1.387 at 500 K, so constant
 /// γ = 1.40 is 0.93 % high there (speed of sound 0.46 % high).
 pub const TEMPERATURE_MAX: f64 = 500.0;
 
@@ -69,7 +69,7 @@ pub const TEMPERATURE_MAX: f64 = 500.0;
 /// 2 percent"; nitrogen and oxygen boil at 77.34 K and 90.2 K (NIST), so below 100 K the dry
 /// perfect-gas model has no physical meaning. Temperatures between 100 K and the standard's own
 /// minimum still occur (US76 Fig. 25 shows cold extremes near 123 K) and are accepted
-/// (independent re-check of PR #19, defect R1; sources in SOURCES.md).
+/// (sources in SOURCES.md).
 pub const TEMPERATURE_MIN: f64 = 100.0;
 
 /// Layer base geopotential altitudes Hb, m' ([US76] Table 4; H7 = 84.8520 km').
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn delta_t_upper_temperature_limit() {
-        // D5 regression: T = T_std + ΔT ≤ TEMPERATURE_MAX is accepted (boundary inclusive),
+        // Regression: T = T_std + ΔT ≤ TEMPERATURE_MAX is accepted (boundary inclusive),
         // above is OutOfDomain; the accepted state is finite. At Z = 0, T_std = T0 = 288.15 K
         // exactly ([US76] Table 2B), so ΔT = 500 − 288.15 = 211.85 K reaches the limit (up to
         // one rounding of the sum, hence the 1e-9 K step on either side).

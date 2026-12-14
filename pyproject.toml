@@ -64,9 +64,9 @@ dev = [
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
   "aerosandbox>=4.2",
-  # JSBSim flight dynamics model: oracle for the 6-DOF cross-validation (T18,
-  # validation/reports/jsbsim-crossval.md). LGPL-2.0-or-later; test-only, never bundled.
-  # Pinned exactly: the report's measured agreement numbers belong to this version.
+  # JSBSim flight dynamics model: oracle for the 6-DOF cross-check (T18).
+  # LGPL-2.0-or-later; test-only, never bundled. Pinned exactly: the cross-check's tolerances
+  # were set against this version.
   "jsbsim==1.3.3",
 ]
 # OpenAeroStruct (Apache-2.0; METADATA says BSD-3, see licenses/policy.toml) as an independent
@@ -89,7 +89,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# verifier tests are named verify_*.py; they must run in the gate (dynamics re-check R7)
+# tests named verify_*.py are independent checks; they run in the gate too
 python_files = ["test_*.py", "verify_*.py"]
 # scripts/ holds the licence tooling (stdlib-only modules) exercised by tests/test_license_audit.py
 pythonpath = ["scripts"]

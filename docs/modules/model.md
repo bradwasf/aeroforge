@@ -1,7 +1,5 @@
 # Module: `aeroforge.model` — canonical aircraft model
 
-Status: **implemented** (unit tests pass; not yet independently verified).
-
 ## Purpose
 Single source of truth for an aircraft design (ARCHITECTURE.md §1): a pydantic v2 model
 (`Aircraft`), stored in SI, serialised as canonical JSON, with an exported JSON Schema
@@ -93,9 +91,8 @@ tiltrotor a rotor with `tilt`; lighter_than_air a body with `lifting_gas`; `othe
 (`fixed_wing`, civil and military; `glider`, which shares the fixed-wing code path) and
 quadcopters (`multirotor`). The values `rotorcraft`, `tiltrotor`, `lift_cruise_evtol` and
 `lighter_than_air` are **schema only**. They stay in the schema with the structural checks
-above, but no analysis is dedicated to them, nothing about them is validated, and no
-feature is being added for them. Documents of these classes load and hash like any other;
-results computed for them carry no validation claim.
+above, but no analysis is dedicated to them and no feature is being added for them.
+Documents of these classes load and hash like any other.
 
 Cross-references (airfoils incl. rotor blades, rotor powertrains, tanks, batteries, body engines, wing-box wing and
 material, deflection/actuator/channel surfaces, constraint requirements, uncertainty pointers)
@@ -117,18 +114,16 @@ ambiguous). JSON-pointer array indices are ASCII digits only (RFC 6901).
 
 ## Derived planform quantities (`derived.py`)
 `body_volume`: section area `k·w·h` (k = π/4 ellipse, 1 rectangle, Γ(1+1/n)²/Γ(1+2/n)
-superellipse) is quadratic in x for a linear loft, so Simpson per segment is exact; tested
-against elliptic frustum, cone, cylinder and box closed forms.
+superellipse) is quadratic in x for a linear loft, so Simpson per segment is exact.
 
 With `s` the arc length of the LE trace projected on the y–z plane and `k = 2` for symmetric
 surfaces: `b = k·s_tip`, `S = k∫c ds`, `c̄ = ∫c² ds / ∫c ds`, MAC LE `= ∫c·r_LE ds / ∫c ds`
 (starboard half), `AR = b²/S`. `s` starts at the first section, so the centreline-to-root
 distance of a surface rooted at y > 0 is excluded from `b` and `S` (no carry-through; same as
 AeroSandbox's default); add a section at y = 0 to include it; per-panel integrals are exact for linear lofts (formulas in the
-module docstring). Tests: trapezoid closed forms (any sweep, dihedral offset) to 1e-12
-relative; panel-split and dihedral-rotation invariance (hypothesis); elliptic planform
-convergence with an a-priori truncation-error bound `|ΔS/S| ≤ 1/n²` (leading term `π²/(24n²)`)
-and a measured second-order error ratio.
+module docstring). A curved planform (e.g. elliptic) is represented by its n sections with a
+linear loft between them; for an elliptic planform the area error of that loft is at most
+`|ΔS/S| ≤ 1/n²` (leading term `π²/(24n²)`).
 
 ## Migrations
 `schema_version` is required. `MIGRATIONS[n]` maps a raw v`n` document to v`n+1`; documents

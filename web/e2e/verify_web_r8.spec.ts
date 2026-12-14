@@ -1,5 +1,5 @@
 /**
- * Verifier round 8 (web-verification.md §18): RW37, the new-project dialog's stale closure.
+ * Verifier round 8: RW37, the new-project dialog's stale closure.
  *
  * `NewProjectDialog.onFile` reads `name` from the render in which the file was chosen; after
  * `await f.text()` it calls `setName(meta.name)` if that captured value was empty. A name typed

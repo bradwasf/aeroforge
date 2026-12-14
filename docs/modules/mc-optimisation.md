@@ -2,11 +2,7 @@
 
 Code: `python/aeroforge/service/mc_stats.py` (statistics), `experiments.py` (sampling schemes),
 `optimiser.py` (drivers, finite differences, KKT check), `optimisations.py` (the workspace:
-definitions, graph evaluation, drafts). Validation: `validation/reports/mc-optimisation.md`,
-pre-registered in `validation/reports/mc-optimisation-preregistration.md`.
-
-Status: **implemented**. The cases in the validation report are analytic and oracle checks run
-by the implementer. "Numerically verified" needs an independent reviewer.
+definitions, graph evaluation, drafts).
 
 ## 1. Monte Carlo statistics (random-mode experiments)
 
@@ -44,8 +40,7 @@ Notation: the `n` successful values `x₁…xₙ` of one output, in case order.
 
 **Derivation of the t interval.** For i.i.d. normal `xᵢ`, `(x̄ − μ)/(s/√n)` has Student's t
 distribution with `n − 1` degrees of freedom, so `P(|x̄ − μ| ≤ t(1 − α/2, n − 1)·s/√n) = 1 − α`.
-The formula is the one in NIST/SEMATECH e-Handbook §1.3.5.2 (SOURCES.md [NIST-EHB-1352]), whose
-worked example is validation case M4.
+The formula is the one in NIST/SEMATECH e-Handbook §1.3.5.2 (SOURCES.md [NIST-EHB-1352]).
 
 **Derivation of the order-statistic interval.** For i.i.d. samples of a continuous output, each
 sample falls below the population quantile `ξ_p` with probability `p`, independently, so the
@@ -56,20 +51,18 @@ narrowest equal-tailed choice: `l` is the largest rank with `P(B ≤ l − 1) �
 smallest with `P(B ≥ u) ≤ α/2`. The reported `coverage` is `1 − P(B ≤ l − 1) − P(B ≥ u)`
 (≥ 1 − α). When `n` is too small for one rank, that side is unbounded (`unbounded: "lower"` or
 `"upper"`, its tail term 0). With neither rank, there is no interval. The ranks are those of
-SciPy's `quantile_test(...).confidence_interval()`, which the tests use as an oracle. SciPy's
+SciPy's `quantile_test(...).confidence_interval()`. SciPy's
 docstring cites W. J. Conover, *Practical Nonparametric Statistics* (3rd ed., Wiley, 1999) and
 H. A. David & H. N. Nagaraja, "Order Statistics in Nonparametric Inference", *Order Statistics*
-(Wiley, 2005), ch. 7 (SOURCES.md [SCIPY-QUANTILE-TEST]). Neither book was read for this change:
-the derivation above is self-contained, and the ranks are checked against SciPy (validation
-M3). Each interval in the output carries this citation in its `source` field.
+(Wiley, 2005), ch. 7 (SOURCES.md [SCIPY-QUANTILE-TEST]); the derivation above is
+self-contained. Each interval in the output carries this citation in its `source` field.
 
 **Exact ties in the rank selection.** The ranks are chosen by comparing binomial tail
 probabilities with `α/2` with no tolerance. When a tail equals `α/2` exactly in real
 arithmetic (for example `n = 2`, `p = 0.5`, confidence 0.5: both tails are 0.25 = `α/2`),
 floating-point rounding decides whether that rank qualifies. Either way the tie tail is
 `≤ α/2` in exact arithmetic, so the coverage stays at least nominal, and the reported
-`coverage` is that of the ranks actually chosen. The PR #93 review found such ties only
-for `n ≤ 2` (#96: documented, not changed).
+`coverage` is that of the ranks actually chosen.
 
 **Replicated randomised designs.** Each LHS point and each scrambled Sobol point is marginally
 uniform on the unit cube (the LHS construction places each point uniformly in its cell, with
@@ -84,7 +77,7 @@ the node's outcome (`failed`, `blocked`, `cancelled`), `no_scalar_output`, or `n
 never dropped silently. The statistics are over the successful cases. When any case
 failed they are flagged `conditional_on_success`, with a warning that they may be biased if
 failures depend on the inputs. With `lhs`/`sobol` there are two more effects, and the warning
-names both (#96). A replicate with failed points has its mean taken over its successful
+names both. A replicate with failed points has its mean taken over its successful
 points only, which breaks the design's stratification (LHS: one point per stratum of every
 input) or balance (Sobol). The replicate means are still weighted equally (`1/R` each),
 whatever the number of points behind them. `replicates_with_failures` lists those replicates
@@ -92,7 +85,7 @@ whatever the number of points behind them. `replicates_with_failures` lists thos
 
 **Cancelled runs.** Cases run in index order. When a run is cancelled, the case in flight
 (if its analyses were cut short) is recorded with status `cancelled` and listed in
-`statistics.cancelled_cases`. It is not a sample and not a failure (#96), so the statistics
+`statistics.cancelled_cases`. It is not a sample and not a failure, so the statistics
 use the finished prefix, and the run is `complete: false`. Cases that never started are not
 in the table.
 
@@ -102,7 +95,7 @@ from the prefix, not from running sums.
 
 **Reproducibility.** The statistics are a pure function of the stored per-case values in case
 order. The rows are sorted by case index before use. The same seed therefore gives
-byte-identical statistics, whatever the worker count or execution order (validation M6).
+byte-identical statistics, whatever the worker count or execution order.
 
 ## 2. Optimisation workspace
 
@@ -162,8 +155,7 @@ reports the stationarity residual, its relative value `‖r‖∞/max(‖∇F‖
 against `kkt_tolerance` (default 1e-4). Multipliers are in SI: objective unit per constraint
 unit; bound multipliers in objective unit per variable unit. A maximised objective is checked
 in minimisation form (negated). The scale leaves out |F|, so a constant offset in the
-objective cannot loosen the check (changed after the PR #93 review; every pre-registered
-case still meets its tolerance). The check confirms a first-order KKT point only to FD accuracy.
+objective cannot loosen the check. The check confirms a first-order KKT point only to FD accuracy.
 It proves no global optimum.
 
 **Status.** `converged` (the driver reported success and no evaluation failed),
@@ -188,23 +180,23 @@ refuses an agent principal.
 `aeroforge.checkpoint/2`. Every driver here is deterministic: DE uses a seeded generator, one
 worker and immediate updating. Every evaluation is cached by the graph. So re-running an
 interrupted optimisation retraces the same points, takes the evaluated ones from the result
-store and continues. The result is bit-identical to an uninterrupted run (validation O5),
-provided the analyses are deterministic.
+store and continues. The result is bit-identical to an uninterrupted run, provided the
+analyses are deterministic.
 
 ## 3. Known limitations
 
 * No web panel yet (follow-up). Studies are driven through the Python API, HTTP and MCP.
-* OpenMDAO is used only as a validation oracle (Sellar). There is no OpenMDAO driver: it would
-  need OpenMDAO as a library dependency, and its SciPy driver duplicates the drivers here.
+* There is no OpenMDAO driver: it would need OpenMDAO as a library dependency, and its SciPy
+  driver duplicates the drivers here.
 * Objectives and constraints are single top-level scalar outputs. Nested outputs and model
   constraint expressions (`constraints` section) cannot be used yet.
 * trust-constr may stop on `gtol` with its barrier parameter well above `barrier_tol`, at a
   point interior by about that amount. The KKT check may then find no active constraint and
-  report `not_satisfied` (validation O2, strict xfail). Prefer SLSQP or COBYLA when multipliers
+  report `not_satisfied`. Prefer SLSQP or COBYLA when multipliers
   matter.
 * SLSQP with a `tol` below what round-off allows can return mode 8 ("Positive directional
   derivative for linesearch") at an optimum that is already exact. The status is then
-  `not_converged`, and the KKT check is the evidence (validation O4).
+  `not_converged`, and the KKT check is the evidence.
 * The t intervals are exact only for normal outputs (or normal replicate means). Otherwise
   they rely on the central limit theorem, with no bound on the error for small `n` or `R`.
 * Failed cases make the statistics conditional on success. No correction is attempted.

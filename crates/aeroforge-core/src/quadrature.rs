@@ -113,7 +113,7 @@ impl GaussLegendre {
     /// error `2|x|δ/(1 − x²)` (δ = node rounding, up to 1.65e-11 at n = 1000 next to ±1), so the
     /// weight is corrected to first order to the exact root (`w·(1 + 2xδ/(1 − x²))`,
     /// δ = P_n/P_n′); weights are then correctly rounded relative to the exact weights
-    /// (tested against 40-digit references; defect D10, validation/reports/core-verification.md).
+    /// (checked against 40-digit references in the tests).
     ///
     /// Errors: `InvalidInput` if `n` is out of range; `NoConvergence` if Newton fails.
     pub fn new(n: usize) -> Result<Self> {

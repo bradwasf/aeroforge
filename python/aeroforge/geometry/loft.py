@@ -33,18 +33,18 @@ Lifting surfaces
     (different sweep or taper), and a planar step face in the mitre plane closes the gap.
     Each generator's spanwise stations are spread over its own trimmed range by a
     piecewise-linear map that keeps the control-surface limits, so the extension is refined
-    with the panel (verification R3-G2); untrimmed generators keep the nominal stations. A
+    with the panel; untrimmed generators keep the nominal stations. A
     joint is **invalid** if a crossing does not exist within one panel length or does not
     converge, the two ends' trims overlap, the extended section inverts or reaches zero chord,
     a generator crosses tangentially or inward, or a second crossing is not excluded by the
     curvature certificate (:func:`_certify`); it is then left untrimmed and warned, and the
-    wing is tagged ``mitre_invalid`` and built as an open shell (no volume, no numerical error;
-    verification R3-G1). The LE/TE/hinge lines carry, at a joint, that mitre section ``M``,
+    wing is tagged ``mitre_invalid`` and built as an open shell (no volume, no numerical
+    error). The LE/TE/hinge lines carry, at a joint, that mitre section ``M``,
     and at other stations the model section. A trim of more than half a panel is warned
     (``mitre_fold_risk``), as is a trim through a control-surface limit (``mitre_cs_limit``),
     and the numerical error is then unquantified. Earlier versions put the joint section in the bisector plane unstretched
     while the neighbouring stations used the panel frames, so the loft did not converge under
-    spanwise refinement at kinks (verification RC3).
+    spanwise refinement at kinks.
     Symmetric surfaces are mirrored about ``y = 0``; if the root LE lies on ``y = 0`` both
     halves form one closed shell, otherwise two shells with root caps.
 
@@ -135,7 +135,7 @@ _WELD = 1e-9  # m; vertices closer than this (per axis, after rounding) are merg
 
 
 def mirror_tolerance(scale: float) -> float:
-    """Round-off bound ``ε`` (m) on the ``y`` of a computed wing vertex (verification R5-G1).
+    """Round-off bound ``ε`` (m) on the ``y`` of a computed wing vertex.
 
     A vertex is ``y = le_y + c·(X·ĉ_y + Y·û_y)`` evaluated in binary64 (:meth:`_PanelGeometry.points`;
     a step-face point is a convex combination of two such vertices): at most 10 rounded
@@ -748,7 +748,7 @@ def _remap(u_nom: np.ndarray, knots: list[float], a: np.ndarray, b: np.ndarray) 
     (control-surface limits) and ``1 → b_i``: each generator's stations are spread over its
     own trimmed range ``[a_i, b_i]`` (the extension beyond a panel end is subdivided like the
     rest of the end interval), and the map does not depend on the mesh resolution, so the
-    loft converges to the documented surface at second order (verification R3-G2).
+    loft converges to the documented surface at second order.
     """
     xs = np.array([0.0, *knots, 1.0])
     j = np.clip(np.searchsorted(xs, u_nom, side="right") - 1, 0, len(xs) - 2)
@@ -873,7 +873,7 @@ def loft_wing(
             + np.outer((rel @ u_in) / float(np.dot(dirs[pi_ref], nb)), u_b)
         )
 
-    # crossings of every chordwise generator with its joint planes (R3-G1: residual checked)
+    # crossings of every chordwise generator with its joint planes (residual checked)
     R0 = pan_nominal[0].shape[1]
     cross: list[dict[str, tuple[np.ndarray, _Plane]]] = [{} for _ in range(P)]
     invalid: dict[int, str] = {}
@@ -930,7 +930,7 @@ def loft_wing(
             rings_[:, moved] = np.swapaxes(r.reshape(*U.shape, 3), 0, 1)
         return rings_, a, b, dropped
 
-    # certify each trimmed panel (R3-G1: folds, double crossings), then check the rings
+    # certify each trimmed panel (folds, double crossings), then check the rings
     # themselves against the joint planes; a failing joint is left untrimmed and flagged
     for _ in range(2 * P + 2):
         new_bad: dict[int, str] = {}
@@ -1093,7 +1093,7 @@ def loft_wing(
         lab[sel & (lab == 0)] = ci + 1
     lab_tri = np.repeat(lab.reshape(-1), 2)
 
-    # exposed step faces (verification R4-G2): at a trimmed joint the planar face between C₁
+    # exposed step faces: at a trimmed joint the planar face between C₁
     # and C₂ is meshed as D₁ △ D₂ (step_face), not as the ruled strip C₁ → C₂, which also
     # covers D₁ ∩ D₂ and can fold. Same enclosed volume; the strip is kept (and the area left
     # unquantified) only where the polygon boolean fails its consistency checks.
@@ -1247,12 +1247,12 @@ def loft_wing(
         )
         sh.emit(mb, comp_for_label_port)
 
-    # whole-wing validity (verification R4-G1): the joint checks see only adjacent panels, so
+    # whole-wing validity: the joint checks see only adjacent panels, so
     # a panel that passes through a non-adjacent one is found here, on the built triangles
     if not invalid:
         v_all, t_wing = mb.triangles_since(mark)
         hits = checked_self_intersections(v_all, t_wing)
-        # mirror plane (verification R5-G1): the port half is the exact mirror image (y → −y)
+        # mirror plane: the port half is the exact mirror image (y → −y)
         # of the starboard one. If the starboard half S lies in y ≥ 0, S ∩ mirror(S) ⊂ {y = 0}
         # (contact, never a crossing); if a point of S has y < 0, the starboard solid reaches
         # into the port one and the two overlap with positive volume. S is piecewise linear,
@@ -1265,8 +1265,8 @@ def loft_wing(
                 [rings[..., 1].ravel()]
                 + [sf.points[:, 1] for sf, _ in steps.values() if len(sf.points)]
             )
-            # overlap needs the half to reach past ε on both sides of y = 0 (verification
-            # R6-G1): a half lying within ε of the plane on one side only touches its mirror
+            # overlap needs the half to reach past ε on both sides of y = 0:
+            # a half lying within ε of the plane on one side only touches its mirror
             # image face to face. `depth` is how far the half dips below the plane.
             eps = mirror_tolerance(scale)
             neg = ys < -eps

@@ -229,7 +229,7 @@ fn rc_r2_r3_operating_point_matches_own_reference_in_all_regimes() {
                             assert!(e <= 1e-12, "windmill momentum {e}");
                             assert!(st.lambda < 0.0 && lc + 2.0 * li <= 1e-15, "flow must be up");
                             // flagged only if a hover-based guard applies (x_hover ≥ −2)
-                            // IMPLEMENTER CHANGE (R1 resolution, dynamics-verification.md §11):
+                            // IMPLEMENTER CHANGE (R1 resolution):
                             // … or the blade loading is above c_l,max = 1.7 (the stall flag
                             // this file's RC-R8 requires), evaluated here from the reference
                             // solution: mean c_l = 6C_T/σ or the 0.75 R section a·|α_75|,

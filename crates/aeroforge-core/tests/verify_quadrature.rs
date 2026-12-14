@@ -48,7 +48,7 @@ fn v_quad_gauss_legendre_vs_40_digit_reference() {
         );
     }
     rows.sort_by_key(|r| r.0);
-    // Print every row first so the report can quote all measurements, then assert.
+    // Print every row first so all measurements are visible, then assert.
     for &(n, dx, dw, ratio, s) in &rows {
         eprintln!(
             "[verify] quadrature GL n={n}: max|Δx| = {dx:e}, max rel Δw = {dw:e} \

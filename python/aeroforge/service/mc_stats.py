@@ -1,5 +1,5 @@
-"""Monte Carlo statistics for random-mode experiments (status: implemented; see
-``docs/modules/mc-optimisation.md`` and ``validation/reports/mc-optimisation.md``).
+"""Monte Carlo statistics for random-mode experiments (see
+``docs/modules/mc-optimisation.md``).
 
 Every function here is pure: it takes the per-case output values in **case-index order** and
 returns JSON-compatible dicts. The result therefore depends only on the stored values, never

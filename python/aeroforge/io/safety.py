@@ -107,7 +107,7 @@ class Limits:
     which gather (m, 3, 3) vertex coordinates (``Mesh.topology`` takes about 33 B per triangle
     since #49), so the default keeps an import under about 0.75 GB. Small files can produce many triangles (an OBJ polygon line about 2.6 B per triangle,
     a glTF UNSIGNED_BYTE strip 1 B, instancing more), so the file-size limits do not bound
-    this (GI-R3-B3, GI-R3-B6). Users raise it in Settings (``imports.max_triangles``)."""
+    this. Users raise it in Settings (``imports.max_triangles``)."""
     max_surfaces: int = 1_000
     max_sections: int = 10_000
     """Sections per surface / stations per body."""
@@ -118,7 +118,7 @@ class Limits:
     cad_timeout_s: float = 600.0
     """Wall-clock limit for reading and tessellating one STEP/IGES file (isolated process)."""
     max_gltf_triangles_per_byte: float = 1.5
-    """glTF instancing budget (GI-R2-B3): the triangles and vertices produced by all node
+    """glTF instancing budget: the triangles and vertices produced by all node
     instances may not exceed ``max(gltf_triangle_budget_floor, this × bytes present)`` (file
     plus external buffers). This limits amplification only; memory is bounded by
     :attr:`max_triangles`. Storage density varies widely (an indexed float32/uint32 mesh about
@@ -126,7 +126,7 @@ class Limits:
     gltf_triangle_budget_floor: int = 1_000_000
     """Minimum glTF instancing budget."""
     max_gltf_json_values: int = 1_000_000
-    """glTF JSON values (counted from ``[``, ``{`` and ``,`` before parsing, GI-R2-B4). A value
+    """glTF JSON values (counted from ``[``, ``{`` and ``,`` before parsing). A value
     costs up to ~80 B as a Python object (nested empty lists, measured), so the parsed JSON
     stays under ~80 MB; real glTF JSON holds about 20–50 values per node/mesh/accessor."""
 

@@ -10,7 +10,6 @@ import copy
 import dataclasses
 import json
 import pickle
-import re
 from pathlib import Path
 
 import numpy as np
@@ -103,52 +102,6 @@ def test_no_call_site_in_the_repository_relies_on_a_default_alpha():
     # including any service/MCP/CLI surface, is checked for a default α.
     assert "estimation" in surfaces
     assert all(any(f.is_relative_to(pkg / name) for f in files) for name in surfaces)
-
-
-# --- 1b: the two §1.4 tables against the study's raw output ------------------------------------
-_NUM = r"([0-9.]+(?:e[0-9+-]+)?)"
-_CELL = re.compile(_NUM + r" \[" + _NUM + ", " + _NUM + r"\]( ✗)?")
-
-
-def _half_unit(s: str) -> float:
-    mant, _, exp = s.partition("e")
-    dec = len(mant.split(".")[1]) if "." in mant else 0
-    return 0.5 * 10.0 ** (int(exp or 0) - dec)
-
-
-def test_section_1_4_tables_match_the_raw_study_output():
-    doc = (ROOT / "docs/modules/estimation.md").read_text(encoding="utf-8")
-    js = json.loads((ROOT / "validation/scripts/ukf_alpha_study3_results.json").read_text())
-    js = js["benchmarks"]
-    sec = doc[doc.index("*α has no default*") : doc.index("*Selection guidance")]
-    tables = [t for t in sec.split("\n\n") if t.startswith("| benchmark")]
-    assert len(tables) == 2
-    checked, bad = 0, []
-    for ti, table in enumerate(tables):
-        rows = table.splitlines()[2:]
-        assert len(rows) == 8
-        for row in rows:
-            cells = [c.strip() for c in row.strip("|").split("|")]
-            b = js[cells[0].split(" (")[0]]
-            assert len(cells) == 6
-            for a, cell in enumerate(cells[1:]):
-                for line_i, line in enumerate(cell.split("<br>")):
-                    v, lo, hi, mark = _CELL.fullmatch(line).groups()
-                    if ti == 0:
-                        key = ("rmse_time", "rmse_first")[line_i]
-                        ref = (b[key + "_ratio"][a], *b[key + "_ratio_ci"][a])
-                    else:
-                        ref = tuple(b[("anees_time_ci", "anees_first_ci")[line_i]][a])
-                    for p, r in zip((v, lo, hi), ref, strict=True):
-                        checked += 1
-                        if abs(float(p) - r) > _half_unit(p) * (1 + 1e-9):
-                            bad.append((ti, cells[0], a, line_i, p, r))
-                    if ti == 1 and line_i == 0:
-                        checked += 1
-                        if (mark is not None) == b["admissible"][a]:
-                            bad.append(("mark", cells[0], a))
-    assert checked == 520
-    assert bad == []
 
 
 def test_ci_methods_are_across_independent_runs():

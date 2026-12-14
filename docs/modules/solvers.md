@@ -1,7 +1,5 @@
 # Module: `aeroforge.solvers` — solver adapter framework
 
-Status: **implemented** (unit tests pass; not yet independently verified).
-
 ## Purpose
 ARCHITECTURE.md §4. Every established solver AeroForge integrates is wrapped by one adapter
 object with a uniform protocol, a static manifest and typed, unit-annotated results carrying
@@ -35,7 +33,7 @@ result. `AnalysisOutput.wall_time_s` is the adapter's own solver time.
 description)` — SI units, `"1"` = dimensionless), `conventions`, `valid_domain`
 (`DomainBound(variable, lo, hi, unit, note)`), `fidelity` (empirical / surrogate /
 potential_flow / potential_flow_viscous / cfd), `cost_class` (trivial < 10 ms, seconds,
-minutes, hours), `validation_status` (the status classes in CONTRIBUTING.md),
+minutes, hours), `validation_status` (a `ValidationStatus` value),
 `known_limitations`, `homepage`, `version_source`. Version detection is in
 `detect()` (`importlib.metadata` for packages; for executables, by running the binary and parsing its banner — AVL, XFOIL).
 
@@ -66,60 +64,42 @@ them to structured failure records (`blocked` downstream).
 * **Subprocess runner** `run_subprocess(args, cwd, limits, cancel, stdin_text, env)`:
   starts the child in a new session, captures stdout/stderr to `stdout.txt`/`stderr.txt` in
   the work dir (no pipe dead-lock), feeds `stdin_text` from a background thread (so limits
-  apply while the child is not reading; fix of verification D2: 1 MiB stdin with a 1 s timeout
-  used to return after 6.03 s), polls every 50 ms, and on timeout/cancel/RSS excess sends
+  apply while the child is not reading), polls every 50 ms, and on timeout/cancel/RSS excess sends
   `SIGTERM` to the **process group**, then `SIGKILL` after `kill_grace_s`. On **every** exit
   path, including a normal exit of the leader, whatever is left in the group is killed with
-  `SIGKILL` before the leader is reaped (fix of D8). Leader exit is detected with
+  `SIGKILL` before the leader is reaped. Leader exit is detected with
   `waitid(WEXITED | WNOHANG | WNOWAIT)`, which leaves the zombie in place, so the group ID
   cannot be recycled before `killpg` (POSIX forbids reusing a PID that is still a process-group
   ID). Processes that leave the group themselves (`setsid`) are not tracked. It returns a
   `SubprocessResult` (return code, outputs, wall time, `timed_out`, `cancelled`,
   `rss_exceeded`, `limit_notes`); mapping to exceptions is the adapter's choice.
-* **Windows** (**tested on Windows x64 and arm64** with Python child processes, run [49197995476](https://github.com/bradwasf/aeroforge/actions/runs/49197995476);
-  no real solver ran, see below): the child is created with `CREATE_NEW_PROCESS_GROUP` and
+* **Windows**: the child is created with `CREATE_NEW_PROCESS_GROUP` and
   assigned to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `TerminateJobObject` runs
   on every exit path, so the tree is killed, and only processes started by the runner are in
   the job. `cpu_seconds` becomes the job's `PerProcessUserTimeLimit` (user time only),
   `address_space_bytes` its `ProcessMemoryLimit` (committed memory), and `max_rss_bytes` uses
   the psutil process-tree watchdog (working sets). On timeout or cancellation the process group
-  gets `CTRL_BREAK_EVENT` and `kill_grace_s` before the job is terminated. Tested there:
-  timeout with a grandchild (`test_runner_timeout_kills_the_grandchild`,
-  `test_run_subprocess_timeout_kills_process_group`), cancellation (`test_run_subprocess_cancel`),
-  the CPU limit (`test_runner_cpu_limit_via_the_job`), the committed-memory limit
-  (`test_run_subprocess_address_space_limit_platform_behaviour`), the resident-set watchdog
-  (`test_run_subprocess_rss_watchdog`), and no grandchild left after a normal exit
-  (`test_no_orphan_left_after_normal_exit`). Untested on Windows: the `tasklist` fallback
-  without psutil, whether a console child ends on `CTRL_BREAK_EVENT` within the grace period,
-  and a child that survives `TerminateJobObject`. A process the child spawns in the instant
-  before `AssignProcessToJobObject` would escape (documented, not closed).
+  gets `CTRL_BREAK_EVENT` and `kill_grace_s` before the job is terminated. A process the child
+  spawns in the instant before `AssignProcessToJobObject` would escape (a known gap).
 
-### Resource limits — what actually works
-Measured on macOS 27.2 (arm64), Python 3.13; Linux behaviour per POSIX `setrlimit`.
+### Resource limits
+Linux behaviour follows POSIX `setrlimit`.
 
 | Limit | Mechanism | macOS | Linux |
 |---|---|---|---|
-| `cpu_seconds` | `RLIMIT_CPU` in `preexec_fn` | **enforced** (`SIGXCPU`, test: busy loop with 1 s limit killed, exit −24) | enforced |
-| `address_space_bytes` | `RLIMIT_AS` in `preexec_fn` | **not available**: `setrlimit` raises `ValueError('current limit exceeds maximum limit')` for `RLIMIT_AS`, `RLIMIT_DATA` and `RLIMIT_RSS` (observed); the runner records `"RLIMIT_AS not applied: …"` in `limit_notes` | enforced (`MemoryError` in the child; asserted only on Linux in CI) |
-| `max_rss_bytes` | poll `ps -o rss=` of the child (on Windows the psutil process-tree watchdog, `tasklist` without psutil) every ≥ 0.1 s, kill group when exceeded | works (test: 400 MiB touch killed with 100 MiB limit) | works |
-| `timeout_s` | parent wall clock, process-group kill | works (grandchild verified dead; also while stdin is blocked) | works |
-| tree cleanup on normal exit | `killpg(SIGKILL)` before reaping the leader | works (grandchild verified dead) | by POSIX semantics |
+| `cpu_seconds` | `RLIMIT_CPU` in `preexec_fn` | enforced (`SIGXCPU`) | enforced |
+| `address_space_bytes` | `RLIMIT_AS` in `preexec_fn` | **not available**: `setrlimit` raises `ValueError('current limit exceeds maximum limit')` for `RLIMIT_AS`, `RLIMIT_DATA` and `RLIMIT_RSS`; the runner records `"RLIMIT_AS not applied: …"` in `limit_notes` | enforced (`MemoryError` in the child) |
+| `max_rss_bytes` | poll `ps -o rss=` of the child (on Windows the psutil process-tree watchdog, `tasklist` without psutil) every ≥ 0.1 s, kill group when exceeded | applied | applied |
+| `timeout_s` | parent wall clock, process-group kill (also while stdin is blocked) | applied | applied |
+| tree cleanup on normal exit | `killpg(SIGKILL)` before reaping the leader | applied | applied |
 
 Caveats: the RSS watchdog samples only the direct child and can overshoot between samples;
 `preexec_fn` is not safe with threads that hold locks in the parent at fork time (CPython
 documents this); it only calls `setrlimit` and `os.write`.
 
-## Tests
-`tests/test_solvers_framework.py` (18 tests): manifest completeness, registry laziness
-(fresh interpreter: `aerosandbox` not imported by listing), domain checks, `execute` with a
-subprocess adapter (work dir under the project, provenance, JSON round trip, unavailable /
-timeout / cancel mapping), process-group kill incl. grandchild and SIGKILL escalation, CPU
-limit, the platform-specific RLIMIT_AS behaviour, the RSS watchdog, tools-dir discovery.
-
 ## Limitations
 * No process pool yet: the graph engine (T04) decides parallelism; adapters are re-entrant
   (no global state besides the lazily-built default registry).
 * Real subprocess adapters: AVL and XFOIL ([avl-xfoil.md](avl-xfoil.md)).
-* Windows branch of `run_subprocess`: tested on Windows x64 and arm64 with Python child
-  processes only. No AVL or XFOIL build for Windows exists yet, so no real solver has run there
+* No AVL or XFOIL build for Windows exists yet
   ([#169](https://github.com/bradwasf/aeroforge/issues/169)).

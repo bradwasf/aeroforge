@@ -43,12 +43,12 @@ def _check_dt(dt: float) -> float:
     """``Δt`` as a float, finite and ``> 0``, else ``ValueError`` (every public discretisation
     validates it: the error bounds are proven only for finite ``Δt > 0``).
 
-    Only a **real number** is accepted (round 6, R6-D3/R6-N1): an instance of
+    Only a **real number** is accepted: an instance of
     :class:`numbers.Real` (Python and NumPy integers and floats, ``Fraction``) or a
     :class:`~decimal.Decimal`, but not a ``bool``/``np.bool_``; a 0-d array counts as its
     element. Complex numbers (also NumPy's, whose ``float()`` would drop the imaginary part),
     strings, bytes-like objects and booleans are refused by type. A value too large for a float
-    (``10**400``; ``float`` raises ``OverflowError``) is reported as ``ValueError`` (R5-D2)."""
+    (``10**400``; ``float`` raises ``OverflowError``) is reported as ``ValueError``."""
     x0 = dt[()] if isinstance(dt, np.ndarray) and dt.ndim == 0 else dt
     real = isinstance(x0, (numbers.Real, Decimal)) and not isinstance(x0, (bool, np.bool_))
     if not real:
@@ -62,19 +62,19 @@ def _check_dt(dt: float) -> float:
     return x
 
 
-#: Largest ``‖FΔt‖₁`` handed to ``scipy.linalg.expm`` (round 6, R6-D6). The relative condition
+#: Largest ``‖FΔt‖₁`` handed to ``scipy.linalg.expm``. The relative condition
 #: number of the matrix exponential at ``A`` is at least ``‖A‖₂`` (Van Loan 1977; Higham,
 #: *Functions of Matrices*, 2008, §10.2), and the input ``fl(FΔt)`` already carries a relative
 #: rounding ``u`` per entry, so beyond ``u·‖FΔt‖ ≈ 2⁻¹⁰`` (``‖FΔt‖₁ > 2⁴³ ≈ 8.8e12``) the rounding
 #: of the input alone can change ``Φ`` by about 0.1 % relative. Far beyond it SciPy's ``expm``
 #: was measured to run for minutes (``‖FΔt‖ ≈ 1e57``: 101 s) or to return a finite, wrong
-#: ``Φ = −I`` (``‖FΔt‖ ≈ 1e100``; report §21). Such steps are refused before ``expm`` runs.
+#: ``Φ = −I`` (``‖FΔt‖ ≈ 1e100``). Such steps are refused before ``expm`` runs.
 _EXPM_FDT_LIMIT = 2.0**43
 
 
 def _expm_guard(what: str, dt: float, f_dt: FloatArray, md: FloatArray) -> None:
     """``ValueError`` before ``expm`` if ``M·Δt`` is not finite or ``‖FΔt‖₁`` exceeds
-    :data:`_EXPM_FDT_LIMIT` (R6-D6)."""
+    :data:`_EXPM_FDT_LIMIT`."""
     _finite_or_raise(what, dt, md)  # expm refuses an infinite argument with SciPy's message
     norm = float(np.linalg.norm(f_dt, 1)) if f_dt.size else 0.0
     if not norm <= _EXPM_FDT_LIMIT:
@@ -87,7 +87,7 @@ def _expm_guard(what: str, dt: float, f_dt: FloatArray, md: FloatArray) -> None:
 
 
 def _finite_or_raise(what: str, dt: float, *arrays: FloatArray) -> None:
-    """``ValueError`` if any output is not finite (R5-D3): a finite ``Δt`` so large that
+    """``ValueError`` if any output is not finite: a finite ``Δt`` so large that
     ``Φ``, ``Q_d`` or the error bound overflows has no meaningful result."""
     if not all(np.all(np.isfinite(x)) for x in arrays):
         raise ValueError(
@@ -334,7 +334,7 @@ def van_loan_bounded(
         md = m * dt
         _expm_guard("van_loan_bounded", dt, f * dt, md)
         norm_md = float(np.linalg.norm(md))
-        # the cheap estimate's range check does not need expm: run it first (R6-D6)
+        # the cheap estimate's range check does not need expm: run it first
         l_bound = (
             _frechet_norm_bound(f * dt, w * dt)
             if expm_conditioning == "bound" and norm_md != 0.0
@@ -343,7 +343,7 @@ def van_loan_bounded(
         e = sla.expm(md)
         phi = e[n:, n:].T
         e12 = e[:n, n:]
-        # expm_cond needs a finite exponential; refuse an overflowing one first (R6-D2)
+        # expm_cond needs a finite exponential; refuse an overflowing one first
         _finite_or_raise("van_loan_bounded", dt, phi, e12)
         qd = symmetrize(phi @ e12)
         u = UNIT_ROUNDOFF
@@ -356,7 +356,7 @@ def van_loan_bounded(
             if l_bound is None:
                 try:
                     l_norm = float(sla.expm_cond(md)) * float(np.linalg.norm(e)) / norm_md
-                except (OverflowError, ValueError):  # SciPy's own overflow paths (R6-D2)
+                except (OverflowError, ValueError):  # SciPy's own overflow paths
                     l_norm = math.inf
             else:
                 l_norm = l_bound
@@ -380,7 +380,7 @@ def van_loan_bounded(
         atol = e_round + e_est
     _finite_or_raise("van_loan_bounded", dt, phi, qd, e_round, e_est)
     if not np.all(np.isfinite(atol)):
-        # R6-D1: both parts are finite but their sum rounds past the largest double. The
+        # both parts are finite but their sum rounds past the largest double. The
         # rigorous part is kept whole (e_round ≤ the largest double); only the non-rigorous
         # estimate is truncated, and the label says so.
         atol = np.minimum(atol, np.finfo(np.float64).max)
@@ -415,8 +415,8 @@ def first_order_bounded(
     ``atol = 4η``. It bounds the rounding only (``atol_estimated`` is zero, ``is_rigorous`` is
     true); the O(Δt²) truncation error of the first-order model is not included (``excludes``).
     The proof needs ``Δt`` finite and ``> 0``; anything else raises ``ValueError`` (a negative
-    or NaN ``Δt`` would otherwise give a negative or NaN "rigorous" ``atol``, R4-D3), and so
-    does a ``Δt`` for which ``Φ``, ``Q_d`` or ``atol`` overflows (R5-D3).
+    or NaN ``Δt`` would otherwise give a negative or NaN "rigorous" ``atol``), and so
+    does a ``Δt`` for which ``Φ``, ``Q_d`` or ``atol`` overflows.
     """
     dt = _check_dt(dt)
     f = np.asarray(f, dtype=np.float64)
@@ -428,7 +428,7 @@ def first_order_bounded(
         e = (1.0 + 4.0 * gamma(3)) * dt * e_w + 2.0 * UNIT_ROUNDOFF * np.abs(qd) + 4.0 * UNDERFLOW_UNIT
         phi = np.eye(n) + f * dt
     # a finite but huge Δt can overflow Φ, Q_d or the bound: never report is_rigorous with an
-    # infinite atol (R5-D3)
+    # infinite atol
     _finite_or_raise("first_order_bounded", dt, phi, qd, e)
     return BoundedDiscretization(
         phi=phi,

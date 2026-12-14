@@ -19,7 +19,7 @@
 * **Numerical error**: two-level Richardson extrapolation. The lofted areas and
   volumes converge as ``Q(h) = Q* + C h^p + O(h^{p+1})`` with formal order ``p = 2`` (piecewise
   linear interpolation of a smooth surface; observed orders 2.000 for wing wetted area and
-  1.998 for body volume in validation/reports/geometry*.md). With ``Q(h/2)`` from a mesh in
+  1.998 for body volume). With ``Q(h/2)`` from a mesh in
   which every resolution count is doubled (:func:`refined_settings`), eliminating ``C``
   gives the error of the reported value ``Q(h) − Q* ≈ (Q(h) − Q(h/2)) · r^p / (r^p − 1)``,
   ``r = 2`` (factor 4/3). The reported magnitude adds the floating-point summation bound
@@ -31,29 +31,28 @@
   stations are always rings, and rectangle corners are always ring points (K ≡ 0 mod 8).
   So both levels discretise the same piecewise-smooth surface and the O(h²) expansion
   holds per smooth piece; measured estimate/true-error ratios are 0.99–1.00 on kinked wings
-  (80° winglet, 36° kink with 28.6° twist, symmetric V with a kink; validation/reports/
-  geometry-verification.md §10).
-  **Asymptotic-range check** (verification R3-G2): ``geometry.properties`` also lofts a coarse
+  (80° winglet, 36° kink with 28.6° twist, symmetric V with a kink).
+  **Asymptotic-range check**: ``geometry.properties`` also lofts a coarse
   (2h) mesh (:func:`coarsened_settings`) and reports a lifting surface's or rotor blade's
   estimate only if the observed ratio ``(Q(2h) − Q(h)) / (Q(h) − Q(h/2))`` of its area and of
-  its volume lies in :data:`OBSERVED_RATIO_BAND` = [3, 5]. Against the verifier's
-  independent oracle (32 wing cases × 42 settings, §12), every accepted estimate has ratio
-  0.983–1.042 (one oracle-side outlier explained there); without the check, coarse or
+  its volume lies in :data:`OBSERVED_RATIO_BAND` = [3, 5]. Against an independent
+  oracle (32 wing cases × 42 settings), every accepted estimate has ratio 0.983–1.042;
+  without the check, coarse or
   unbalanced settings gave 0.07–0.67.
   Reported as ``unquantified`` (null, with the reason) instead of a number: components without
   triangles or missing from the refined or coarse mesh; a closed component that is not
   watertight; wings with an invalid mitre joint (``mitre_invalid``: no or non-converged
-  crossing, or a folded surface), a surface that intersects itself (``self_intersecting``,
-  verification R4-G1), a trim over half a panel (``mitre_fold_risk``), a trim through a
+  crossing, or a folded surface), a surface that intersects itself (``self_intersecting``),
+  a trim over half a panel (``mitre_fold_risk``), a trim through a
   control-surface limit (``mitre_cs_limit``) or a step face kept as the ruled strip
-  (``mitre_step_fallback``, R4-G2) on any level; lifting surfaces and
+  (``mitre_step_fallback``) on any level; lifting surfaces and
   blades outside the asymptotic range or whose counts cannot be halved; and everything when
   ``numerical_error = "off"``. Shell validity is a precondition of every estimate.
-  Cost (round 5; ratios, interleaved minimum of 9 / 5 runs): the whole-wing
+  Cost: the whole-wing
   self-intersection check is 69–80 % of ``build_mesh`` for the example aircraft (40/4 to 80/8)
   and 61–70 % of a whole graph evaluation (base, refined and coarse meshes); its verdict is
   memoised by content, so the base mesh is checked once per evaluation. Another level being
-  an invalid shell while the base mesh is valid (verification R5-G2): the estimate is
+  an invalid shell while the base mesh is valid: the estimate is
   unquantified and ``geometry.properties`` warns; the base values stay.
 """
 
@@ -311,7 +310,7 @@ def invalid_shell_reason(comp: Component) -> str | None:
 def _invalid_reason(comp: Component, topo: TopologyReport, n: int) -> str | None:
     """Why no numerical error may be reported for ``comp`` (None: the shell is valid).
 
-    Precondition of every estimate (verification R3-G1): the component has triangles; a
+    Precondition of every estimate: the component has triangles; a
     component meant to be closed is watertight; and no wing joint is invalid (non-converged
     crossing, fold), close to folding (trim over half a panel) or cut through a
     control-surface limit. Open components by construction (rotor disks, partly flat bodies,
@@ -336,7 +335,7 @@ def _invalid_reason(comp: Component, topo: TopologyReport, n: int) -> str | None
         )
     if tags.get("mitre_step_fallback"):
         # the exposed step face could not be computed; the ruled strip kept there counts part
-        # of the joint plane twice, an error the estimate cannot see (verification R4-G2)
+        # of the joint plane twice, an error the estimate cannot see
         return (
             f"step face at section(s) {list(tags['mitre_step_fallback'])} meshed as the ruled "
             "strip (wetted area overestimated; see the mesh warnings)"
@@ -415,7 +414,7 @@ def richardson_errors(
     :data:`OBSERVED_RATIO_BAND` (4 in theory). Outside it, or when a count they depend on could
     not be halved, they are ``unquantified``. ``geometry.properties`` always passes
     ``coarse``; without it, lifting surfaces and blades get the same two-level numbers labelled
-    :data:`TWO_LEVEL_UNCHECKED`, never ``"richardson"`` (verification R4-G4).
+    :data:`TWO_LEVEL_UNCHECKED`, never ``"richardson"``.
     """
     factor = RICHARDSON_RATIO**RICHARDSON_ORDER / (RICHARDSON_RATIO**RICHARDSON_ORDER - 1.0)
     fine_props = {p.name: p for p in component_properties(fine)}
@@ -450,7 +449,7 @@ def richardson_errors(
             vol_err = abs(d_vol) + n * _EPS * _abs_volume_terms(mesh, mask)
             vol_rich = p.volume - d_vol
         # without the coarse level the asymptotic range of a lifting surface or blade is not
-        # checked: same numbers, but labelled so a caller cannot mistake them (R4-G4)
+        # checked: same numbers, but labelled so a caller cannot mistake them
         label = TWO_LEVEL_UNCHECKED if (needs and coarse is None) else "richardson"
         out.append(
             NumericalError(p.name, area_err, vol_err, p.wetted_area - d_area, vol_rich, label)

@@ -2,8 +2,7 @@
 //! implicit α̇ solve, the force elements and the linearisation, against the independent
 //! reference right-hand side in `verify_ref/mod.rs`.
 //!
-//! TOLERANCES (fixed in writing before the first run; see
-//! validation/reports/dynamics-verification.md §1):
+//! TOLERANCES (fixed in writing before the first run):
 //! * T-RHS: |ẋ_impl − ẋ_ref|_i ≤ 1e-10 · max(1, s_i), s_i = magnitude of the terms summed in
 //!   component i (the two codes evaluate the same formulas in a different order, so only
 //!   rounding × the conditioning of J should separate them).
@@ -344,7 +343,7 @@ fn verify_linearisation_against_own_jacobian_body_and_wind_axes() {
         ];
         let u0 = vec![0.02, -0.01, 0.015, 0.6, 600.0];
         let ev = m.evaluate(&env, 0.0, &x0, &u0);
-        // Round-5 verifier (report §16.6): `ROTOR_CL_MAX_DEFAULT_LOW_RE` (added in round 3,
+        // Round-5 verifier: `ROTOR_CL_MAX_DEFAULT_LOW_RE` (added in round 3,
         // threshold raised to Re_75 = 2.5·10⁶ in round 4) is advisory: it changes no force or
         // moment, so it does not make this operating point non-smooth. This rotor (no
         // `cl_max`, Re_75 ≈ 9.7·10⁵) carries it. The precondition still rejects every flag

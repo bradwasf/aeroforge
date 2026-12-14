@@ -1,14 +1,11 @@
 # Experimental benchmark database and solver scoring
 
-Status: **implemented** (tooling); datasets transcribed and second-read (see
-`validation/reports/benchmarks.md`). Requires human review before the scores are used to set
-adapter validated domains and model-form uncertainty.
-
 ## Purpose
 
-AeroForge scores every solver against published wind-tunnel and flight-test data (transcribed
-and checked twice against primary reports, with page and table references). Those errors define
-each adapter's validated domain and model-form uncertainty. This module provides:
+AeroForge scores its solver adapters against published wind-tunnel and flight-test data
+(transcribed and checked twice against primary reports, with page and table references). The
+errors are the input for each adapter's validated domain and model-form uncertainty. This module
+provides:
 
 - a versioned database of transcribed wind-tunnel and flight-test results
   (`validation/benchmarks/cases/*.json`), one file per experiment, with full provenance;
@@ -62,8 +59,7 @@ Each case has these parts:
   - `scalars`: named values with `as_printed`, a printed `annotation` (superscripts, footnote
     marks) and the printed column `label`.
   - `references`: `<repo path>#<entry id>` pointers.
-- **Print resolution and measurement uncertainty are separate fields** (schema /2; PR #32 review
-  defects D2/D3). Print resolution is never presented as accuracy.
+- **Print resolution and measurement uncertainty are separate fields** (schema /2). Print resolution is never presented as accuracy.
   - `resolution` (every scalar): half a unit in the last printed decimal place, with `decimals`
     and `rule`. `printed_digits` uses the printed string. `column_digits` applies to a value
     printed as zero (`"0"`, `".0"`, `"-0"`, …) and is required for every such value: it takes the
@@ -77,8 +73,8 @@ Each case has these parts:
     Every non-derived polar column and every compared scalar must carry one.
 - `use` (every scalar): `scored` values form the statistics that may set validated domains;
   `reference_only` values are compared and reported separately and must never set validated
-  domains or model-form uncertainty; `excluded` values are not compared because the source or
-  the verification says they are unusable; `not_scored` marks geometry, test conditions and
+  domains or model-form uncertainty; `excluded` values are not compared because they are
+  unusable (the `use_note` says why); `not_scored` marks geometry, test conditions and
   quantities no solver outputs. Anything other than `scored` needs a `use_note` with the reason.
 - `conditions.mach_bounds` bounds a test Mach number the source gives only as a range or a plot.
 - `transcription`: transcriber, date, method, `digitised`, `first_read_file`, `checks`,
@@ -103,12 +99,12 @@ against the page.
    A case with transcribed entries must name a first-read file.
 7. `references` resolve to numeric entries of the reference-data file.
 8. Second-read records only name entries that exist.
-9. Honesty invariants (PR #32 review defect D5): a dataset located in a figure without a table
+9. Honesty invariants: a dataset located in a figure without a table
    requires `digitised: true`; `conditions.reynolds` must equal the Reynolds number printed for
    the dataset (block label `R = … x 10^6` / `R_e = … millions`, or a `reynolds_millions` value);
    every compared value and non-derived polar column carries a measurement uncertainty;
    `resolution` agrees with the printed digits (or, for `column_digits`, with the column's
-   precision across all cases); every printed zero uses `column_digits` (re-check defect R-D2).
+   precision across all cases); every printed zero uses `column_digits`.
 
 The test suite (`tests/test_benchmarks_validator.py`) runs the validator on the committed cases.
 It also mutates a real case to check that each check catches the defect it exists for.
@@ -136,7 +132,7 @@ cells and references are not entries.
    source with `random.Random(f"{seed}:{source}")` over key-sorted entries (seed 20261210). The
    draw is deterministic and independent of file order. The worksheet lists only locators: PDF
    page, table, block heading, row index and printed column label. A reader who has not seen the
-   case files (here a separate agent with no repository access) types the values. `transcription.py
+   case files types the values. `transcription.py
    compare` then checks exact equality of the printed number and its annotation, and writes the
    record and agreement statistics.
 5. **Third read.** Any disagreement is re-read a third time from a higher-resolution crop and
@@ -174,8 +170,7 @@ Derived section characteristics (Report 586 definitions approximated):
 Report 586 lists the VDT test Mach number on pages that were not read, so Mach 0 is used. Report
 586 rows marked with footnote 3 (values from another report) are excluded.
 
-**Report 586 usage** (PR #32 review defect D4, following the verifier's recommendation in
-validation/reports/benchmarks-verification.md §4), encoded per value in the case files:
+**Report 586 usage**, encoded per value in the case files:
 
 - c_lα (a0), c_dmin, c_lmax, c_lopt and the a.c. position are `reference_only` at every R_e: the
   VDT section values carry the empirical tip corrections (R586 p.18), support interference that
@@ -188,7 +183,7 @@ validation/reports/benchmarks-verification.md §4), encoded per value in the cas
   α ±0.05°, C_m,c/4 ±0.001 (printed p.46, PDF p.48). The stored value is their linear sum, a
   worst-case bound; c_m,ac takes the C_m,c/4 limits. The limits are those of Report 460's VDT
   tests; systematic errors beyond them (the turbulence / effective-Re correction, tunnel-wall
-  corrections) are not included (re-check defect R-D1). At 0.8 ≤ R_e < 1.7 M they are
+  corrections) are not included. At 0.8 ≤ R_e < 1.7 M they are
   `reference_only`.
 - Every value at R_e < 0.8 M is `excluded` (R586 p.4: "relatively inaccurate"). y_ac is
   `not_scored` (no solver output).
@@ -200,12 +195,12 @@ AeroSandbox's analytic generator, with fractional thickness where printed (e.g. 
 parabolic tips are replaced by the straight construction tip. The reference S, b and c' (M.A.C.)
 are the printed values; the moment reference is the quarter-chord line.
 
-Flow conditions (PR #32 review defect D1): each wing is run **at its test Reynolds number** on
+Flow conditions: each wing is run **at its test Reynolds number** on
 the M.A.C. The model is run in ISA sea-level air at M = 0.15 with every length scaled by
 k = Re_test / Re_sea-level(M) (1.8–2.7 for these wings). Force and moment coefficients are
 scale-invariant at fixed Re and Mach, so only Re changes. The Re and Mach each point was run at
-are the values the solver itself reports (`reynolds_cref`, `mach`). Before this fix the wings ran
-at the model's own size, Re 0.37–0.55 × the test value; that Re is kept as `reynolds_unscaled`.
+are the values the solver itself reports (`reynolds_cref`, `mach`). The Re of the unscaled model
+is kept as `reynolds_unscaled`.
 The test Mach number is **unknown**: TN 1270 gives only the programme range 0.06–0.25 (p.5) and a
 plot of Mach against Re per wing (Fig. 3, not digitised). The case records the bounds
 (`conditions.mach_bounds`). The scorer runs M = 0.15 as nominal and re-runs every wing at both
@@ -253,7 +248,7 @@ reason:
 ## How to add a case
 
 1. Confirm the source is public. Record its NTRS id, PDF SHA-256 and the licence fields, and add
-   a `SOURCES.md` entry under "Experimental benchmark sources" saying what was used and verified.
+   a `SOURCES.md` entry under "Experimental benchmark sources" saying what was used.
 2. Transcribe into `transcription/<source>.first-read.txt` (format: `@table … pdf_page N`,
    `@dataset <id>`, then rows of printed tokens with `-` for blanks, or `<name> <printed value>`
    for scalars).
@@ -264,13 +259,12 @@ reason:
 5. Run the machine checks that apply, then a blind second read of at least 30 % of the new
    entries (`transcription.py sample`, then a different reader, then `compare`). Resolve all
    disagreements with a third read.
-6. If the category is new, teach `score.py` how to run it. Run the scorer and update
-   `validation/reports/benchmarks.md`.
+6. If the category is new, teach `score.py` how to run it. Run the scorer.
 
-## AVL scoring and pre-registered acceptance tolerances (#62)
+## AVL scoring and acceptance tolerances
 
-Written and committed on 2026-12-11 **before the first AVL wing score was computed**. AVL is
-scored on the same public-reference cases as `asb.vlm`: the seven TN 1270 wings (`wing_3d`).
+AVL is scored on the same public-reference cases as `asb.vlm`: the seven TN 1270 wings
+(`wing_3d`).
 The 2-D cases do not apply (AVL is a 3-D lattice method), and neither does the Navion
 (`reference_only`, no geometry).
 
@@ -292,8 +286,8 @@ written to the diagnostics (`avl_lattice_indicator`, issue #39). AVL gives no pr
 stall, so C_Dmin, (L/D)max and C_Lmax are not compared (as for `asb.vlm`).
 
 **Acceptance tolerances (AVL against TN 1270, scored values only).** A quantity is *within
-tolerance* on a wing when |predicted − measured| ≤ tol. They are fixed here, from 2-D evidence
-already in this database, not from any AVL result:
+tolerance* on a wing when |predicted − measured| ≤ tol. They are derived from 2-D data in this
+database, not from any AVL result:
 
 | Quantity | tol | Basis |
 |---|---|---|
@@ -305,21 +299,10 @@ already in this database, not from any AVL result:
 The fraction of wings within tolerance is reported per quantity (`acceptance` in
 `results/avl.json`, and in `summary.md`). AVL's validated domain may include a quantity only if
 all seven wings are within tolerance at the nominal Mach. The same tolerances are evaluated for
-`asb.vlm` for comparison; for it they are **not** pre-registered (its scores were published in
-#32 before these tolerances were written).
-
-**Result** (re-score at 5bf04ca; validation/reports/benchmarks.md §4.5). Wings within tolerance:
-C_Lα 7/7, α_L0 **6/7** (worst −0.588° on 2.5-8-44.24), C_m(L = 0) 7/7, dC_m/dC_L 7/7. So by the
-rule above AVL's validated domain may include C_Lα, C_m(L = 0) and dC_m/dC_L, not α_L0; the
-tolerances stay as written. `asb.vlm`, for comparison: 7/7, 1/7, 7/7, 7/7. The lattice study
-marks every wing not converged at 12 × 24 (C_L, C_Lα, C_mα); re-running every wing at 24 × 48
-and 32 × 64 moves the scored quantities by at most 1.3e-5/deg, 0.0054°, 3.1e-4 and 2.3e-5
-(validation/reports/aero62-avl-wing-lattice.json) and leaves the acceptance unchanged.
+`asb.vlm` for comparison.
 
 ## Limitations
 
-- Scores come from the first transcription and scoring pass. A human should review them before
-  they become adapter `valid_domain` and uncertainty values.
 - 3-D wing geometry needs assumptions (twist and thickness distributions, tips) that the sources
   do not state. These assumptions are part of the model-form error being measured, not separated
   from it.

@@ -1,11 +1,5 @@
 # Atmosphere and environment (`aeroforge-atmos`)
 
-Status: **implemented**, with numerical checks against primary-source tables and analytic results
-(`validation/reports/atmosphere.md`). An independent verification
-(`validation/reports/atmosphere-verification.md`) found defects D1–D5. D1, D2, D4 and D5 are fixed
-on this branch, and D3 was fixed by the verifier. The fixes have not yet been independently
-re-checked. Module status is recorded in README.md "Module status".
-
 Units are SI. Altitude is **geometric** altitude above mean sea level unless a name says
 otherwise. Every function that can leave its validity domain returns `Result<_, AtmosError>`.
 
@@ -43,8 +37,7 @@ All constants were read from the scanned NTRS copy of [US76] (Part 1, Tables 2 a
 | LM,b (K/km′) | −6.5, 0, +1.0, +2.8, 0, −2.8, −2.0 | Table 4 |
 
 Note on S: Table 2B prints "S = 110 K", but the text under eq. 51 (§1.3.11) gives 110.4 K. The
-implementation uses 110.4 K. Table III is reproduced within 0.40 ulp for μ and 0.65 ulp for ν.
-With S = 110 K, μ at sea level would be (288.15 + 110.4)/(288.15 + 110) − 1 = 0.10 % higher,
+implementation uses 110.4 K. With S = 110 K, μ at sea level would be (288.15 + 110.4)/(288.15 + 110) − 1 = 0.10 % higher,
 about 18 units in the last printed digit of μ0 = 1.7894×10⁻⁵ Pa·s.
 
 ### Equations (Part 1 equation numbers)
@@ -70,9 +63,8 @@ about 18 units in the last printed digit of μ0 = 1.7894×10⁻⁵ Pa·s.
 the tables of this Standard below 86 km". Tabulated T, M, L must be multiplied by M/M0 and N, ν
 divided by it. The tabulated μ, ν and thermal conductivity would have to be recomputed. This
 implementation applies M/M0 correctly. P and ρ depend only on TM and are unaffected; Cs is
-unaffected because `γR*T/M = γR*TM/M0`; T, μ and ν include the correction. The tests compare T
-between 80 and 86 km with *tabulated T × M/M0*. Without that factor the 83 km and 85 km rows
-would differ by 0.025 K and 0.058 K (25 and 58 printed units). The 86 km row comes from the
+unaffected because `γR*T/M = γR*TM/M0`; T, μ and ν include the correction, so T between 80
+and 86 km corresponds to *tabulated T × M/M0*. The 86 km row comes from the
 upper-atmosphere tabulation and already includes the factor (T7 = 186.8673 K, p. 10).
 
 ### ISA+ΔT convention
@@ -94,10 +86,9 @@ equation with their own temperature profile.
   the standard's domain is 320.65 K (Z = −5 km), so 500 K leaves ≈ 180 K for hot-day and
   sensitivity studies. Above it, vibrational excitation of N₂ and O₂ raises the specific heats,
   so a constant γ (and `Cs = (γR*T/M)^½`) is no longer an appropriate model. The bound also
-  keeps `T^{3/2}` finite (verification defect D5: ΔT = 10³⁰⁰ K returned μ = ν = ∞).
-* The lower limit is 100 K (independent re-check of PR #19, defect R1). It used to be only
-  T > 0, which accepted physically meaningless states such as ΔT = −186 K at 86 km
-  (T ≈ 0.87 K). 100 K is the lowest temperature of the tabulated air viscosity data that the
+  keeps `T^{3/2}` finite.
+* The lower limit is 100 K. T > 0 alone would accept physically meaningless states such as
+  ΔT = −186 K at 86 km (T ≈ 0.87 K). 100 K is the lowest temperature of the tabulated air viscosity data that the
   Sutherland constants are fitted to (NBS Circular 564), and it sits safely above the normal
   boiling points of N₂ (77.34 K) and O₂ (90.2 K) (NIST), where the perfect-gas assumption
   ends. The coldest naturally observed temperatures cited by US76 (Fig. 25, near 123 K) lie
@@ -129,10 +120,9 @@ equation with their own temperature profile.
   - φ is geodetic latitude in rad and h is ellipsoidal height in m. The accepted range is
     h ∈ [−5 km, 86 km].
   - The source introduces eq. 4-3 for "near-surface" heights "when sub-microgal precision is not
-    necessary". Measured against the exact ellipsoidal formulas (eqs. 4-4…4-15, implemented in
-    `tests/verify_gravity.rs` as an oracle), its error is ≈ 1.0×10⁻⁵ relative (≈ 1×10⁻⁴ m/s²) at
-    86 km, dominated by the neglected point-mass cubic term 4(h/a)³, and up to ≈ 7×10⁻⁷ m/s² near
-    the surface from neglected O(f²) terms of the linear coefficient.
+    necessary". Relative to the exact ellipsoidal formulas (eqs. 4-4…4-15), its error at altitude
+    is dominated by the neglected point-mass cubic term 4(h/a)³, and near the surface by the
+    neglected O(f²) terms of the linear coefficient.
   - The ellipsoidal-coordinate formulas (eqs. 4-4 and 4-16) and the small northward component
     γφ are **not** implemented.
 
@@ -165,8 +155,7 @@ a graph only.
 ## 4. Dryden turbulence (`turbulence`)
 
 ### Spectra ([MIL-F-8785C] §3.7.1.2, §3.7.5)
-These are one-sided spatial PSDs. Ω is in rad/m, and the normalisation is `∫₀^∞ Φ dΩ = σ²`
-(checked analytically and by quadrature in the tests).
+These are one-sided spatial PSDs. Ω is in rad/m, and the normalisation is `∫₀^∞ Φ dΩ = σ²`.
 
 ```
 Φu(Ω) = σu² (2Lu/π) / (1 + (LuΩ)²)
@@ -215,8 +204,7 @@ PSD `|H(iω)|²`, which equals `π Φ_t(ω)` in the one-sided convention above.
   - It gives `Var y = (K²/T⁴)·T³ = σ²` and the autocovariance
     `R(τ) = σ² (1 − |τ|/(2T)) e^{−|τ|/T}`.
 * **p**: an OU process with `T_p = 4b/(πV)` and
-  `σp² = ∫Φ_p,t dω = 0.8 (σw²/Lw)(πLw/(4b))^{1/3} · π²/(8b)`. The closed form is checked against
-  quadrature to 1×10⁻⁶.
+  `σp² = ∫Φ_p,t dω = 0.8 (σw²/Lw)(πLw/(4b))^{1/3} · π²/(8b)`.
 * **q, r**: `q = (1/V)·s/(1 + T_q s)·w` with `T_q = 4b/(πV)`, and `r = −(1/V)·s/(1 + T_r s)·v` with
   `T_r = 3b/(πV)`. With `ζ = y/(1 + T s)` (`dζ = (y − ζ)/T dt`) the rate is `±(y − ζ)/(V T)`.
   The w (v) channel is therefore three states, so q (r) is correctly correlated with w (v).
@@ -229,8 +217,8 @@ dz₁ = (−z₁ + z₂)/T dt,   dz₂ = −z₂/T dt + T^{−1/2} dW,   y = (1 
 P∞ = [[1/4, 1/4], [1/4, 1/2]],   Var y = 1.
 ```
 
-In the unscaled Jordan form the variances were T³/4 and T/2, which spread by T² and made D1
-worse. The third (rate) state depends on the stiffness ratio, so that neither the rate output
+In the unscaled Jordan form the variances would be T³/4 and T/2, which spread by T² and make the
+cancellation described under "Exact discretisation" worse. The third (rate) state depends on the stiffness ratio, so that neither the rate output
 nor the discretisation cancels:
 * `T_rate ≥ T`: the state is ζ (slow, no direct noise), and the output is `gain·(y − ζ)`;
 * `T_rate < T`: the state is `e = y − ζ` (small, fast), with
@@ -238,22 +226,19 @@ nor the discretisation cancels:
   `gain·e`.
 
 Here `gain = ±1/(V T_rate) = +π/(4b)` (q) or `−π/(3b)` (r). Carrying e when `T_rate ≫ T` makes it
-a slow state that carries the fast z noise. A 60-digit re-computation showed that the rounding of
-that noise then accumulates, giving a 7.8×10⁻⁶ relative error in Var e at `T_rate/T = 10¹⁰`.
-With ζ the error is 8×10⁻¹⁶. A test checks that the two branches agree at the switch to
-1×10⁻¹¹.
+a slow state that carries the fast z noise, and the rounding of that noise then accumulates;
+carrying ζ in that regime avoids it.
 
 ### Exact discretisation
 Each channel is a linear SDE `dx = A x dt + B dW`, `Q = BBᵀ`. The exact discrete model for the
 sample interval dt is `x[k+1] = Φ x[k] + w[k]`, with `Φ = e^{A dt}` and `w ~ N(0, Qd)`,
 `Qd = ∫₀^dt e^{Aτ} Q e^{Aᵀτ} dτ`.
 
-**Defect D1 (fixed).** The first implementation computed `Qd = P∞ − Φ P∞ Φᵀ`. That identity is
-exact, but for `dt ≪ T` we have `Φ ≈ I`, so the subtraction cancels. The relative error was
-≈ ε·T/dt, and the eigenvalue check then rejected common configurations, e.g. L = 1750 ft,
-V = 12 m/s, dt = 1 ms.
+**Why not `Qd = P∞ − Φ P∞ Φᵀ`.** That identity is exact, but for `dt ≪ T` we have `Φ ≈ I`, so
+the subtraction cancels. The relative error is ≈ ε·T/dt, enough for the eigenvalue check to reject
+common configurations, e.g. L = 1750 ft, V = 12 m/s, dt = 1 ms.
 
-**Method now used** (derivation in `crates/aeroforge-atmos/src/linear.rs`):
+**Method** (derivation in `crates/aeroforge-atmos/src/linear.rs`):
 1. Work with the dimensionless `Ā = A·dt`, `Q̄ = Q·dt`. For the Dryden channels their entries
    are `V·dt/L` and `V·dt/b` times constants, so no product can overflow.
 2. Halve s times so that `‖Ā‖₁/2ˢ ≤ 1/8`. On `h = dt/2ˢ` use the Taylor series of the integral,
@@ -269,31 +254,19 @@ V = 12 m/s, dt = 1 ms.
    `‖Φₜ‖₁ ≤ 10⁻¹⁰`. P∞ is therefore the stationary covariance of the discrete chain itself, built
    from the same D and Qd.
 5. Take the noise and initial-state factors as `G = S·C^{1/2}`, where `S = diag(√Mᵢᵢ)` and C is
-   the correlation matrix, so that `GGᵀ = M` holds entry by entry. nalgebra's symmetric
-   eigen-solver applied to Qd directly was observed to drop an off-diagonal 5×10⁻¹⁹ next to a
-   10⁻⁹ diagonal, a correlation of 0.87.
+   the correlation matrix, so that `GGᵀ = M` holds entry by entry. A symmetric eigen-solver
+   applied to Qd directly can drop a tiny off-diagonal entry next to a larger diagonal even when
+   the correlation it represents is large.
 
 Each step is `x ← x + (D x + G z)` with `z ~ N(0, I)`. The increment is formed first, so a
 per-step decay of order dt/T is not lost to rounding. The initial state is drawn from
 `N(0, P∞)`. The sampled sequence has **exactly** the continuous-process autocovariance at lags
 k·dt, for any dt and V, with no Euler or Tustin error. Its PSD is the aliased continuous PSD.
 
-**Checks.**
-* Unit tests against independent closed forms: the OU process (`expm1`, step ratios 10⁻¹⁴…10⁶,
-  2×10⁻¹⁴ relative) and the Jordan block (series or closed-form moment integrals, 10⁻⁹…400,
-  10⁻¹³ relative per entry).
-* Against a Kronecker-LU Lyapunov solution for P∞ (10⁻¹²).
-* Required range dt ∈ [10⁻⁵, 1] s × L/V ∈ [10⁻², 10³] s: every configuration constructs, and the
-  six stationary σ are independent of V and dt to 10⁻¹².
-* One-step increment variances against `−2σ²expm1(−r)` and
-  `2σ²[−expm1(−r) + (r/2)e^{−r}]` in the former D1 regime (5 SE).
-* All results are in `validation/reports/atmosphere.md`.
-
 Background reference: C. F. Van Loan, *Computing integrals involving the matrix exponential*,
 IEEE Trans. Automatic Control 23(3), 1978, treats integrals of this form. **That paper was not
 consulted**, because no open full-text copy could be retrieved, so it is not listed in
-`SOURCES.md`. Every formula above is derived in `linear.rs` from the integral definition and
-checked against independent closed forms.
+`SOURCES.md`. Every formula above is derived in `linear.rs` from the integral definition.
 
 ### Validity domain (checked)
 | Quantity | Domain | Reason |
@@ -305,11 +278,6 @@ checked against independent closed forms.
 V and dt must be finite and positive (`InvalidInput` otherwise). Domain violations return
 `OutOfDomain` with a message that names the quantity and the limits. The required range above
 (V·dt/L from 10⁻⁸ to 10²) is well inside.
-
-**Defect D2 (fixed).** The first implementation accepted V, L or dt near 1e±300 and σ = f64::MAX,
-and returned `Ok` with NaN or ∞ samples. A test checks every corner of the domain above
-(σ ∈ {10⁻³⁰⁰, 1, 1000}; L, b at both limits; step ratios at both limits). Each corner gives
-finite samples, and σ equal to the input to 10⁻¹².
 
 ### Combining with the 6-DOF state
 The gust **velocities** and gust **angular rates** enter the aerodynamics with opposite signs.
@@ -329,9 +297,6 @@ v_rel  = [u, v, w] − C_bn·w_ned_mean − C_bt·[u_g, v_g, w_g]      air-relat
   - **Pitch, at the nose `(l, 0, 0)`.** The z flow is `(w_g − w) + l(q + q_g)`.
   - **Roll, at the right tip `(0, l, 0)`.** The z flow is `l∂w_g/∂y − pl = −(p + p_g)l`.
   - **Yaw, at the nose.** The y flow is `l∂v_g/∂x − rl = −(r + r_g)l`.
-
-  This derivation is the independent verifier's (`tests/verify_dryden.rs`), and the signs of
-  the generated q_g and r_g are confirmed there statistically (+283 SE and −310 SE).
 * Only the aerodynamic *effect* uses `ω + ω_g`. The rigid-body kinematics (`q̇ = ½q ⊗ ω`) and
   the moment equations keep the inertial body rates ω.
 
@@ -372,7 +337,7 @@ For the same `(seed, stream)` the output is bitwise identical.
   T and Cs are unchanged, so the perturbed state deliberately does **not** satisfy the perfect-gas
   law: f_ρ represents density uncertainty that ΔT does not explain.
 * `EnvironmentSample` has public fields, so `perturbed_atmosphere` validates its input. A factor
-  that is ≤ 0 or not finite is `InvalidInput` (defect D4, fixed). A factor so extreme that ρ or
+  that is ≤ 0 or not finite is `InvalidInput`. A factor so extreme that ρ or
   `ν = μ/ρ` is not a finite positive number, such as a subnormal factor, is `OutOfDomain`.
   ΔT is subject to the ISA+ΔT temperature domain (§1).
 

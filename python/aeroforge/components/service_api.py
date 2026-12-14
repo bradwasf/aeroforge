@@ -185,7 +185,7 @@ class _Grant:
     digest: str
     expires: float
     accepted_terms: dict[str, str] = field(default_factory=dict)
-    plan_digest: str | None = None  # the install/update plan the prompt displayed (R2-F1)
+    plan_digest: str | None = None  # the install/update plan the prompt displayed
 
 
 #: How long a confirmation prompt waits for an answer before it counts as declined (the same
@@ -216,7 +216,7 @@ class ConfirmationBroker:
     an update, to the digest of the plan displayed (:func:`~aeroforge.components.manager.plan_digest`:
     versions, revisions, artifact hashes, terms hashes); :meth:`consume` accepts it once, before
     it expires, for exactly that request, and the install or update then refuses any other plan
-    (R2-F1; updates since round-3 verification).
+    (updates included).
     """
 
     def __init__(self, prompt: Callable[[dict[str, Any]], bool], *, ttl_s: float = 300.0,
@@ -363,7 +363,7 @@ def call_tool(manager: Any, name: str, arguments: dict[str, Any] | None, *,
     """Dispatch a tool call for ``principal`` (``"human"`` or ``"ai_agent"``).
 
     ``bound`` holds keyword arguments set by the router itself, never by the caller (the
-    confirmed install plan, R2-F1); they are not part of the tool's public schema.
+    confirmed install plan); they are not part of the tool's public schema.
 
     Raises :class:`PermissionError` when an agent calls a human-tier tool, and
     :class:`UsageError` for unknown tools or arguments.
@@ -428,7 +428,7 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
             raise HTTPException(status, f"{type(e).__name__}: {e}") from e
         except OSError as e:
             # a full disk or another I/O failure is a 409 naming no path, not a 500; after a
-            # partial update its text says what was already updated (C-R7-1)
+            # partial update its text says what was already updated
             why = e.strerror or (e.args[0] if e.args else "error")
             raise HTTPException(409, f"{type(e).__name__}: {why}") from e
 
@@ -494,10 +494,10 @@ def build_router(get_manager: Callable[[], Any], require_human: Callable[..., An
         except PermissionError as e:
             raise HTTPException(403, str(e)) from e
         if args.get("accept_licence"):
-            # recorded only for the terms the confirmation prompt displayed (VC-11, F-1)
+            # recorded only for the terms the confirmation prompt displayed (F-1)
             args["accept_licence"] = grant.accepted_terms if action == "install" else False
         if action in ("install", "update"):
-            # executes only the plan the prompt displayed (R2-F1); a changed plan is a 409
+            # executes only the plan the prompt displayed; a changed plan is a 409
             if grant.plan_digest is None:
                 raise HTTPException(403, f"the confirmation carries no {action} plan; confirm again")
             return _run(name, args, "human", bound={"expect_plan": grant.plan_digest})

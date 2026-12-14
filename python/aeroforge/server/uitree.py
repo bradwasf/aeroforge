@@ -1,4 +1,4 @@
-"""Ownership and permission checks for the web UI directory the server serves (RW3, RW8).
+"""Ownership and permission checks for the web UI directory the server serves.
 
 The served UI receives the launch code, so whoever can change the files it is made of can
 take the API token. On POSIX this module refuses a UI that someone could change who could not
@@ -8,12 +8,12 @@ is group-writable, and "everyone" when it is world-writable. For a directory in 
 role, a sticky bit (as on ``/tmp``) removes the group and "everyone": non-owners cannot rename
 or remove entries they do not own there, so they cannot swap the served directory.
 
-* **The checkout's default ``web/dist``** (unchanged since RW8). The whole tree (walked at
+* **The checkout's default ``web/dist``**. The whole tree (walked at
   start-up, no symlinks), ``web/`` and the checkout root may be written only by the user
   running the server: owned by the user, not group- or world-writable. Ancestors above the
   checkout root may be written only by the user or root (sticky directories allowed).
 * **An explicit ``--ui-dir``** (an installed app bundle, a package) must be **no more
-  writable than the server's own code** (MH-1, MH-2). :func:`code_writers` collects the writers
+  writable than the server's own code**. :func:`code_writers` collects the writers
   of the directory holding the imported ``aeroforge`` package, of the directory containing it,
   and of every ancestor up to ``/``. The served tree (the directory and every file and
   directory served from it) and every ancestor of it pass if each of their writers is in that
@@ -24,7 +24,7 @@ or remove entries they do not own there, so they cannot swap the served director
   or world-writable entry that lets in someone who cannot modify the code is refused. Tree
   entries get no sticky exemption: a sticky directory inside the UI would still let others
   add files.
-* **Access control lists** (RW9) count as writers too (:func:`_acl_writers`). On macOS the
+* **Access control lists** count as writers too (:func:`_acl_writers`). On macOS the
   extended ACL is read with the libc ACL API (``acl_get_link_np``/``acl_get_file``,
   ``acl_get_permset_mask_np``, ``mbr_uuid_to_id``). Every ``allow`` entry that grants
   write_data/add_file, append_data/add_subdirectory, delete, delete_child, writeattr,
@@ -40,7 +40,7 @@ or remove entries they do not own there, so they cannot swap the served director
   Linux a directory judged with the tree rule is also judged by its default ACL
   (``system.posix_acl_default``, :func:`linux_default_acl_writers`): the principals that files
   created in it later would give write to, so a tree whose rebuilt files would get 403 is
-  refused at start-up instead (round-5 re-check, O9).
+  refused at start-up instead.
 * **No symlinks** inside the served tree: the default ``web/dist`` is walked at start-up, and
   for every request each path component below the served directory, as requested, is
   ``lstat``-ed; a request that passes through a symlink gets 404.
@@ -113,7 +113,7 @@ def _meta(path: Path, st: os.stat_result) -> tuple[int, int, int]:
 def _me() -> Principal:
     """The current user. On Windows (no ``os.getuid``) a placeholder principal: no check runs
     there (:data:`POSIX`), but :func:`pin_ui_dir` still builds its rules before returning
-    (issue #25; tested on Windows x64 and arm64, ``test_ui_dir_pinning_runs``)."""
+    (issue #25)."""
     if not POSIX:
         return ("user", "current Windows user")
     return ("uid", os.getuid())
@@ -122,7 +122,7 @@ def _me() -> Principal:
 ROOT: Principal = ("uid", 0)
 
 
-# --- access control lists (RW9) --------------------------------------------------------
+# --- access control lists --------------------------------------------------------
 #: macOS ``acl_perm_t`` bits that change an entry (``<sys/acl.h>``): WRITE_DATA/ADD_FILE (1<<2),
 #: DELETE (1<<4), APPEND_DATA/ADD_SUBDIRECTORY (1<<5), DELETE_CHILD (1<<6),
 #: WRITE_ATTRIBUTES (1<<8), WRITE_EXTATTRIBUTES (1<<10), WRITE_SECURITY (1<<12),
@@ -227,7 +227,7 @@ def linux_acl_writers(blob: bytes) -> frozenset[Principal]:
 
 
 def _acl_writers(path: Path, *, follow: bool = False) -> frozenset[Principal]:
-    """Principals that an access control list on ``path`` lets modify it (RW9; see the module
+    """Principals that an access control list on ``path`` lets modify it (see the module
     docstring). Empty when there is no ACL or the platform has none we read. A seam for tests."""
     global _darwin_acl
     if sys.platform == "darwin":
@@ -247,7 +247,7 @@ def _acl_writers(path: Path, *, follow: bool = False) -> frozenset[Principal]:
 
 def _linux_xattr(path: Path, name: str, follow: bool) -> bytes | None:
     """The xattr's bytes, ``None`` if absent or unsupported by the filesystem. Any other
-    error (``EINVAL`` included, O18) propagates: the entry "cannot be checked"."""
+    error (``EINVAL`` included) propagates: the entry "cannot be checked"."""
     try:
         return os.getxattr(path, name, follow_symlinks=follow)
     except OSError as e:
@@ -258,7 +258,7 @@ def _linux_xattr(path: Path, name: str, follow: bool) -> bytes | None:
 
 def linux_default_acl_writers(blob: bytes, *, new_gid: int) -> frozenset[Principal]:
     """Who could write a file created later in a directory with this default ACL
-    (``system.posix_acl_default``), as the per-request check will judge it (O9): named users and
+    (``system.posix_acl_default``), as the per-request check will judge it: named users and
     groups with write after the mask, the new file's group (``new_gid``) if the group class
     (the mask, or the owning-group entry without one) has write, and everyone if "other" has
     write. A default ACL replaces the umask, and creators usually ask for 0666/0777, so the
@@ -328,7 +328,7 @@ def code_writers(code_dir: Path | None = None) -> frozenset[Principal]:
     """The principals able to modify the running server's code: the writers of the
     ``aeroforge`` package directory (``code_dir`` in tests), of the directory containing it and
     of every ancestor. Components that do not exist are skipped (for :func:`dry_run_ui_dir`)."""
-    # resolved, like _code_dir(): the writers of a symlink's own directory do not count (O5)
+    # resolved, like _code_dir(): the writers of a symlink's own directory do not count
     pkg = (_code_dir() if code_dir is None else Path(code_dir)).resolve()
     out: set[Principal] = set()
     for d in (pkg, *pkg.parents):
@@ -545,7 +545,7 @@ def dry_run_ui_dir(directory: Path | str, *, code_dir: Path | None = None) -> li
         return None
 
     # realpath (not strict) also follows a dangling symlink to where installing through it
-    # would write, so that location is judged, not the link's parent (O16)
+    # would write, so that location is judged, not the link's parent
     target = Path(os.path.realpath(path))
     existing = target
     while not os.path.lexists(existing) and existing != existing.parent:

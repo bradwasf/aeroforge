@@ -1,5 +1,5 @@
-//! Regression tests for the fixes of the independent verification (validation/reports/
-//! dynamics-verification.md): D1 rotor descent, D2 stiff actuators and fixed-step stability,
+//! Regression tests for the fixes of the independent verification:
+//! D1 rotor descent, D2 stiff actuators and fixed-step stability,
 //! D3 low-airspeed aero, D4 trim spec handling, and observations O3 (trim seeds), O4
 //! (telemetry at input switches) and O7 (α̇ in near-pure sideslip).
 //!

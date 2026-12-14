@@ -1,7 +1,6 @@
 //! Re-check of the D2, D4 and D5 fixes and of the ISA+ΔT temperature domain. Verifier's tests.
 //!
-//! Expectations (fixed before running; `validation/reports/atmosphere-verification.md`,
-//! "Re-check of fixes", E6/E7):
+//! Expectations (fixed before running; E6/E7):
 //! * D2: every corner of the documented Dryden domain constructs, gives finite samples and
 //!   `stationary_std` equal to σ, σp and to σ·(the σ = 1 value) for q and r (1e-12 relative).
 //!   The value just outside each bound (the next f64) returns `OutOfDomain`.

@@ -32,7 +32,7 @@ ANTI_WINDUP = ("none", "back_calculation", "conditional")
 
 
 def clamp(v: float, lo: float, hi: float) -> float:
-    """``min(max(v, lo), hi)`` with the contract's comparison semantics (A5, N3).
+    """``min(max(v, lo), hi)`` with the contract's comparison semantics (A5).
 
     ``max(a, b)`` is ``b if b > a else a`` and ``min(a, b)`` is ``b if b < a else a`` (Python's
     built-ins on two floats): on a tie the first argument is kept, so ``clamp(-0.0, 0.0, 1)``

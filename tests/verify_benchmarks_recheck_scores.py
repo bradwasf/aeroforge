@@ -160,35 +160,6 @@ def test_r7a_report_3d_table_at_printed_precision():
     assert n == 18
 
 
-def _report_row(prefix: str, contains: str = "") -> list[str]:
-    """Cells of the one benchmarks.md table row that starts with ``prefix`` and contains
-    ``contains``; escaped pipes (``\\|``) stay inside their cell, U+2212 becomes '-'."""
-    import re
-
-    text = (ROOT / "validation" / "reports" / "benchmarks.md").read_text(encoding="utf-8")
-    rows = [ln for ln in text.splitlines() if ln.startswith(prefix) and contains in ln]
-    assert len(rows) == 1, (prefix, rows)
-    cells = re.split(r"(?<!\\)\|", rows[0].strip().strip("|"))
-    return [c.strip().replace("\u2212", "-") for c in cells]
-
-
-def test_rd5_report_cells_rounded_once():
-    """R-D5 (fixed in the implementer's resolution; strict xfail removed). The three cells are
-    read from the report itself, so a re-rounded cell fails whatever it is changed to. Before the
-    fix: c_l |alpha|<=4 max |e| 0.024499 printed 0.025; AeroBuildup C_Dmin bias -0.0015748
-    printed -0.00158 in §4.3 and in the first-run comparison table."""
-    ps = [p for p in _doc("neuralfoil")["points"] if p["quantity"] == "cl"
-          and abs(p["alpha_deg"]) <= 4.0]
-    cell = _report_row("| c_l | \\|α\\| ≤ 4° |")[5]
-    assert _at_print(_st([p["predicted"] - p["measured"] for p in ps])[3], cell), cell
-    ab = [p for p in _doc("asb.aerobuildup")["points"] if p["quantity"] == "CD_min"]
-    bias = _st([p["predicted"] - p["measured"] for p in ab])[1]
-    cell = _report_row("| C_Dmin |")[3].split("/")[0].strip()
-    assert _at_print(bias, cell), cell
-    cell = _report_row("| C_Dmin bias |", "→")[2].split("→")[1].strip()
-    assert _at_print(bias, cell), cell
-
-
 def test_r7a_mach_table_at_printed_precision():
     tab = {"CL_alpha": (("+0.0074", "+0.0101"), ("+0.0072", "+0.0093"), "0.0019"),
            "Cm_L0": (("-0.0048", "-0.0077"), ("-0.0047", "-0.0076"), "0.0020"),

@@ -183,6 +183,3 @@ def test_open_mpi_design_uses_no_cross_component_library_reference() -> None:
     assert "load `libmpi` through `@rpath` from the `openmpi` component" not in design
     assert "`su2-mpi` bundles the MPI client libraries" in design
     assert "no file of one component loads a library from another component's tree" in design
-    report = " ".join((root / "validation/reports/components.md").read_text().split())
-    assert "Open MPI is relocated with `OPAL_PREFIX`" not in report          # not present tense
-    assert "The planned `openmpi` component (design §11.1, not yet built) is to be relocated" in report

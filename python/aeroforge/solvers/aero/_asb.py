@@ -644,7 +644,7 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 
 
 # --------------------------------------------------------------------------------------------
-# Implementation version (inputs hash; round-3 defect N2)
+# Implementation version (inputs hash)
 # --------------------------------------------------------------------------------------------
 
 #: Version of the AeroSandbox adapter implementation (``asb3d``, this module and
@@ -652,18 +652,17 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: is part of every result's settings and of the aero-table inputs hash, together with
 #: :func:`implementation_fingerprint`, so results of an older implementation are never taken
 #: for current ones — for native AeroSandbox input as well, where no translation version
-#: applies. 1: up to the round-3 re-check (ee98a56); 2: round-3 fixes N1–N6 (mirrored roots
-#: unfolded tip to tip, mitre kink sections, near-plane rejection, LiftingLine sweep flag,
-#: wider coplanar-wake band); 3: round-5 fixes Q1–Q7 (fingerprint scope, error-based
-#: near-plane criterion, sliver-free kink stations, scale-aware root weld, coplanar band on
-#: the reference chord); 4: fix round 6 (R5-6 host stations at junctions, R5-1 lattice-scaled
-#: vortex core; flags R5-2 … R5-7); 5: #81 hinge-axis deflection (``apply_controls`` converts
+#: applies. 1: up to ee98a56; 2: mirrored roots unfolded tip to tip, mitre kink sections,
+#: near-plane rejection, LiftingLine sweep flag, wider coplanar-wake band; 3: fingerprint
+#: scope, error-based near-plane criterion, sliver-free kink stations, scale-aware root weld,
+#: coplanar band on the reference chord; 4: host stations at junctions, lattice-scaled vortex
+#: core, junction, aspect-ratio and V-surface flags; 5: #81 hinge-axis deflection (``apply_controls`` converts
 #: δ about the hinge to the streamwise section angle; mixed panels on their physical angle),
 #: which changes AeroBuildup/LiftingLine outputs for native input with swept-hinge controls.
 ADAPTER_VERSION = 5
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
-#: an imported module, function or class) is added transitively (round-4 Q2: e.g.
+#: an imported module, function or class) is added transitively (e.g.
 #: ``aeroforge.solvers.base``, ``registry``, ``execution``).
 _FINGERPRINT_MODULES = (
     "aeroforge.solvers.aero._asb",
@@ -672,7 +671,7 @@ _FINGERPRINT_MODULES = (
     "aeroforge.solvers.aero.database",
 )
 
-#: Installed distributions whose contents an adapter result depends on (round-4 Q3), with the
+#: Installed distributions whose contents an adapter result depends on, with the
 #: depth of their identity: ``"files"`` = name, version, the SHA-256 of ``RECORD`` and a digest
 #: of the content of every file ``RECORD`` lists (code and data, e.g. NeuralFoil's weights);
 #: ``"record"`` = name, version and the SHA-256 of ``RECORD`` (which lists every installed file
@@ -757,7 +756,7 @@ def _dist_identity(name: str, depth: str) -> dict[str, Any]:
 
 
 def dependency_identity() -> dict[str, dict[str, Any]]:
-    """Identity of every distribution in :data:`SOLVER_DISTRIBUTIONS` (round-4 Q3)."""
+    """Identity of every distribution in :data:`SOLVER_DISTRIBUTIONS`."""
     return {n: _dist_identity(n, d) for n, d in SOLVER_DISTRIBUTIONS}
 
 
@@ -790,7 +789,7 @@ _MAX_DEPTH = 12
 
 def _func_key(f: Any, depth: int) -> Any:
     """A Python function: code, default and keyword-default values, closure values and the
-    function it wraps (round-4 Q2: defaults are not part of the code object)."""
+    function it wraps."""
     cells = []
     for c in getattr(f, "__closure__", None) or ():
         try:
@@ -809,7 +808,7 @@ def _func_key(f: Any, depth: int) -> Any:
 def _value_key(v: Any, depth: int = 0) -> Any:
     """JSON-able, deterministic, address-free key of a value that can affect a result: plain
     data by value (also nested containers, numpy arrays, enums and dataclass instances such as
-    the adapter ``Manifest`` with its validity domain, round-4 Q1), functions by
+    the adapter ``Manifest`` with its validity domain), functions by
     :func:`_func_key`; other objects by their type name only."""
     import dataclasses
     import enum
@@ -893,8 +892,7 @@ def _reachable_modules(roots: Sequence[str]) -> list[str]:
 
 
 def implementation_fingerprint(adapter: Any) -> str:
-    """sha256 of the code and data that turn an input into an adapter result (round-3 defect
-    N2; scope widened by round-4 Q1–Q3).
+    """sha256 of the code and data that turn an input into an adapter result.
 
     Covers, read at call time (so a change made at run time is seen as well):
 
@@ -938,7 +936,7 @@ def implementation_fingerprint(adapter: Any) -> str:
 
 
 # --------------------------------------------------------------------------------------------
-# Kink (mitre) sections and solver-side re-representation (round-3 defects N3, N5)
+# Kink (mitre) sections and solver-side re-representation
 # --------------------------------------------------------------------------------------------
 
 
@@ -976,7 +974,7 @@ def kink_stretch(les: Sequence[Any]) -> list[float]:
 
 def mitre_section(twist_deg: float, chord: float, s: float) -> tuple[float, float]:
     """AeroSandbox ``(twist [deg], chord)`` of a kink xsec whose LE and TE are those of the
-    geometry module's mitre section ``M`` of a panel section ``(θ, c)`` (round-3 defect N5).
+    geometry module's mitre section ``M`` of a panel section ``(θ, c)``.
 
     The geometry module (``loft.py``, joints) keeps θ in each adjacent panel's own plane and
     maps the panel section into the mitre plane: the component along x̂ is kept, the component

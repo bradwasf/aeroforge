@@ -366,8 +366,7 @@ other compiled-in licences are GPL-3.0-or-later compatible, so AeroForge could a
 the binaries with corresponding source (.tools/dist/su2-8.6.0-<variant>-source.tar: verified
 upstream archives + patches + recipe). The MPI variant additionally links Open MPI dynamically
 (see the openmpi entry). Without ParMETIS, SU2 recolours no grid point, so rank 0 would own the
-whole grid and the other ranks crash on empty matrices (measured,
-validation/reports/airfoil-cfd-builds.md); patches/su2/mpi/0002 (an AeroForge modification of
+whole grid and the other ranks crash on empty matrices (measured); patches/su2/mpi/0002 (an AeroForge modification of
 LGPL-2.1-or-later code, shipped in the source tar) keeps SU2's linear block distribution as the
 partition instead, and prints a one-line run-time notice saying so. The OpenMP variant is the
 other licence-clean parallel route. Licence texts installed with every SU2 build
@@ -488,12 +487,10 @@ public domain (LicenseRef-Public-Domain).
 """
 notes = """
 Accepted 2026-12-10 under GPL-3.0-or-later as a dependency of the optional `control` extra
-(python-control hard-requires it) and of the optional `report` extra (PR #31; report-path
-native libraries per service verification §5). Evidence, all on this branch: licenses/evidence/matplotlib-3.11.2.md
-(verbatim copies, with commit provenance, of the independent licence reviews in the service
-verification §5 and the geometry verification §4, which live on unmerged branches; the
-control-path native-library measurement of validation/reports/control-verification.md §12.3; and
-the DejaVu font licence). Findings: matplotlib PSF-style licence; dependency closure
+(python-control hard-requires it) and of the optional `report` extra (PR #31). Evidence, all on
+this branch: licenses/evidence/matplotlib-3.11.2.md (verbatim copies, with commit provenance, of
+the independent licence reviews of the service and geometry modules, which live on unmerged
+branches; the control-path native-library measurement; and the DejaVu font licence). Findings: matplotlib PSF-style licence; dependency closure
 BSD/MIT/MIT-CMU/Apache; native libraries mapped on the control and report paths measured with
 lsof, all permissive or FreeType FTL-or-GPL-2.0+; Qhull notice-only and not loaded on either
 path; FTL is incompatible only with GPLv2, not GPLv3. Elections: FreeType (2.14.3, compiled
@@ -515,7 +512,7 @@ fonts and AFM metrics, or strip those files with evidence that the shipped code 
 them.
 Also reachable through the optional `cad` extra (cadquery-ocp → vtk → matplotlib, vtk
 `Requires-Dist: matplotlib>=2.0.0`; PR #27). matplotlib is installed but NOT loaded by the
-STEP export path (measured with _dyld_get_image_name; geometry verification §4).
+STEP export path (measured with _dyld_get_image_name).
 Bundling review RESOLVED 2026-12-11 (issue #60; replaces `bundling = "needs-review"`). Inventory of
 every non-code file of the cp313 macOS arm64 wheel (RECORD, 604 lines) and of the matplotlib
 3.11.2 sdist (sha256 cec59631…59ea4 = uv.lock, its mpl-data/fonts byte-identical to the wheel's):
@@ -1123,7 +1120,7 @@ are not used by AeroForge's harness (it writes its own aircraft files) and are n
 the expression.
 """
 notes = """
-Oracle group only (T18, validation/reports/jsbsim-crossval.md): imported only by
+Oracle group only (T18): imported only by
 validation/scripts/jsbsim_crossval.py and tests/verify_jsbsim_*.py, never by python/aeroforge
 and never bundled. Status stays needs-review, as for casadi: re-review before any runtime or
 distributed use (the shipped aircraft data under GPL would then need a per-file review).
@@ -1167,8 +1164,7 @@ is only RETURN, one sets istat = 0), commented 'Stub routines for plotlib pdf fu
 Used in place of LIBHARU library for linking'. No libHaru code is compiled or linked. Not
 compiled, also unheaded: util-ops.f (OBJMISC = util-ops.o is commented out) and version.inc
 (included by no source). Counts from a scan of every
-tarball member (licence-statement text match), 2026-12-10 (validation/reports/
-avl-xfoil-verification.md, D6 resolution). The expression lists the licences of the program
+tarball member (licence-statement text match), 2026-12-10. The expression lists the licences of the program
 and its plotlib; BSD-3-Clause (LAPACK) is recorded here and does not restrict a separate
 program that AeroForge neither links nor redistributes.
 """
@@ -1199,7 +1195,7 @@ third-party library sources are compiled in (no LAPACK/EISPACK in XFOIL). Bundle
 members carry 'GNU Library General Public License ... version 2 ... or (at your option) any
 later version', LGPL-2.0 text in plotlib/GPL-library; its include files and util-ops.f carry
 no header. The orrs/ and osrc/ trees (unheaded) are not built. Counts from a scan of every
-tarball member, 2026-12-10 (validation/reports/avl-xfoil-verification.md, D6 resolution).
+tarball member, 2026-12-10.
 """
 notes = """
 Separate program driven through stdin command files and polar/coordinate files
