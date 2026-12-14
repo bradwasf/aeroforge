@@ -246,3 +246,87 @@ def test_project_cffi_module_rebuild_changes_the_key(tmp_path: Path):
         assert "uncacheable" not in r["declared"] and r["declared"]["code"]
     # the lib's C code is keyed by the binary: a rebuild changes the key, never stale
     assert runs[0]["declared"]["code"] != runs[1]["declared"]["code"]
+
+
+# =========================================================================================
+# Follow-ups of the graph re-check (#128)
+# =========================================================================================
+def test_is_cffi_lib_is_by_identity_not_by_type_name():
+    """A class that copies the name and module of ``_cffi_backend.Lib`` is not a cffi
+    ``Lib``; a real ``Lib`` is."""
+    from aeroforge.graph import node as N
+
+    fake_t = type("Lib", (), {"__module__": "_cffi_backend"})
+    assert not N._is_cffi_lib(fake_t())
+    cffi = pytest.importorskip("cffi")
+    ffi = cffi.FFI()
+    ffi.cdef("int abs(int);")
+    lib = ffi.dlopen(None) if sys.platform != "win32" else None
+    backend = sys.modules["_cffi_backend"]
+    real = [v for v in (lib,) if type(v) is backend.Lib]
+    for v in real:  # in-line ABI mode gives an FFILibrary, not a Lib: nothing to check then
+        assert N._is_cffi_lib(v)
+
+
+def _fake_cffi_module(monkeypatch, images):
+    """``node._module_image`` inputs for a cffi-like module: its ``PyModuleDef`` lies in no
+    image, and the loader lists ``images``."""
+    from aeroforge.graph import node as N
+
+    monkeypatch.setattr(N._native, "module_def_address", lambda mod: 0)
+    monkeypatch.setattr(N._native, "loaded_images", lambda: images)
+    monkeypatch.setattr(N, "_image_realpaths", {})
+    return N
+
+
+def test_module_image_retries_a_stale_realpath_cache(monkeypatch, tmp_path: Path):
+    """A cached ``realpath`` of an image name that no longer holds (a retargeted symlink)
+    made every later lookup of that image fail; the cache is cleared and the lookup
+    repeated before the node is declared uncacheable (#128)."""
+    so = tmp_path / "_vmc.so"
+    so.write_bytes(b"\0")
+    N = _fake_cffi_module(monkeypatch, [(str(so), 4096)])
+    N._image_realpaths[str(so)] = str(tmp_path / "stale-target.so")  # stale entry
+    mod = type(sys)("_vmc")
+    assert N._module_image(mod, str(so), "node") == (os.path.realpath(so), 4096)
+    assert N._image_realpaths[str(so)] == os.path.normcase(os.path.realpath(so))
+
+
+def test_module_image_two_images_of_the_file_stay_unattributable(monkeypatch, tmp_path: Path):
+    so = tmp_path / "_vmc.so"
+    so.write_bytes(b"\0")
+    N = _fake_cffi_module(monkeypatch, [(str(so), 4096), (str(so), 8192)])
+    with pytest.raises(N.UnattributableCodeError, match="2 loaded images are its file"):
+        N._module_image(type(sys)("_vmc"), str(so), "node")
+
+
+def test_module_image_name_case_follows_the_platform(monkeypatch, tmp_path: Path):
+    """The loader may report an image name in a different case than ``__file__``. On
+    Windows (case-insensitive names) it is the same file and is found; elsewhere the
+    comparison stays exact (a different name is not attributed: uncacheable)."""
+    so = tmp_path / "_VmC.so"
+    so.write_bytes(b"\0")
+    other = str(tmp_path / "_vMc.so")
+    N = _fake_cffi_module(monkeypatch, [(other, 4096)])
+    mod = type(sys)("_vmc")
+    if os.name == "nt":
+        assert N._module_image(mod, str(so), "node") == (os.path.realpath(so), 4096)
+    else:
+        with pytest.raises(N.UnattributableCodeError, match="0 loaded images are its file"):
+            N._module_image(mod, str(so), "node")
+
+
+def test_annotated_names_the_holder_of_unattributable_code():
+    """An ``UnattributableCodeError`` (e.g. an ``ffi.dlopen()`` library) names the global that
+    holds it, without the ``runtime_state`` suggestion (it is compiled code, not state);
+    subclasses pass through unchanged (#128)."""
+    from aeroforge.graph import node as N
+
+    e = N._annotated(N.UnattributableCodeError("lib X"), "the module 'm'", "ol")
+    assert type(e) is N.UnattributableCodeError
+    assert str(e) == "lib X (held by the module 'm' as 'ol')"
+    assert N._annotated(e, "the module 'outer'", "x") is e  # innermost place only
+    u = N._annotated(N.UncacheableNodeError("a lock"), "the module 'm'", "lk")
+    assert "add 'lk' to the node's runtime_state" in str(u)
+    orphan = N._OrphanImageError(["/x.so"], "orphan")
+    assert N._annotated(orphan, "the module 'm'", "x") is orphan

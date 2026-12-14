@@ -818,14 +818,22 @@ def _same_file(a: str, b: str) -> bool:
         return False
 
 
-#: ``image name as the loader reports it -> its real path`` (:func:`_module_image`).
+#: ``image name as the loader reports it -> its normalised real path`` (:func:`_module_image`).
+#: An entry goes stale when a symlink on the name's path is retargeted; :func:`_module_image`
+#: then clears the cache and looks again before it gives up.
 _image_realpaths: dict[str, str] = {}
+
+
+def _norm_real(path: str) -> str:
+    """``realpath`` normalised for comparison: on Windows case-folded with backslash separators
+    (``os.path.normcase``; NTFS names are case-insensitive), unchanged elsewhere."""
+    return os.path.normcase(os.path.realpath(path))
 
 
 def _image_realpath(name: str) -> str:
     real = _image_realpaths.get(name)
     if real is None:
-        real = _image_realpaths[name] = os.path.realpath(name)
+        real = _image_realpaths[name] = _norm_real(name)
     return real
 
 
@@ -844,8 +852,11 @@ def _module_image(mod: types.ModuleType, path: str, what: str) -> tuple[str, int
     images = _native.loaded_images()
     if images is None:
         return None
-    real = os.path.realpath(path)
+    real = _norm_real(path)
     bases = sorted({b for n, b in images if n and _image_realpath(n) == real})
+    if len(bases) != 1:  # perhaps a stale cache entry (retargeted symlink): look again
+        _image_realpaths.clear()
+        bases = sorted({b for n, b in images if n and _image_realpath(n) == real})
     if len(bases) != 1:
         raise UnattributableCodeError(
             f"{what}: extension module {getattr(mod, '__name__', '?')!r} has no module "
@@ -853,7 +864,7 @@ def _module_image(mod: types.ModuleType, path: str, what: str) -> tuple[str, int
             f"file {path}, so the binary that runs cannot be checked against the file that "
             "is keyed; the node is uncacheable (graph.md, 'Compiled code')"
         )
-    return real, bases[0]
+    return os.path.realpath(path), bases[0]
 
 
 def _check_loaded_module(mod: types.ModuleType, path: str, what: str) -> int | None:
@@ -2383,9 +2394,11 @@ def _canon_array_function(
 
 
 def _is_cffi_lib(x: Any) -> bool:
-    """True for a cffi ``Lib``: the C functions, constants and variables of a cffi module."""
-    t = type(x)
-    return t.__name__ == "Lib" and _modname(t) == "_cffi_backend"
+    """True for a cffi ``Lib``: the C functions, constants and variables of a cffi module.
+    By identity with ``_cffi_backend.Lib`` (loaded whenever a ``Lib`` exists), not by the type's
+    name, which any class can copy."""
+    backend = sys.modules.get("_cffi_backend")
+    return backend is not None and type(x) is getattr(backend, "Lib", None)
 
 
 def _canon_cffi_lib(v: Any, stack: tuple[int, ...], w: _Walk) -> dict[str, Any]:
@@ -2433,13 +2446,22 @@ def _own_compiled(x: Any, mod: types.ModuleType) -> bool:
 def _annotated(e: UncacheableNodeError, where: str, name: str) -> UncacheableNodeError:
     """``e`` with the place it arose and how to keep caching (O-R9-a): a global or attribute
     holding a logger, a lock or a cache makes a node uncacheable, and the reason says which
-    and suggests ``runtime_state``. Only the innermost place is added."""
-    if type(e) is not UncacheableNodeError or getattr(e, "_placed", False):
+    and suggests ``runtime_state``. Compiled code that cannot be attributed to a binary
+    (:class:`UnattributableCodeError`, e.g. an ``ffi.dlopen()`` library) gets the place but
+    no such suggestion: it computes results. Only the innermost place is added; subclasses
+    are passed through unchanged."""
+    if getattr(e, "_placed", False):
         return e
-    out = UncacheableNodeError(
-        f"{e} (held by {where} as {name!r}; if it does not affect results, add {name!r} to "
-        "the node's runtime_state)"
-    )
+    out: UncacheableNodeError
+    if type(e) is UncacheableNodeError:
+        out = UncacheableNodeError(
+            f"{e} (held by {where} as {name!r}; if it does not affect results, add {name!r} "
+            "to the node's runtime_state)"
+        )
+    elif type(e) is UnattributableCodeError:
+        out = UnattributableCodeError(f"{e} (held by {where} as {name!r})")
+    else:
+        return e
     out._placed = True  # type: ignore[attr-defined]
     return out
 
