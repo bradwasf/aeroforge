@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from components_helpers import HttpsServer, Publisher, ThrowawayCA
 
-from aeroforge.components.errors import UsageError
+from aeroforge.components.errors import LicenceBlockedError, UsageError
 from aeroforge.components.lockfile import lock_component
 
 CHILD = textwrap.dedent('''
@@ -54,6 +54,15 @@ CHILD = textwrap.dedent('''
                 os._exit(9)
             return real_replace(src, dst)
         fsutil.replace = boom4
+    elif crash == "before-acceptance-unlink":
+        # committed (the record is in the transaction); the licence acceptance not yet deleted
+        import aeroforge.project.fsutil as fsutil
+        real_unlink = fsutil.unlink_shared
+        def boom5(path, **kw):
+            if Path(path).parent.parent.name == "acceptances":
+                os._exit(9)
+            return real_unlink(path, **kw)
+        fsutil.unlink_shared = boom5
     if action == "install":
         # not wrapped in try/except: a failure here (a Windows sharing violation on a store
         # file, #161) used to be swallowed, so refresh() found no source and the install
@@ -158,6 +167,36 @@ def test_crash_after_remove_staged_its_tree_is_rolled_back(tmp_path: Path, ca: T
     assert [r.status for r in m.verify()] == ["ok"]
     assert m.remove("fakesolver") == ["1.2.0+1"]
     assert _state(store) == {"txn": 0, "objects/sha256": 0, "installed": 0, "trash": 0}
+
+
+def test_licence_is_asked_again_after_a_remove_killed_before_deleting_the_acceptance(
+        tmp_path: Path, ca: ThrowawayCA) -> None:
+    """A remove killed after its commit point but before it deleted the licence acceptance:
+    recovery completes the remove and deletes the acceptance, so reinstalling the same version
+    asks for the licence again instead of finding the old acceptance."""
+    pub = Publisher(tmp_path)
+    pub.add_solver(licence={"requires_acceptance": True, "terms": "You must cite the authors."})
+    pub.publish(1)
+    store = tmp_path / "store"
+    with HttpsServer(pub.out, ca) as srv:
+        m = pub.manager(store, srv, ca)
+        m.refresh()
+        rec = m.install("fakesolver", accept_licence=True, display=lambda *_: None)
+        acc = Path(rec["licence_acceptance"])
+        assert acc.is_file()
+        p = _child(tmp_path, pub, ca, srv, "remove", "fakesolver", "before-acceptance-unlink")
+        _, err = p.communicate(timeout=120)
+        assert p.returncode == 9, err
+        assert m.installed() == [] and acc.is_file() and _state(store)["txn"] == 1
+        with m.store.locked():  # recovery completes the remove
+            pass
+        assert not acc.exists()
+        assert _state(store) == {"txn": 0, "objects/sha256": 0, "installed": 0, "trash": 0}
+        with pytest.raises(LicenceBlockedError, match="You must cite the authors"):
+            m.install("fakesolver")
+        shown: list[str] = []
+        m.install("fakesolver", accept_licence=True, display=lambda _lb, tx: shown.append(tx))
+        assert shown == ["You must cite the authors."]
 
 
 def test_concurrent_installs(tmp_path: Path, ca: ThrowawayCA) -> None:

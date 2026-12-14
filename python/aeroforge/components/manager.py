@@ -40,6 +40,8 @@ from aeroforge.components.errors import (
     RollbackError,
     SignatureError,
     TrustError,
+    UnreadableRecordsError,
+    UnsafeArchiveError,
     UsageError,
     VerificationError,
 )
@@ -355,7 +357,9 @@ class ComponentManager:
         the trusted keyset and the rollback state) is read and verified under the store's index
         lock (:meth:`Store.index_lock`), which every writer of the snapshot holds while it
         replaces those files: a reader sees the old or the new snapshot, never a mixture (#161).
-        Every read is verified in full; nothing is cached across calls.
+        An update whose files were not all moved into place is completed first, or nothing is
+        read (:meth:`Store.settle_index`). Every read is verified in full; nothing is cached
+        across calls.
         """
         out = []
         self.stale_sources = {}
@@ -363,6 +367,7 @@ class ComponentManager:
         if not idir.is_dir():
             return out
         with self.store.index_lock():
+            self.store.settle_index()
             for d in sorted(idir.iterdir()):
                 f = d / "index.json"
                 if not f.is_file():
@@ -865,6 +870,16 @@ class ComponentManager:
             local = self._artifact_file(src, m, art)
             odir = self.store.object_dir(art.sha256)
             python_info: dict[str, Any] | None = None
+            if odir.exists() and not self._object_matches(odir, obj, art):
+                # damaged, or left by an interrupted operation with nothing vouching for it (a
+                # tree kept because it was in use on Windows): never reused, extracted afresh
+                try:
+                    self.store.discard_tree(odir)
+                except _fs.SharingTimeoutError as e:
+                    raise InUseError(f"{m.label}: the stored copy of its files differs from the "
+                                     "signed tree and is in use, so it cannot be replaced: close "
+                                     f"the program using it and try again ({e})") from e
+                self.store.log("object-replaced", object=obj, id=m.id, ref=m.ref)
             if odir.exists():
                 listing = tree_listing(odir)
             else:
@@ -890,7 +905,7 @@ class ComponentManager:
                 if art.tree_sha256 and tree_digest(listing) != art.tree_sha256:
                     raise VerificationError(f"{art.name}: extracted tree differs from the signed "
                                             "tree digest")
-                os.replace(tree, odir)
+                _fs.retry_sharing(lambda: os.replace(tree, odir))  # a scanner on Windows
                 created_object = True
             if python_info is None and (odir / "aeroforge-wheelset.json").exists():
                 python_info = {"site": "site-packages",
@@ -925,13 +940,32 @@ class ComponentManager:
             # Roll back this transaction only (other transactions of this process, such as a
             # bundle import, are still open). A crash instead of an exception is handled by
             # Store.recover on the next locked operation.
-            if created_object and obj not in self.store.referenced_objects():
+            try:
+                unreferenced = created_object and obj not in self.store.referenced_objects()
+            except UnreadableRecordsError:
+                unreferenced = False  # kept; a later gc deletes it if nothing references it
+            if unreferenced:
                 self.store.discard_tree(self.store.object_dir(art.sha256))
             self.store.finish(txn)
             raise
         self.store.finish(txn)
         self.store.log("installed", id=m.id, ref=m.ref, artifact=art.sha256, origin=record["origin"])
         return record
+
+    def _object_matches(self, odir: Path, obj: str, art: Artifact) -> bool:
+        """Whether an existing object tree may be reused for ``art``: its digest equals the
+        signed tree digest, or (an artifact without one) the digest an install record of the
+        same object recorded. A tree nothing vouches for is not reused."""
+        expected = art.tree_sha256 or next(
+            (r["tree"]["digest"] for r in self.store.records()
+             if r.get("object") == obj and isinstance(r.get("tree"), dict)
+             and r["tree"].get("digest")), None)
+        if not expected:
+            return False
+        try:
+            return tree_digest(tree_listing(odir)) == expected
+        except (UnsafeArchiveError, OSError):
+            return False
 
     def fetch_source(self, cid: str, version: str | None = None) -> list[Path]:
         """Fetch (verify and cache) the corresponding-source artifacts of a component.
@@ -1136,7 +1170,18 @@ class ComponentManager:
                 if (cid, ref) in refs and not force:
                     raise UsageError(f"{cid} {ref} is pinned by a project lock; use --force to "
                                      "remove it anyway (that project will not run until reinstalled)")
-                self._remove_locked(r)
+            for r in recs:
+                ref = f"{r['version']}+{r['revision']}"
+                try:
+                    self._remove_locked(r)
+                except ComponentError as e:
+                    if removed:  # the earlier revisions are gone: say so, not "nothing changed"
+                        e.args = (f"{e.args[0] if e.args else type(e).__name__} (already removed: "
+                                  f"{', '.join(f'{cid} {x}' for x in removed)}; only {cid} "
+                                  f"{ref} and the revisions after it were left unchanged)",
+                                  *e.args[1:])
+                        e.completed = list(removed)  # type: ignore[attr-defined]
+                    raise
                 removed.append(ref)
         return removed
 
@@ -1164,7 +1209,9 @@ class ComponentManager:
         """
         ref = f"{r['version']}+{r['revision']}"
         obj = r.get("object")
-        others = {x.get("object") for x in self.store.records()
+        # every record must be read: an object shared with an unreadable record would look
+        # unused and be deleted with this version (UnreadableRecordsError, nothing changed)
+        others = {x.get("object") for x in self.store.records(strict=True)
                   if (x.get("id"), f"{x.get('version')}+{x.get('revision')}") != (r["id"], ref)}
         odir = self.store.object_dir(obj.split("/")[-1]) if obj and obj not in others else None
         txn = self.store.begin({"op": "remove", "id": r["id"], "ref": ref, "object": obj})
@@ -1183,22 +1230,33 @@ class ComponentManager:
                                      f"moved ({e}); nothing was changed") from e
         try:
             _fs.replace(self.store.record_path(r["id"], ref), txn / "record.json")  # commit point
-        except BaseException:
+        except BaseException as e:
             if staged.exists():
                 with contextlib.suppress(OSError):  # else recovery moves it back
                     _fs.replace(staged, odir)  # type: ignore[arg-type]
             if not staged.exists():
                 self.store.finish(txn)
+            if isinstance(e, _fs.SharingTimeoutError):
+                raise InUseError(
+                    f"{r['id']} {ref} is in use (another program has its install record open): "
+                    f"try again. Nothing was changed. ({e})") from e
             raise
         if staged.exists():
             self.store.discard_tree(staged, in_use_ok=True)  # else recovery does it
-        acc = self.store.acceptance_path(r["id"], ref)
-        acc.unlink(missing_ok=True)
+        # After the commit point nothing may fail the remove. The licence acceptance goes with
+        # the record (a reinstall asks again): if it cannot be deleted now (on Windows, a reader
+        # holding it), the transaction stays and the next recovery deletes it.
+        try:
+            _fs.unlink_shared(self.store.acceptance_path(r["id"], ref), missing_ok=True)
+            acceptance_gone = True
+        except OSError:
+            acceptance_gone = False
         d = self.store.p("installed", r["id"])
         if d.is_dir() and not any(d.iterdir()):
             with contextlib.suppress(OSError):  # a reader listing it (Windows): recovery does it
                 d.rmdir()
-        self.store.finish(txn)
+        if acceptance_gone:
+            self.store.finish(txn)
         self.store.log("removed", id=r["id"], ref=ref)
 
     def plan_update(self, cid: str | None = None) -> list[tuple[dict[str, str], list[PlanStep]]]:
@@ -1259,10 +1317,26 @@ class ComponentManager:
         keeping one in use the same way, and empties ``trash/``: ``pending_trash`` lists what
         is still there (on Windows, the trees of removed versions whose program is still
         running), which a later ``gc`` or any other mutation deletes.
+
+        If an install record cannot be read, nothing is deleted but the trash, and
+        ``unreadable_records`` lists the records: a tree or artifact used only by that record
+        would otherwise look unused.
         """
         plan: dict[str, Any] = {"versions": [], "artifacts": [], "objects": [], "in_use": [],
-                                "pending_trash": [], "bytes": 0}
+                                "pending_trash": [], "unreadable_records": [], "bytes": 0}
         with self.store.locked():
+            try:
+                self.store.records(strict=True)
+            except UnreadableRecordsError as e:
+                # Which versions are superseded, which objects and artifacts are unused: none
+                # of it can be known without every record. Delete nothing but the trash.
+                plan["unreadable_records"] = e.paths
+                if not dry_run:
+                    plan["pending_trash"] = self.store.empty_trash()
+                    self.store.log("gc", **plan)
+                else:
+                    plan["pending_trash"] = sorted(t.name for t in self.store.p("trash").iterdir())
+                return plan
             refs = self.project_refs(forget_missing=forget_missing)
             recs = self.installed()
             newest: dict[str, tuple[Version, int]] = {}

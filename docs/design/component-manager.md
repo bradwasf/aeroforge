@@ -245,8 +245,13 @@ standard library. The OS releases the lock when a process dies.
   2. Download to `downloads/<hex>.part`, resuming with HTTP Range and capped at the signed size.
   3. Verify the SHA-256, size and signature, then rename into `artifacts/`.
   4. Extract or install into `txn/<id>/tree` (safe extraction, §5.4) and compare the tree digest
-     with the signed `tree_sha256`.
-  5. `os.replace` the tree to `objects/…`.
+     with the signed `tree_sha256`. An existing `objects/…` tree is reused only if its digest
+     equals the signed `tree_sha256` (or, for an artifact without one, the digest a record of
+     the same object recorded); otherwise it is damaged, or left behind with nothing vouching
+     for it (a tree kept because it was in use on Windows), and is moved to `trash/` and
+     extracted afresh. If it cannot be moved (in use), the install is refused with `InUseError`.
+  5. `os.replace` the tree to `objects/…` (a sharing conflict, such as a scanner reading the
+     new files on Windows, is retried as for any store file).
   6. Write the install record (temp file + `os.replace`). **This is the commit point.**
   7. Delete the journal.
 - **Remove** (#160):
@@ -259,7 +264,16 @@ standard library. The OS releases the lock when a process dies.
      **nothing was committed**.
   3. `os.replace` the record into the txn. **This is the commit point**: the component is no
      longer installed.
-  4. Move the tree into `trash/` and delete it; delete the txn.
+  4. Move the tree into `trash/` and delete it; delete the licence acceptance; delete the txn.
+     Nothing after the commit point fails the remove: an acceptance that cannot be deleted now
+     (a reader holding it on Windows) keeps the txn, and recovery of the committed remove
+     deletes it, so a reinstall always asks for the licence again.
+
+  Step 2 needs every install record: if one cannot be read (damaged, or held open on Windows
+  past the retry), whether the object is shared is unknown, and the remove is refused with
+  `UnreadableRecordsError`, nothing changed. A sharing conflict on the record at step 3 moves
+  the tree back and raises `InUseError`. Removing several revisions stops at the first that
+  cannot be removed, and the error names the revisions already removed.
 
   Windows has a second case: a running program's image can be moved, with its directory, but
   not deleted until the program exits. Such a remove commits; what cannot be deleted stays in
@@ -275,7 +289,10 @@ standard library. The OS releases the lock when a process dies.
   running program) commits and defers only the deletion of files the store no longer refers
   to. On POSIX open and running files can be moved and deleted, so a remove behaves as before.
   `gc` keeps a version whose tree cannot be moved (listed in `in_use`) and removes the rest; a
-  later `gc` removes it. `gc` also deletes object trees that no record references.
+  later `gc` removes it. `gc` also deletes object trees that no record references, but only
+  when every record could be read: with an unreadable record `gc` deletes nothing except the
+  trash, lists the records in `unreadable_records` and exits 1, because a tree or artifact
+  used only by that record would look unused.
 - **Trust snapshot** (#161): `index/<source>/` (index, signature, keyset transitions,
   `origin.json`), `trust/keyset.json` and `trust/index-state.json` are read together: an index
   verifies only with its own signature and is checked against the rollback state. Accepting an
@@ -286,8 +303,27 @@ standard library. The OS releases the lock when a process dies.
   see one version's index with another's signature or rollback state. The lock is held for file
   reads and writes only, never for a download; the store lock may be held when it is taken,
   never the other way round. A retry or a re-read always verifies again in full.
+
+  `commit.json` is written and the files moved under one hold of `.index.lock`, so a committed
+  txn that still has staged files means the move failed partway (an I/O error, a file held open
+  past the retry on Windows) or was cut short by a crash. Such an update is completed before
+  the snapshot is read or changed again, which is what keeps the guarantee above true at all
+  times:
+  - a reader moves the remaining staged files into place under `.index.lock` before it reads
+    (they were verified before the commit point, no newer update can have started since, and
+    the reader verifies the result as always); if it cannot, it refuses to read;
+  - recovery completes it, and if it cannot, raises: every mutation, and with it every newer
+    index, is refused until the update is complete. (Letting the store go on would allow a
+    newer index to be accepted in full and the older update to be completed over it later,
+    putting an older rollback state under a newer index: an older index would then be accepted
+    again.)
+  Only files inside `index/` and `trust/` may be named by `commit.json` (at least two path
+  components; never the directories themselves). A bundle export reads the index, signature and
+  keysets under `.index.lock` too, and refuses an index refreshed since its contents were chosen.
 - **Files in use on Windows.** Windows refuses to replace a file another process has open, and
-  to open a file whose replacement is pending. Every replacement and read of a store file retries
+  to open a file whose replacement is pending. `.index.lock` that cannot be opened because the
+  store is read-only (`EACCES`, `EPERM`, `EROFS`) is skipped (no one can be writing); any other
+  error opening it is raised. Every replacement and read of a store file retries
   such a sharing conflict for a bounded time (`aeroforge.project.fsutil.replace`, `read_shared`
   and `unlink_shared`, at most 2 s: the same rule as the project store, which also counts the
   bare `EACCES` that `open()` reports); on POSIX nothing is retried. A directory that holds an
@@ -310,12 +346,14 @@ standard library. The OS releases the lock when a process dies.
   - a remove txn whose record is gone is completed (its staged tree is deleted); one whose
     record still exists is rolled back: its staged tree is moved back into `objects/`;
   - an index txn with `commit.json` is completed (the staged files still there are moved into
-    place under `.index.lock`); one without it is rolled back. A `commit.json` naming a path
-    outside `index/` and `trust/` refuses the whole txn;
+    place under `.index.lock`); if that fails, recovery raises and no mutation runs until it
+    succeeds. One without `commit.json` is rolled back. A `commit.json` naming anything but a
+    file inside `index/` or `trust/` refuses the whole txn;
   - objects that no record references and that were created by a rolled-back txn are deleted
     (one still in use on Windows is kept and logged, for a later `gc`: recovery never fails
-    because a program is running);
-  - a remove txn whose record is gone moves its staged tree into `trash/` first;
+    because a program is running). If any record cannot be read, the object is kept;
+  - a remove txn whose record is gone deletes the licence acceptance and moves its staged tree
+    into `trash/` first;
   - `trash/` is emptied (what a running program still holds stays until a later recovery).
   Readers never take the store lock, because records appear and disappear atomically; they take
   `.index.lock` only to read the trust snapshot.

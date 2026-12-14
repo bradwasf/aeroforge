@@ -19,7 +19,11 @@ index and its signature, the keyset transitions, the keyset and the rollback sta
 written as one crash-atomic step (:meth:`Store.write_index_files`) under a second, short lock,
 ``.index.lock`` (:meth:`Store.index_lock`), and readers read it under that lock, so a reader
 never pairs one version's index with another version's signature or rollback state (#161).
-The store lock is never taken while ``.index.lock`` is held, so the two cannot deadlock.
+The store lock is never taken while ``.index.lock`` is held, so the two cannot deadlock. An
+update whose files could not all be moved into place (a crash, or on Windows a file held open
+for longer than the retry) is completed before anything else reads or changes the snapshot:
+readers complete it or refuse to read (:meth:`Store.settle_index`), and recovery completes it
+or refuses every mutation, so a newer update can never be overwritten by an older one.
 
 On Windows a file another process has open cannot be replaced, a tree holding such a file
 cannot be moved, and a running program's image cannot be deleted. Writes and reads retry the
@@ -32,6 +36,7 @@ what a running program keeps waits in ``trash/`` for a later recovery or ``gc`` 
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import shutil
@@ -44,7 +49,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from aeroforge.components.errors import ComponentError, ManifestError
+from aeroforge.components.errors import ComponentError, ManifestError, UnreadableRecordsError
 from aeroforge.portable import locks as _locks
 from aeroforge.project import fsutil as _fs
 
@@ -260,8 +265,9 @@ class Store:
         and readers read every file of the snapshot under it, so they see the whole old or the
         whole new snapshot (#161). It is held for file reads and writes only (milliseconds),
         never for a download. Re-entrant within one :class:`Store` object. A store whose lock
-        file cannot be created (a read-only store, which no one can be writing to) is read
-        without it.
+        file cannot be opened for writing because the store is read-only (``EACCES``,
+        ``EPERM`` or ``EROFS``: no one can be writing to it) is read without it; any other
+        failure to open it is raised.
 
         Lock order: the store lock (:meth:`locked`) may be held when this is taken, never the
         other way round."""
@@ -277,8 +283,8 @@ class Store:
             try:
                 lock.__enter__()
                 held = True
-            except OSError:
-                if self.root.is_dir() and os.access(self.root, os.W_OK):
+            except OSError as e:
+                if e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
                     raise
                 held = False  # read-only store: nothing can be writing to it
             self._index_depth = 1
@@ -295,7 +301,19 @@ class Store:
         and they are moved into place under :meth:`index_lock`. A crash before the commit point
         leaves the old snapshot; after it, recovery moves the rest of the staged files into
         place. The files were verified by the caller before this is called; readers verify the
-        snapshot again on every read."""
+        snapshot again on every read.
+
+        ``commit.json`` is written and the files moved under one hold of :meth:`index_lock`, so
+        a reader that finds a committed transaction with files still staged knows the move
+        failed or was cut short. If a move fails, the error is raised and the transaction stays:
+        readers complete it or refuse to read (:meth:`settle_index`), and recovery completes it
+        before any other mutation or refuses to go on (:meth:`recover`). An index update
+        therefore never starts while another one is incomplete, and an older update is never
+        moved over a newer one."""
+        pending = self.pending_index_txns()
+        if pending:  # recovery (in locked()) completed or refused them: never reached
+            raise ComponentError(f"an earlier update of the trusted index ({pending[0]}) is not "
+                                 "complete; nothing was changed")
         txn = self.begin({"op": "index", **journal})
         try:
             entries = []
@@ -303,27 +321,87 @@ class Store:
                 rel = Path(dest).relative_to(self.root).as_posix()
                 atomic_write_bytes(txn / "stage" / str(i), data)
                 entries.append([str(i), rel])
-            atomic_write_json(txn / "commit.json", {"files": entries})  # commit point
+            self._staged_moves(txn, {"files": entries})  # never stage what recovery refuses
         except BaseException:
             self.finish(txn)
             raise
-        self._apply_staged(txn)
+        with self.index_lock():
+            try:
+                atomic_write_json(txn / "commit.json", {"files": entries})  # commit point
+            except BaseException:
+                self.finish(txn)
+                raise
+            self._apply_staged(txn)
         self.finish(txn)
 
-    def _apply_staged(self, txn: Path) -> None:
-        """Move the staged files of a committed ``index`` transaction into place (idempotent:
-        a file already moved is no longer staged)."""
+    def _staged_moves(self, txn: Path, doc: Any = None) -> list[tuple[Path, Path]]:
+        """The (staged file, destination) pairs of an ``index`` transaction's ``commit.json``;
+        :class:`ManifestError` if it names anything but a file inside ``index/`` or
+        ``trust/`` (such a transaction was not written by this code: nothing of it is applied)."""
         moves = []
         try:
-            entries = read_json(txn / "commit.json")["files"]
+            entries = (read_json(txn / "commit.json") if doc is None else doc)["files"]
             for name, rel in entries:
                 parts = Path(rel).parts
-                if (not isinstance(name, str) or not name.isdigit() or Path(rel).is_absolute()
-                        or ".." in parts or not parts or parts[0] not in ("index", "trust")):
+                if (not isinstance(name, str) or not name.isdigit() or not isinstance(rel, str)
+                        or Path(rel).is_absolute() or ".." in parts or len(parts) < 2
+                        or parts[0] not in ("index", "trust")):
                     raise ValueError(rel)
                 moves.append((txn / "stage" / name, self.root.joinpath(*parts)))
         except (KeyError, TypeError, ValueError) as e:
             raise ManifestError(f"transaction {txn.name}: malformed commit.json ({e!r})") from e
+        return moves
+
+    def pending_index_txns(self) -> list[str]:
+        """Committed ``index`` transactions with files still staged: their update failed or
+        was cut short, so the trust snapshot may be part old, part new. A transaction whose
+        ``commit.json`` is malformed is not listed (nothing of it is ever applied)."""
+        out = []
+        txroot = self.p("txn")
+        for txn in sorted(txroot.iterdir()) if txroot.is_dir() else []:
+            commit = txn / "commit.json"
+            # Cheap checks first, without opening anything: a writer may be deleting a finished
+            # transaction meanwhile (outside .index.lock), and on Windows opening a file being
+            # deleted fails. Every staged file is moved out by a complete update.
+            try:
+                if not commit.exists() or not any((txn / "stage").iterdir()):
+                    continue
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # no stage/ (not an index update), or finished meanwhile
+            try:
+                moves = self._staged_moves(txn)
+            except ManifestError:
+                continue
+            except OSError:
+                if not commit.exists():
+                    continue  # finished meanwhile (its files were all in place)
+                raise
+            if any(src.exists() for src, _ in moves):
+                out.append(txn.name)
+        return out
+
+    def settle_index(self) -> None:
+        """Complete an incomplete update of the trust snapshot before it is read (caller holds
+        :meth:`index_lock`), so a reader never sees part of one version and part of another.
+
+        Its files were verified before it was committed, and no newer update can have started
+        since (:meth:`write_index_files`, :meth:`recover`), so moving the rest of them into
+        place is exactly what recovery would do; the reader verifies the result as usual. If
+        the files cannot be moved now (a read-only store; on Windows a file still held open),
+        :class:`ComponentError` is raised and nothing is read."""
+        for name in self.pending_index_txns():
+            try:
+                self._apply_staged(self.p("txn", name))
+            except (ManifestError, OSError) as e:
+                raise ComponentError(
+                    f"an update of the trusted index (transaction {name}) was interrupted and "
+                    f"cannot be completed now ({e}); the index is not read until it is. Close "
+                    "any program holding a file of the store and try again") from e
+
+    def _apply_staged(self, txn: Path) -> None:
+        """Move the staged files of a committed ``index`` transaction into place (idempotent:
+        a file already moved is no longer staged)."""
+        moves = self._staged_moves(txn)
         with self.index_lock():
             parents = set()
             for src, dest in moves:
@@ -336,8 +414,13 @@ class Store:
                 _fsync_dir(d)
 
     # ---- records -------------------------------------------------------------------------
-    def records(self) -> list[dict[str, Any]]:
+    def records(self, *, strict: bool = False) -> list[dict[str, Any]]:
+        """The install records. A record that cannot be read (damaged, or on Windows held
+        open for longer than the retry) is skipped, or with ``strict`` reported by
+        :class:`UnreadableRecordsError`: whatever deletes objects must know every record,
+        because an object referenced only by an unreadable record still belongs to it."""
         out = []
+        bad: list[str] = []
         inst = self.p("installed")
         if not inst.is_dir():
             return out
@@ -349,16 +432,18 @@ class Store:
                     continue
                 try:
                     out.append(read_json(f))
-                except (ManifestError, OSError):
-                    continue
+                except FileNotFoundError:
+                    continue  # removed meanwhile
+                except (ManifestError, OSError) as e:
+                    bad.append(f"{f.relative_to(self.root).as_posix()} ({e})")
+        if strict and bad:
+            raise UnreadableRecordsError(bad)
         return out
 
-    def referenced_objects(self, *, exclude: Path | None = None) -> set[str]:
-        refs = set()
-        for r in self.records():
-            if r.get("object"):
-                refs.add(r["object"])
-        return refs
+    def referenced_objects(self) -> set[str]:
+        """The objects every install record references (:class:`UnreadableRecordsError` if a
+        record cannot be read: nothing may then be treated as unreferenced)."""
+        return {r["object"] for r in self.records(strict=True) if r.get("object")}
 
     # ---- transactions --------------------------------------------------------------------------
     def begin(self, journal: dict[str, Any]) -> Path:
@@ -430,7 +515,13 @@ class Store:
         return True
 
     def recover(self) -> list[str]:
-        """Complete or roll back interrupted transactions; empty the trash (design §5.3)."""
+        """Complete or roll back interrupted transactions; empty the trash (design §5.3).
+
+        A committed index update whose files cannot all be moved into place now raises
+        :class:`ComponentError`, so no mutation runs on a part-old, part-new trust snapshot and
+        no newer index update can start before it (one completed later would move older files
+        over newer ones). An object is deleted only if every install record could be read and
+        none references it."""
         actions: list[str] = []
         txroot = self.p("txn")
         if txroot.is_dir():
@@ -456,6 +547,10 @@ class Store:
                 elif op == "remove" and cid and ref:
                     committed = not self.record_path(cid, ref).exists()
                     staged = txn / "object"
+                    if committed:
+                        # the licence acceptance goes with the record: a reinstall asks again
+                        with contextlib.suppress(OSError):
+                            _fs.unlink_shared(self.acceptance_path(cid, ref), missing_ok=True)
                     if committed and staged.is_dir():
                         # into trash/ first: what a running program keeps (Windows) is then
                         # retried as trash, and the transaction itself can go
@@ -482,14 +577,25 @@ class Store:
                             committed = False
                             actions.append(f"refused index txn {txn.name}: {e}")
                         except OSError as e:
-                            retry_later = True
-                            actions.append(f"could not complete index txn {txn.name} yet ({e}); "
-                                           "retried by the next recovery")
+                            for a in actions:
+                                self.log("recovery", detail=a)
+                            self.log("recovery", detail=f"cannot complete index txn {txn.name}: {e}")
+                            raise ComponentError(
+                                f"an update of the trusted index (transaction {txn.name}) was "
+                                f"interrupted and cannot be completed now ({e}); nothing else is "
+                                "changed until it is. Close any program holding a file of the "
+                                "store and try again") from e
                 if retry_later:
                     continue
                 if obj:
                     odir = self.object_dir(obj.split("/")[-1])
-                    if odir.exists() and obj not in self.referenced_objects():
+                    try:
+                        unreferenced = odir.exists() and obj not in self.referenced_objects()
+                    except UnreadableRecordsError as e:
+                        unreferenced = False
+                        actions.append(f"kept object {obj}: {e}; a later gc deletes it if it "
+                                       "is unreferenced")
+                    if unreferenced:
                         if (op == "remove" and committed) or (op == "install" and not committed):
                             if self.discard_tree(odir, in_use_ok=True):
                                 actions.append(f"deleted unreferenced object {obj}")

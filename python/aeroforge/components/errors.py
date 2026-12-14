@@ -20,6 +20,7 @@ __all__ = [
     "RollbackError",
     "SignatureError",
     "TrustError",
+    "UnreadableRecordsError",
     "UnsafeArchiveError",
     "UsageError",
     "VerificationError",
@@ -63,6 +64,19 @@ class UnsafeArchiveError(VerificationError):
 class InUseError(ComponentError):
     """A component's files are in use, so it cannot be removed now (on Windows, another
     process has one of its files open). Nothing was changed."""
+
+
+class UnreadableRecordsError(ComponentError):
+    """An install record could not be read (damaged, or on Windows held open by another
+    process), so nothing that deletes installed files may go ahead: an object referenced only
+    by that record would look unused. ``paths`` lists the records (store-relative, with the
+    error). Nothing was changed."""
+
+    def __init__(self, paths: list[str]) -> None:
+        self.paths = list(paths)
+        super().__init__("cannot read install record(s) " + "; ".join(self.paths)
+                         + ": nothing was deleted. Try again; if a record stays unreadable it "
+                         "is damaged (reinstall that component)")
 
 
 class NetworkError(ComponentError):

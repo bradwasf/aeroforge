@@ -14,6 +14,7 @@ Upstream-only artifacts are never exported (AeroForge may not redistribute them)
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -26,6 +27,7 @@ from typing import Any
 from aeroforge.components.archive import extract_tar
 from aeroforge.components.errors import (
     ComponentError,
+    ConflictError,
     NotFoundError,
     SignatureError,
     UsageError,
@@ -33,6 +35,7 @@ from aeroforge.components.errors import (
 from aeroforge.components.model import Manifest, is_copyleft
 from aeroforge.components.semver import matches
 from aeroforge.components.store import utcnow
+from aeroforge.project.fsutil import read_shared
 
 __all__ = ["BUNDLE_FORMAT", "export_bundle", "import_bundle"]
 
@@ -108,13 +111,23 @@ def export_bundle(manager: Any, out: Path | str, ids: list[str], *, with_depende
                 contents.append({"id": m.id, "version": str(m.version), "revision": m.revision,
                                  "artifact": a.name, "role": a.role, "platform": a.platform_tag,
                                  "size": a.size, "sha256": a.sha256})
+    # The index, its signature and the keyset transitions are read together under the index
+    # lock (a refresh replaces them as one snapshot), and must be the index the contents were
+    # chosen from.
     sdir = manager.store.p("index", src.index.source)
-    files.insert(0, ("index.json", sdir / "index.json"))
-    files.insert(1, ("index.json.minisig", sdir / "index.json.minisig"))
-    kdir = sdir / "keysets"
-    if kdir.is_dir():
-        for f in sorted(kdir.iterdir()):
-            files.append((f"keysets/{f.name}", f))
+    snapshot: list[tuple[str, bytes]] = []
+    with manager.store.index_lock():
+        manager.store.settle_index()
+        raw = read_shared(sdir / "index.json")
+        if hashlib.sha256(raw).hexdigest() != src.sha256:
+            raise ConflictError(f"the index of {src.index.source} was refreshed while the bundle "
+                                "was being prepared; export again")
+        snapshot.append(("index.json", raw))
+        snapshot.append(("index.json.minisig", read_shared(sdir / "index.json.minisig")))
+        kdir = sdir / "keysets"
+        if kdir.is_dir():
+            for f in sorted(kdir.iterdir()):
+                snapshot.append((f"keysets/{f.name}", read_shared(f)))
     toc = {"format": BUNDLE_FORMAT, "bundle_version": 1, "created": utcnow(),
            "source": src.index.source, "index_version": src.index.version,
            "contents": contents, "excluded": skipped}
@@ -124,7 +137,11 @@ def export_bundle(manager: Any, out: Path | str, ids: list[str], *, with_depende
         ti = tarfile.TarInfo("bundle.json")
         ti.size, ti.mode, ti.mtime = len(data), 0o644, 0
         tf.addfile(ti, io.BytesIO(data))
-        seen = set()
+        for arc, blob in snapshot:
+            ti = tarfile.TarInfo(arc)
+            ti.size, ti.mode, ti.mtime = len(blob), 0o644, 0
+            tf.addfile(ti, io.BytesIO(blob))
+        seen = {arc for arc, _ in snapshot}
         for arc, path in files:
             if arc in seen:
                 continue

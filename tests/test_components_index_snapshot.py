@@ -144,9 +144,10 @@ _CRASH_CHILD = textwrap.dedent("""
 def test_a_crash_while_the_snapshot_is_written_leaves_the_old_or_the_new_one(
         tmp_path: Path, point: str, version: int) -> None:
     """Real process death (``os._exit``) while index v2 replaces v1: before ``commit.json`` the
-    old snapshot stays; after it (here: one staged file already moved, the rest not) recovery
-    moves the rest into place. Either way every reader verifies one whole snapshot. Before the
-    fix a crash between the signature and the index left a pair that never verified again."""
+    old snapshot stays; after it (here: one staged file already moved, the rest not) a reader
+    completes the update before it reads, and recovery does the same. Either way every reader
+    verifies one whole snapshot. Before the fix a crash between the signature and the index
+    left a pair that never verified again."""
     pub = Publisher(tmp_path)
     pub.add_dataset()
     _pairs(pub, 2, tmp_path / "pairs")
@@ -160,8 +161,10 @@ def test_a_crash_while_the_snapshot_is_written_leaves_the_old_or_the_new_one(
     assert p.returncode == 9, p.stderr[-2000:]
     assert len(list(m.store.p("txn").iterdir())) == 1
     if point == "mid-apply":
-        with pytest.raises(Exception):  # noqa: B017  # the torn pair recovery repairs
-            m.stored_sources()
+        assert m.store.pending_index_txns()  # part old, part new on disk
+        # the reader moves the rest into place first: it never reads the mixture
+        assert [s.index.version for s in m.stored_sources()] == [2]
+        assert not m.store.pending_index_txns()
     with m.store.locked():  # recovery
         pass
     assert not list(m.store.p("txn").iterdir())
@@ -174,9 +177,125 @@ def test_a_crash_while_the_snapshot_is_written_leaves_the_old_or_the_new_one(
     assert [s.index.version for s in m.stored_sources()] == [2]
 
 
-def test_a_staged_path_outside_the_snapshot_is_refused_by_recovery(tmp_path: Path) -> None:
-    """A committed index transaction may only move files into ``index/`` and ``trust/``: any
-    other target refuses the whole transaction (nothing of it applied) instead of writing."""
+def _scanner_holds(monkeypatch: pytest.MonkeyPatch, name: str) -> dict[str, bool]:
+    """While ``held["on"]``, moving a staged file over ``name`` fails as on Windows when a
+    scanner or another program holds it for longer than the retry (``SharingTimeoutError``)."""
+    held = {"on": True}
+    real = fsutil.replace
+
+    def replace(src: object, dst: object) -> None:
+        if held["on"] and Path(str(dst)).name == name and Path(str(src)).parent.name == "stage":
+            raise fsutil.SharingTimeoutError(errno.EACCES, "Access is denied (held)", str(dst))
+        real(src, dst)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(fsutil, "replace", replace)
+    return held
+
+
+def test_an_index_update_that_cannot_complete_blocks_until_it_does(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of #161: v2's rollback state cannot be moved into place (held open), so v2 is
+    committed but half applied. Before the fix the store went on: v3 was then accepted in
+    full, and the next recovery completed v2 *over* it, so the rollback state said v2 under a
+    v3 index and v2 was accepted again. Now readers refuse rather than read the mixture, every
+    mutation (and so every newer index) is refused until v2 is complete, and v2 is then
+    completed before v3 is accepted; rollback protection holds throughout."""
+    from aeroforge.components.errors import ComponentError, RollbackError
+
+    pub = Publisher(tmp_path)
+    pub.add_dataset()
+    pairs = _pairs(pub, 3, tmp_path / "pairs")
+    m = pub.manager(tmp_path / "store")
+    _accept(m, *pairs[1])
+    held = _scanner_holds(monkeypatch, "index-state.json")
+
+    def state() -> int:
+        return json.loads(m.store.p("trust", "index-state.json").read_text())["test-source"]["version"]
+
+    with pytest.raises(OSError):
+        _accept(m, *pairs[2])  # committed; index and signature moved, the rollback state not
+    assert state() == 1 and m.store.pending_index_txns()
+    with pytest.raises(ComponentError, match="cannot be completed now"):
+        m.stored_sources()  # never the v2 index with the v1 rollback state
+    with pytest.raises(ComponentError, match="cannot be completed now"):
+        _accept(m, *pairs[3])  # recovery cannot complete v2: no mutation goes on
+    with pytest.raises(ComponentError, match="cannot be completed now"):
+        m.gc()
+    assert state() == 1 and len(m.store.pending_index_txns()) == 1
+    held["on"] = False  # the scanner lets go
+    with m.store.locked():  # recovery completes v2
+        pass
+    assert state() == 2 and not list(m.store.p("txn").iterdir())
+    assert [s.index.version for s in m.stored_sources()] == [2]
+    _accept(m, *pairs[3])
+    assert state() == 3 and [s.index.version for s in m.stored_sources()] == [3]
+    with m.store.locked():  # nothing older is pending to be moved over v3
+        pass
+    assert state() == 3
+    with pytest.raises(RollbackError):
+        _accept(m, *pairs[2])
+    with pytest.raises(RollbackError):
+        _accept(m, *pairs[1])
+
+
+def test_a_reader_completes_a_half_applied_update_it_can_complete(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Once the file is free again, the next reader (not only the next mutation) moves the
+    rest of the committed update into place and reads the whole new snapshot."""
+    pub = Publisher(tmp_path)
+    pub.add_dataset()
+    pairs = _pairs(pub, 2, tmp_path / "pairs")
+    m = pub.manager(tmp_path / "store")
+    _accept(m, *pairs[1])
+    held = _scanner_holds(monkeypatch, "index.json")
+    with pytest.raises(OSError):
+        _accept(m, *pairs[2])  # the signature is v2, the index still v1
+    held["on"] = False
+    assert [s.index.version for s in m.stored_sources()] == [2]
+    state = json.loads(m.store.p("trust", "index-state.json").read_text())
+    assert state["test-source"]["version"] == 2
+    with m.store.locked():
+        pass
+    assert not list(m.store.p("txn").iterdir())
+
+
+def test_a_read_only_store_is_read_without_the_index_lock(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``.index.lock`` cannot be opened in a read-only store (``EACCES``/``EPERM``/``EROFS``):
+    the store is read without it. Any other failure to open it (out of file handles, an I/O
+    error) is raised, not taken for a read-only store."""
+    pub = Publisher(tmp_path)
+    pub.add_dataset()
+    pairs = _pairs(pub, 1, tmp_path / "pairs")
+    m = pub.manager(tmp_path / "store")
+    _accept(m, *pairs[1])
+    real_open = os.open
+    code = {"errno": errno.EROFS}
+
+    def fake_open(path: object, flags: int, *a: object, **k: object) -> int:
+        if Path(str(path)).name == ".index.lock":
+            raise OSError(code["errno"], os.strerror(code["errno"]), str(path))
+        return real_open(path, flags, *a, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", fake_open)
+    for e in (errno.EROFS, errno.EACCES, errno.EPERM):
+        code["errno"] = e
+        assert [s.index.version for s in m.stored_sources()] == [1]
+    for e in (errno.EMFILE, errno.EIO):
+        code["errno"] = e
+        with pytest.raises(OSError) as info:
+            m.stored_sources()
+        assert info.value.errno == e
+
+
+@pytest.mark.parametrize("bad", ["../escaped", "index", "trust", "objects/x", "/abs/x",
+                                 "index/../../escaped"])
+def test_a_staged_path_outside_the_snapshot_is_refused_by_recovery(tmp_path: Path,
+                                                                   bad: str) -> None:
+    """A committed index transaction may only move files *inside* ``index/`` and ``trust/``:
+    any other target, the two directories themselves included (moving a file over one would
+    fail forever), refuses the whole transaction (nothing of it applied) instead of writing.
+    A reader ignores such a transaction too: it never completes it."""
     from aeroforge.components.store import Store, atomic_write_bytes, atomic_write_json
 
     st = Store(tmp_path / "store")
@@ -185,11 +304,16 @@ def test_a_staged_path_outside_the_snapshot_is_refused_by_recovery(tmp_path: Pat
     atomic_write_bytes(txn / "stage" / "0", b"ok")
     atomic_write_bytes(txn / "stage" / "1", b"evil")
     atomic_write_json(txn / "commit.json", {"files": [["0", "index/s/index.json"],
-                                                      ["1", "../escaped"]]})
+                                                      ["1", bad]]})
+    assert st.pending_index_txns() == []
+    with st.index_lock():
+        st.settle_index()
+    assert not st.p("index", "s", "index.json").exists()
     with st.locked():
         pass
     assert not (tmp_path / "escaped").exists()
     assert not st.p("index", "s", "index.json").exists()
+    assert st.p("index").is_dir() and st.p("trust").is_dir()
     assert not list(st.p("txn").iterdir())
 
 
@@ -248,9 +372,14 @@ _STRESS = textwrap.dedent("""
     until, seed = float(until), int(seed)
     m = ComponentManager(store, trust_root=trust, runtime=RuntimeInfo.current(),
                          ssl_context=ssl.create_default_context(cafile=cafile))
-    out = {"role": role, "ops": 0, "verified_reads": 0, "rollback_refused": 0, "errors": []}
+    out = {"role": role, "ops": 0, "verified_reads": 0, "rollback_refused": 0, "errors": [],
+           "versions": []}
     rnd = random.Random(seed)
     v = 2
+    if role == "writer":
+        # start once a reader has read: reads then overlap writes, on any runner
+        while time.time() < until and not list(Path(pairs).glob("ready-*")):
+            time.sleep(0.01)
     while time.time() < until:
         try:
             if role == "writer":
@@ -271,6 +400,9 @@ _STRESS = textwrap.dedent("""
                 if [s.index.source for s in srcs] != ["test-source"]:
                     raise AssertionError(f"stored sources: {srcs}")
                 out["verified_reads"] += 1
+                if srcs[0].index.version not in out["versions"]:
+                    out["versions"].append(srcs[0].index.version)
+                (Path(pairs) / f"ready-{seed}").touch()
                 cid = rnd.choice(["fakesolver", "testdata"])
                 if rnd.random() < 0.6:
                     try:
@@ -328,6 +460,8 @@ def test_installs_race_index_refreshes_across_processes(tmp_path: Path, ca: Thro
     # liveness only (a slow runner does a handful of installs in the time): every reader read
     # and verified the index at least once while the writers ran
     assert all(r["verified_reads"] >= 1 for r in readers), results
+    # the reads overlapped the writes: the readers saw the index change under them
+    assert len({v for r in readers for v in r["versions"]}) >= 2, results
     assert sum(r["ops"] for r in results if r["role"] == "writer") >= 4, results
     with m.store.locked():
         pass

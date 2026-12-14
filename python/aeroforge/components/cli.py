@@ -232,6 +232,12 @@ def cmd_source(args: argparse.Namespace) -> int:
 
 def cmd_gc(args: argparse.Namespace) -> int:
     plan = _mgr(args).gc(forget_missing=args.forget_missing, dry_run=args.dry_run)
+    bad = plan.get("unreadable_records", [])
+    if bad:
+        _out(args, plan, "gc deleted nothing: these install records cannot be read, so it cannot "
+             "tell what is still in use (try again; if a record stays unreadable it is damaged):"
+             + "".join(f"\n  {v}" for v in bad))
+        return 1
     verb = "would remove" if args.dry_run else "removed"
     in_use = plan.get("in_use", [])
     _out(args, plan, f"{verb} {len(plan['versions'])} versions and {len(plan['artifacts'])} "
