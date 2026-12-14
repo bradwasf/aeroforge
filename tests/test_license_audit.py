@@ -1011,6 +1011,46 @@ def _jsbsim_licence(text: str) -> str | None:
     return next((lic for lic, rx in _JSBSIM_RULES if re.search(rx, flat, re.I | re.S)), None)
 
 
+#: the first bytes of a native binary: PE (Windows ``MZ``), ELF, Mach-O (32/64-bit, both byte
+#: orders) and a universal (fat) Mach-O
+_NATIVE_MAGIC = (b"MZ", b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+                 b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def _jsbsim_wording(files: list[tuple[str, Path]], skip: set[str]) -> dict[str, str | None]:
+    """The licence of each text or data file of ``files`` (``(wheel path, file)``) that has
+    licence wording (``None``: wording the review did not classify). Native binaries are
+    recognised by their first bytes, not their name, and are not read as text: their
+    licences are the bundled libraries' (the evidence). A machine-code byte run can spell
+    "GPL" (``msvcp140.dll`` of the win_amd64 wheel does, Windows x64 run 49404091188)."""
+    found: dict[str, str | None] = {}
+    for rel, path in files:
+        if ".dist-info/" in rel or rel.endswith(".pyc") or rel in skip:
+            continue
+        data = path.read_bytes()
+        if data.startswith(_NATIVE_MAGIC):
+            continue
+        text = data.decode("utf-8", errors="replace")
+        if _ANY_LICENCE.search(text):
+            found[rel.removeprefix("jsbsim/")] = _jsbsim_licence(text)
+    return found
+
+
+def test_jsbsim_scan_reads_no_native_binary_as_text(tmp_path: Path) -> None:
+    """A Windows DLL whose machine code holds the bytes "GPL" (as msvcp140.dll does: ``H\x8bGPL``)
+    is not licence wording; a text file with the same name pattern still is."""
+    dll = tmp_path / "msvcp140.dll"
+    dll.write_bytes(b"MZ\x90\x00" + b"\x00" * 60 + b"H\x8bGPL\x03\xc6H+" + b"\x00" * 16)
+    elf = tmp_path / "libx.so.1"
+    elf.write_bytes(b"\x7fELF\x02\x01\x01" + b"GPL" + b"\x00" * 8)
+    note = tmp_path / "notes.dll.txt"
+    note.write_text("<fileheader><licenseName>GPL (General Public License)</licenseName>",
+                    encoding="utf-8")
+    found = _jsbsim_wording([("jsbsim/msvcp140.dll", dll), ("jsbsim.libs/libx.so.1", elf),
+                             ("jsbsim/notes.dll.txt", note)], set())
+    assert found == {"notes.dll.txt": "(GPL-1.0-only OR GPL-2.0-or-later)"}
+
+
 def test_jsbsim_expression_covers_its_licensed_files() -> None:
     """Every file of the installed jsbsim wheel is read whole (comment headers as well as
     <license> elements): each one with licence wording is classified, its licence is in the
@@ -1025,14 +1065,8 @@ def test_jsbsim_expression_covers_its_licensed_files() -> None:
     # the package's own licence texts and statements, covered by the evidence
     package_level = {"jsbsim/LICENSE.txt", "jsbsim/__init__.pyi", "jsbsim/GeographicLib-LICENSE.txt",
                      "jsbsim/libexpat-LICENSE.txt"}
-    found: dict[str, str | None] = {}
-    for f in dist.files or []:
-        rel, path = str(f).replace("\\", "/"), Path(str(dist.locate_file(f)))
-        if ".dist-info/" in rel or rel.endswith((".so", ".pyd", ".dylib", ".pyc")) or rel in package_level:
-            continue
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if _ANY_LICENCE.search(text):
-            found[rel.removeprefix("jsbsim/")] = _jsbsim_licence(text)
+    found = _jsbsim_wording([(str(f).replace("\\", "/"), Path(str(dist.locate_file(f))))
+                             for f in dist.files or []], package_level)
     unclassified = sorted(k for k, v in found.items() if v is None)
     assert unclassified == [], f"licence wording the review did not classify: {unclassified}"
     by: dict[str, set[str]] = {}
