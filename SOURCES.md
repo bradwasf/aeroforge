@@ -538,6 +538,11 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   worker. Leishman's empirical vortex-ring induced-velocity polynomial (ch. 2) is **not** used:
   its coefficients could not be checked against a text that was actually read (dynamics fix,
   2026-12-10); [JOHNSON2004]'s baseline curve is used instead.
+  Also cited for Prandtl's tip-loss function F = (2/π) arccos(exp(−f)), f = (N_b/2)(1 − r)/(rφ),
+  and its approximation B = 1 − √(2C_T)/N_b (ch. 3), used only in the root-cause study
+  `validation/scripts/rotor_tn626_rootcause.py` (not in the element). — Not opened for that
+  study: both are the standard textbook forms, written from standard knowledge; the study's
+  annular solver is verified against the closed form of the ideally twisted blade.
 
 ## Software (source code consulted)
 - [SCIPY-RK] SciPy developers, `scipy/integrate/_ivp/rk.py` (class `RK45`, `RkDenseOutput`),
