@@ -132,16 +132,7 @@ def o2_ok(r: dict[str, Any], method: str) -> bool:
     return r["dx"] <= tx and r["dlambda"] <= tl and r["violation"] <= tv
 
 
-O2_TRUST_CONSTR_XFAIL = pytest.mark.xfail(strict=True, reason=(
-    "pre-registered O2 fails for trust-constr: SciPy 1.18 stops on gtol with barrier "
-    "parameter 3.2e-5 (also with barrier_tol 1e-10), leaving x within 3.3e-5 of x* "
-    "but both margins (3.5e-5, 6.5e-5) above the KKT check's active tolerance (1e-5), so no "
-    "multiplier is estimated"))
-
-
-@pytest.mark.parametrize("method", [
-    m if m != "trust-constr" else pytest.param(m, marks=O2_TRUST_CONSTR_XFAIL)
-    for m in O2_DRIVERS])
+@pytest.mark.parametrize("method", list(O2_DRIVERS))
 def test_o2_kkt_point_and_multipliers(method):
     r = o2(method)
     assert o2_ok(r, method), r
@@ -294,3 +285,188 @@ def test_derivative_free_success_after_failed_evaluations_is_not_converged():
     r = O.optimise(O.Problem(vs, lambda x: ((x[0] - 0.5) ** 2 + (x[1] - 0.5) ** 2, [])),
                    O.DriverOptions(method="SLSQP", tol=1e-12))
     assert run_status(r) == ("converged", None)
+
+
+# --- issue #216: the run status follows the KKT check ----------------------------------------
+def test_driver_success_with_kkt_not_satisfied_is_not_converged():
+    """COBYLA with tol 1e-2 reports success when its trust-region radius reaches 1e-2, here
+    1e-3 from the O2 optimum (1, 1): the KKT check is not satisfied (relative residual 0.50),
+    so the run is not ``converged``."""
+    from aeroforge.service.optimisations import run_status
+
+    r = O.optimise(o2_problem(), O.DriverOptions(method="COBYLA", tol=1e-2, maxiter=2000))
+    assert r["termination"]["success"] and r["evaluations"]["failed"] == 0, r["termination"]
+    x = np.array([v["value"] for v in r["optimum"]["variables"]])
+    assert np.max(np.abs(x - np.array(O2_X))) > 1e-4
+    assert r["kkt"]["status"] == "not_satisfied" and r["kkt"]["feasible"], r["kkt"]
+    status, reason = run_status(r)
+    assert status == "solver_stopped_kkt_not_satisfied", status
+    assert "relative stationarity residual" in reason, reason
+    # the same problem with tol 1e-4 reaches (1, 1) and the KKT check holds
+    r = O.optimise(o2_problem(), O.DriverOptions(method="COBYLA", tol=1e-4, maxiter=2000))
+    assert run_status(r) == ("converged", None)
+
+
+def test_driver_success_without_kkt_check_is_not_converged():
+    from aeroforge.service.optimisations import run_status
+
+    r = O.optimise(o2_problem(), O.DriverOptions(method="SLSQP", tol=1e-12, kkt_check=False))
+    assert r["termination"]["success"] and r["kkt"]["status"] == "not_checked"
+    status, reason = run_status(r)
+    assert status == "solver_stopped_kkt_not_checked" and "kkt_check is off" in reason
+
+
+def test_run_status_values_are_the_documented_enum():
+    from typing import get_args
+
+    from aeroforge.service.optimisations import run_status
+
+    assert O.RUN_STATUSES == get_args(O.RunStatus)
+    base = {"termination": {"stopped": None, "success": True}, "optimum": {},
+            "evaluations": {"failed": 0}}
+    cases = [
+        ({"kkt": {"status": "satisfied"}}, "converged"),
+        ({"kkt": {"status": "not_satisfied", "feasible": False}},
+         "solver_stopped_kkt_not_satisfied"),
+        ({"kkt": {"status": "not_checked", "reason": "x"}}, "solver_stopped_kkt_not_checked"),
+        ({"termination": {"stopped": None, "success": False}, "kkt": {"status": "satisfied"}},
+         "not_converged"),
+        ({"termination": {"stopped": "max_evaluations", "success": False}}, "stopped"),
+        ({"termination": {"stopped": "cancelled", "success": False}}, "cancelled"),
+    ]
+    for extra, want in cases:
+        assert run_status({**base, **extra})[0] == want, (extra, want)
+    assert {w for _, w in cases} == set(O.RUN_STATUSES)
+
+
+# --- issue #188: trust-constr runs to its barrier tolerance ----------------------------------
+def test_trust_constr_ends_on_xtol_with_the_barrier_below_tol():
+    """O2 with trust-constr (tol 1e-10): no gtol stop at barrier parameter 3.2e-5 (the strict
+    xfail this replaces); the run ends on xtol (status 2) with μ < 1e-10."""
+    r = O.optimise(o2_problem(), O2_DRIVERS["trust-constr"][0])
+    t = r["termination"]
+    assert t["status"] == 2 and t["success"], t
+    assert t["barrier_parameter"] < t["barrier_tol"] == 1e-10, t
+    r = O.optimise(o2_problem(), O.DriverOptions(method="trust-constr", maxiter=2000))
+    assert r["termination"]["barrier_tol"] == O.TRUST_CONSTR_DEFAULT_TOL == 1e-8
+
+
+@pytest.mark.parametrize(("violation", "success"), [(1e-12, True), (1e-6, False)])
+def test_trust_constr_status_4_uses_tol_for_the_violation(monkeypatch, violation, success):
+    """With gtol = 0, SciPy marks any constraint violation > 0 as status 4 (failure); the
+    driver applies SciPy's test with tol instead (1e-10 here)."""
+    import scipy.optimize as so
+    from scipy.optimize import OptimizeResult
+
+    def fake(fun, z0, **kw):
+        assert kw["options"]["gtol"] == 0.0
+        fun(z0)
+        return OptimizeResult(x=np.asarray(z0), success=False, status=4, nit=1,
+                              message="Constraint violation exceeds 'gtol'",
+                              constr_violation=violation, barrier_parameter=1e-11)
+
+    monkeypatch.setattr(so, "minimize", fake)
+    r = O.optimise(o2_problem(), O.DriverOptions(method="trust-constr", tol=1e-10))
+    assert r["termination"]["success"] is success
+    msg = r["termination"]["message"]
+    assert "tol 1e-10" in msg and "gtol'" not in msg, msg  # SciPy's text names gtol (0 here)
+    assert ("is within tol" if success else "exceeds tol") in msg, msg
+
+
+# --- review of PR #221: defaults, limits named in status_reason, cancellation in the KKT check
+def test_method_default_limits():
+    assert O.DriverOptions().iteration_limit == 100
+    assert O.DriverOptions().evaluation_limit == 1000
+    tc = O.DriverOptions(method="trust-constr")
+    assert (tc.iteration_limit, tc.evaluation_limit) == O.DEFAULT_LIMITS["trust-constr"] == (
+        1000, 10_000)
+    assert O.DriverOptions(method="trust-constr", maxiter=7, max_evaluations=9).iteration_limit == 7
+
+
+def _rosen_n(x: np.ndarray) -> tuple[float, list[float]]:
+    return float(np.sum(100 * (x[1:] - x[:-1] ** 2) ** 2 + (1 - x[:-1]) ** 2)), []
+
+
+def _qp12(x: np.ndarray) -> tuple[float, list[float]]:
+    return float(np.sum((x - np.arange(1, 13)) ** 2)), [float(np.sum(x))]
+
+
+@pytest.mark.parametrize(("name", "vs", "f", "cons", "xstar", "fstar"), [
+    # extended Rosenbrock, n = 10: minimum 0 at (1, …, 1)
+    ("rosen10", [O.Variable(f"x{i}", -2.0, 2.0, -1.2 if i % 2 == 0 else 1.0) for i in range(10)],
+     _rosen_n, [], np.ones(10), 0.0),
+    # Σ(xᵢ − i)², Σx ≤ 30, n = 12: projection onto the half-space, xᵢ = i − (78 − 30)/12 =
+    # i − 4 (inside the bounds), f* = 12·4² = 192, multiplier 2·4 = 8
+    ("qp12", [O.Variable(f"x{i}", -20.0, 20.0, 0.0) for i in range(12)], _qp12,
+     [O.ConstraintSpec("s", "<=", 30.0)], np.arange(1, 13) - 4.0, 192.0),
+])
+def test_trust_constr_converges_at_defaults_with_many_variables(name, vs, f, cons, xstar, fstar):
+    """trust-constr with every option at its default (maxiter 1000, max_evaluations 10 000,
+    tol unset) on 10 and 12 variables reaches the closed-form optimum with the KKT check
+    satisfied (measured: rosen10 267 iterations and 6531 evaluations, qp12 49 and 900)."""
+    from aeroforge.service.optimisations import run_status
+
+    r = O.optimise(O.Problem(vs, f, cons), O.DriverOptions(method="trust-constr"))
+    assert run_status(r) == ("converged", None), (r["termination"], r["kkt"])
+    x = np.array([v["value"] for v in r["optimum"]["variables"]])
+    assert np.max(np.abs(x - xstar)) <= 1e-5, x
+    assert abs(r["optimum"]["objective"]["value"] - fstar) <= 1e-8 * max(1.0, fstar)
+    if cons:
+        assert abs(r["kkt"]["multipliers"]["s"] - 8.0) <= 1e-4 * 8.0, r["kkt"]["multipliers"]
+
+
+@pytest.mark.parametrize(("method", "maxiter", "what"), [
+    ("SLSQP", 2, "maxiter = 2 iterations"), ("trust-constr", 3, "maxiter = 3 iterations"),
+    ("COBYLA", 5, "maxiter = 5 function evaluations"),
+    ("differential_evolution", 2, "maxiter = 2 iterations")])
+def test_status_reason_names_the_iteration_limit(method, maxiter, what):
+    from aeroforge.service.optimisations import run_status
+
+    r = O.optimise(o2_problem(), O.DriverOptions(method=method, maxiter=maxiter,
+                                                 max_evaluations=100_000))
+    assert r["termination"]["maxiter_reached"] and r["termination"]["maxiter"] == maxiter
+    status, reason = run_status(r)
+    assert status == "not_converged" and what in reason, (status, reason)
+
+
+def test_status_reason_names_the_budget_and_failed_evaluations():
+    from aeroforge.service.optimisations import run_status
+
+    r = O.optimise(o2_problem(), O.DriverOptions(method="SLSQP", max_evaluations=4))
+    assert run_status(r) == ("stopped", "the evaluation budget was reached (max_evaluations = 4)")
+
+    def ev(x):
+        if x[0] > 0.5:
+            raise O.EvaluationError("model invalid")
+        return (x[0] - 1) ** 2, []
+
+    r = O.optimise(O.Problem([O.Variable("x", 0.0, 1.0, 0.2)], ev), O.DriverOptions())
+    status, reason = run_status(r)
+    assert status == "stopped" and "an evaluation failed" in reason
+
+
+def test_cancelled_during_the_kkt_check_is_cancelled():
+    """A cancel that arrives during the KKT check (after the driver finished) makes the run
+    ``cancelled``, as the job is, not ``solver_stopped_kkt_not_checked``."""
+    from aeroforge.service.optimisations import run_status
+
+    # COBYLA computes no gradients, so the KKT check evaluates points of its own
+    opts = O.DriverOptions(method="COBYLA", tol=1e-4, maxiter=2000)
+    full = O.optimise(o2_problem(), opts)
+    n_kkt = full["evaluations"]["kkt"]
+    assert n_kkt > 0
+    first_kkt = full["evaluations"]["total"] - n_kkt + 1  # the check runs after the driver
+    calls = []
+
+    def check():
+        calls.append(1)
+        if len(calls) >= first_kkt:
+            O.stop("cancelled")
+
+    pr = o2_problem()
+    pr.check = check
+    r = O.optimise(pr, opts)
+    assert r["evaluations"]["kkt"] == 0 and r["evaluations"]["driver"] > 0
+    assert r["termination"]["stopped"] == "cancelled" and not r["termination"]["success"]
+    assert r["kkt"]["status"] == "not_checked"
+    assert run_status(r) == ("cancelled", "the run was cancelled")

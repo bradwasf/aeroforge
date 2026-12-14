@@ -11,9 +11,9 @@ Definition (stored at ``<project>/optimisations/<id>/definition.json``)::
      "objective": {"output": "sizing.aircraft_power_loading", "sense": "minimize"},
      "constraints": [{"output": "sizing.aircraft_wing_loading", "comparator": "<=",
                       "bound": "1100 Pa"}],
-     "driver": {"method": "SLSQP", "maxiter": 100},
+     "driver": {"method": "SLSQP", "maxiter": 100},            # default: by method
      "finite_difference": {"scheme": "central"},
-     "max_evaluations": 1000}
+     "max_evaluations": 1000}                                   # default: by method
 
 * Design variables are numeric model fields (JSON pointers); bounds and initial values take
   units and must have the field's dimension.
@@ -39,6 +39,7 @@ Definition (stored at ``<project>/optimisations/<id>/definition.json``)::
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -114,7 +115,9 @@ class OptConstraint(_M):
 
 class Driver(_M):
     method: Literal["SLSQP", "trust-constr", "COBYLA", "differential_evolution"] = "SLSQP"
-    maxiter: int = Field(default=100, ge=1, le=100_000)
+    maxiter: int | None = Field(default=None, ge=1, le=100_000)
+    """Default by method (``optimiser.DEFAULT_LIMITS``: 100; trust-constr 1000), filled in
+    when the definition is stored."""
     tol: float | None = Field(default=None, gt=0, lt=1)
     popsize: int = Field(default=15, ge=4, le=200)
     """differential_evolution population multiplier."""
@@ -122,6 +125,12 @@ class Driver(_M):
     """differential_evolution random stream."""
     rhobeg: float = Field(default=0.1, gt=0, le=1)
     """COBYLA initial trust radius in normalised variables (fraction of each range)."""
+
+    @model_validator(mode="after")
+    def _limits(self) -> Driver:
+        if self.maxiter is None:
+            self.maxiter = O.DEFAULT_LIMITS[self.method][0]
+        return self
 
 
 class FiniteDifference(_M):
@@ -139,7 +148,9 @@ class OptimisationDefinition(_M):
     constraints: list[OptConstraint] = Field(default_factory=list, max_length=100)
     driver: Driver = Field(default_factory=Driver)
     finite_difference: FiniteDifference = Field(default_factory=FiniteDifference)
-    max_evaluations: int = Field(default=1000, ge=1, le=MAX_EVALUATIONS)
+    max_evaluations: int | None = Field(default=None, ge=1, le=MAX_EVALUATIONS)
+    """Default by method (``optimiser.DEFAULT_LIMITS``: 1000; trust-constr 10 000), filled in
+    when the definition is stored."""
     constraint_tolerance: float = Field(default=1e-6, gt=0, lt=1)
     kkt_check: bool = True
     kkt_tolerance: float = Field(default=1e-4, gt=0, lt=1)
@@ -151,7 +162,15 @@ class OptimisationDefinition(_M):
         paths = [v.path for v in self.design_variables]
         if len(set(paths)) != len(paths):
             raise ValueError("a design variable path is listed twice")
+        if self.max_evaluations is None:
+            self.max_evaluations = O.DEFAULT_LIMITS[self.driver.method][1]
         return self
+
+    @property
+    def evaluation_budget(self) -> int:
+        """``max_evaluations``, filled in from the method's default when not given."""
+        return (self.max_evaluations if self.max_evaluations is not None
+                else O.DEFAULT_LIMITS[self.driver.method][1])
 
 
 def _dir(svc: AeroForgeService, project_id: str) -> Any:
@@ -285,9 +304,14 @@ def list_all(svc: AeroForgeService, project_id: str) -> list[dict[str, Any]]:
             doc = json.loads(read_shared(x / "definition.json"))
             res = x / "results.json"
             status = json.loads(read_shared(res)).get("status") if res.is_file() else None
+            # a value this version does not define (another version wrote it, or the file was
+            # edited) is listed as "unknown" with the stored value, never passed on unchecked
+            stored = None
+            if status is not None and status not in O.RUN_STATUSES:
+                status, stored = "unknown", str(status)[:200]
             out.append({"id": x.name, "name": doc["name"], "revision": doc["revision"],
                         "method": doc["driver"]["method"], "has_results": res.is_file(),
-                        "status": status})
+                        "status": status, "stored_status": stored})
     return out
 
 
@@ -296,7 +320,7 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
         quota: AgentQuota | None = None) -> dict[str, Any]:
     d, path = _load(svc, project_id, opt_id)
     if quota is not None:  # an agent's compute quota (issue #96), before anything runs
-        quota.check_evaluations(d.max_evaluations)
+        quota.check_evaluations(d.evaluation_budget)
     p = svc._open(project_id)
     base, built, variables, cons, obj_unit = _resolve(svc, p, d)
     targets = sorted({d.objective.output.split(".")[0]}
@@ -343,7 +367,7 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
                 graph[rep.outcomes[node]] = graph.get(rep.outcomes[node], 0) + 1
             last.update({"result_keys": keys, "provenance": prov})
             count[0] += 1
-            job.progress.update({"evaluations": count[0], "max": d.max_evaluations})
+            job.progress.update({"evaluations": count[0], "max": d.evaluation_budget})
             emit("optimisation.evaluation", {"optimisation": opt_id, "evaluation": count[0]})
             return vals[0], vals[1:]
 
@@ -366,7 +390,7 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
             max_evaluations=d.max_evaluations, constraint_tolerance=d.constraint_tolerance,
             kkt_check=d.kkt_check, kkt_tolerance=d.kkt_tolerance, popsize=d.driver.popsize,
             seed=d.driver.seed, rhobeg=d.driver.rhobeg)
-        job.progress.update({"evaluations": 0, "max": d.max_evaluations})
+        job.progress.update({"evaluations": 0, "max": d.evaluation_budget})
         out = O.optimise(problem, opts)
         status, reason = run_status(out)
         result = {
@@ -393,24 +417,59 @@ def run(svc: AeroForgeService, project_id: str, opt_id: str, actor: Actor, wait:
     return job.to_dict()
 
 
-def run_status(out: dict[str, Any]) -> tuple[str, str | None]:
-    """The run's status from the driver result, and why it differs from the driver's flag.
+def run_status(out: dict[str, Any]) -> tuple[O.RunStatus, str | None]:
+    """The run's status from the driver result and AeroForge's own KKT check, and why it
+    differs from the driver's flag.
+
+    ``converged`` needs both: the driver reported success and the KKT check of the final point
+    is ``satisfied``. A driver's success flag says only that its own stop test held, which can
+    happen away from a KKT point (COBYLA at its final trust-region radius on Hock–Schittkowski
+    76, issue #216), so a success with the KKT check ``not_satisfied`` or not run is reported
+    as ``solver_stopped_kkt_not_satisfied`` or ``solver_stopped_kkt_not_checked``. Every status
+    but ``converged`` comes with a reason; a run ended by ``maxiter`` or ``max_evaluations``
+    names that limit.
 
     A derivative-free driver treats a failed evaluation as +inf and may then report success
     at a point that is only the edge of the region it could evaluate, or with no optimum at
     all (PR #93 review): after any failed evaluation its success flag is not trusted."""
     term = out["termination"]
-    status = ("cancelled" if term["stopped"] == "cancelled" else
-              "stopped" if term["stopped"] else
-              "converged" if term["success"] else "not_converged")
+    if term["stopped"] == "cancelled":
+        return "cancelled", "the run was cancelled"
+    if term["stopped"] == "max_evaluations":
+        return "stopped", (f"the evaluation budget was reached (max_evaluations = "
+                           f"{out['evaluations'].get('max')})")
+    if term["stopped"] == "evaluation_failed":
+        return "stopped", ("an evaluation failed, and a gradient driver cannot continue past a "
+                           "point it cannot differentiate; see the history")
+    if term["stopped"]:
+        return "stopped", f"the run stopped: {term['stopped']}"
+    if not term["success"]:
+        if term.get("maxiter_reached"):
+            what = "function evaluations" if term.get("driver") == "COBYLA" else "iterations"
+            return "not_converged", (
+                f"the driver's iteration limit was reached (maxiter = {term.get('maxiter')} "
+                f"{what}): {term.get('message', '')}")
+        return "not_converged", f"the driver stopped without success: {term.get('message', '')}"
     n_failed = int(out["evaluations"].get("failed", 0))
-    if status == "converged" and out.get("optimum") is None:
+    if out.get("optimum") is None:
         return "not_converged", "the driver reported success without an optimum"
-    if status == "converged" and n_failed:
+    if n_failed:
         return "not_converged", (
             f"{n_failed} evaluation(s) failed, so the driver's success flag is not trusted; "
             "see the KKT check and the history")
-    return status, None
+    kkt = out.get("kkt") or {}
+    if kkt.get("status") == "satisfied":
+        return "converged", None
+    if kkt.get("status") == "not_satisfied":
+        why = ("the final point is infeasible" if not kkt.get("feasible") else
+               f"relative stationarity residual {kkt.get('relative_residual', math.nan):.3g} > "
+               f"tolerance {kkt.get('tolerance', math.nan):g}")
+        return "solver_stopped_kkt_not_satisfied", (
+            f"the driver reported success, but the KKT check is not satisfied ({why}): the "
+            "point is where the driver's stop test held, not a verified optimum")
+    return "solver_stopped_kkt_not_checked", (
+        f"the driver reported success, but the KKT check did not run "
+        f"({kkt.get('reason', 'no reason given')}): optimality is not verified")
 
 
 def propose(svc: AeroForgeService, project_id: str, opt_id: str, *, by: Any,
