@@ -547,14 +547,14 @@ package_licence_files). Re-review on any version change (`pinned`).
 package_notices = ["matplotlib/mpl-data/fonts/pdfcorefonts/readme.txt"]
 wheels = [
   # The inventoried wheel (no `record`: the runtime build removes files by design)
-  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "2a8285cea8ef4d92aa041d1c33788bcae82248503300f93f1ca2136b9049452f" },
+  { tag = "cp313-cp313-macosx_11_0_arm64", sha256 = "2a8285cea8ef4d92aa041d1c33788bcae82248503300f93f1ca2136b9049452f", record = "40cd3a000306da7b9baba07220bcd7c20b44556f317794cd3e04fb65b403c0c9" },
   # Linux aarch64 (linux-arm64 installers), reviewed 2026-12-12 in the runtime built in
   # aeroforge-desktop-linux-test:22.04: the same files as the macOS wheel (RECORD compared)
   # except that it has no _macosx backend; the same dist-info LICENSE and mpl-data licence files;
   # its 8 extension modules NEED only glibc, libstdc++ and libgcc_s (readelf -d), and ft2font
   # carries FreeType 2.14.3 compiled in (ft2font.__freetype_version__ 2.14.3, build type
   # 'local'; [[copyleft]] election for this tag). fonts/afm is excluded as on macOS.
-  { tag = "cp313-cp313-manylinux_2_26_aarch64", sha256 = "af2661f6ac6bbd1d081996f54fdd9385715c625ace8cec0869055c0cfbf38981" },
+  { tag = "cp313-cp313-manylinux_2_26_aarch64", sha256 = "af2661f6ac6bbd1d081996f54fdd9385715c625ace8cec0869055c0cfbf38981", record = "4184dadd907bcce975b6c27d08c99175b544fa2e7ba0cc8bd61cb0f62209a21d" },
   # win_amd64 and Linux x86_64 (manylinux2014/manylinux_2_17), inventoried 2026-12-13 from the
   # locked wheels (sha256 checked, read as data only): every file is byte-identical (RECORD sha256)
   # to the macOS wheel's but the 8 extension modules (the _macosx backend is absent) and the
@@ -565,8 +565,8 @@ wheels = [
   # wheel ships none of them). FreeType is compiled into ft2font from the sdist's
   # subprojects/freetype2.wrap (2.14.3), as for the other wheels; test_bundle_exclusions E3 reads
   # ft2font.__freetype_version__ on each platform it runs on. fonts/afm is excluded as on macOS.
-  { tag = "cp313-cp313-win_amd64", sha256 = "bc067c462a86f0e57bf52fc6e058d90171a5420007dac00c46e90153050c69a7" },
-  { tag = "cp313-cp313-manylinux_2_17_x86_64", sha256 = "1944895967f87c84c9b4bad29a707b31f5b36df4a3a2339ea1f8ea3ce5105539" },
+  { tag = "cp313-cp313-win_amd64", sha256 = "bc067c462a86f0e57bf52fc6e058d90171a5420007dac00c46e90153050c69a7", record = "18d1febd25b5ed8ab5f1c454661c3167eb209582d3a278cbc171ba01962eab0b" },
+  { tag = "cp313-cp313-manylinux_2_17_x86_64", sha256 = "1944895967f87c84c9b4bad29a707b31f5b36df4a3a2339ea1f8ea3ce5105539", record = "4d8cf305f5a74106eacf90c40f6fde6c59f62d2b7d12a8bc0c2549c62830fa4d" },
 ]
 bundle_exclude = [
   { path = "matplotlib/mpl-data/fonts/afm/", reason = "41 Adobe AFM metric files (p*.afm) with 'All Rights Reserved' and no permission text in the wheel or the sdist, and 5 AMS Computer Modern AFMs whose notice matplotlib files under BaKoMa; read only by the PostScript backend with ps.useafm = True, which AeroForge never enables (SVG reports)" },
@@ -799,7 +799,8 @@ built against the MIT casadi/mockups stubs). blockSQP has no licence text in the
 REDISTRIBUTABLE with notices (all under include/licenses/, quoted by the installer notices):
 HiGHS 1.13.1 MIT (vendored AMD BSD-3, METIS 5 Apache-2.0, pdqsort Zlib, rcm/zstr/filereaderlp
 MIT), OSQP 1.0.0 + QDLDL Apache-2.0 (AMD BSD-3), ProxSuite 0.7.2 BSD-2 (cereal BSD-3; Eigen 3.4.0
-templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2, DAQP MIT, HPIPM/BLASFEO
+templates MPL-2.0, text from Eigen's COPYING.MPL2), PIQP 0.6.3 BSD-2 except the modified
+SuiteSparse LDL (LGPL-2.1-or-later, offered), DAQP MIT, HPIPM/BLASFEO
 BSD-2, trlib MIT, SuperSCS MIT, qpOASES LGPL-2.1 (permits GPL-2.0-or-later), SUNDIALS BSD-3,
 CSparse LGPL-2.1-or-later, tinyxml2 Zlib-style, ghc MIT, libzip BSD-3, zlib, bzip2 BSD-style,
 ONNX/abseil Apache-2.0, protobuf BSD-3, utf8_range MIT, LaceModelica MIT, ANTLR4 runtime BSD-3,
@@ -830,7 +831,7 @@ notices = ["licenses/texts/llvm-libcxx-LICENSE.TXT", "licenses/texts/eigen-3.4.0
 wheels = [
   # The inventoried wheel (no `record`: the runtime build removes files, so the installed
   # RECORD no longer matches the upstream one by design; the tag + uv.lock hash pin the review)
-  { tag = "cp311-abi3-macosx_11_0_arm64", sha256 = "7bd66af729e7984789142888607acfbdc1fe12f034a46b249faee3cffe759c1d" },
+  { tag = "cp311-abi3-macosx_11_0_arm64", sha256 = "7bd66af729e7984789142888607acfbdc1fe12f034a46b249faee3cffe759c1d", record = "3296f6009a8c77da707486be5e26e0322345865ec9c8c21d3a37a6a2ab42335f" },
   # Linux aarch64 (linux-arm64 installers), inventoried 2026-12-12 in the runtime built in
   # aeroforge-desktop-linux-test:22.04: every ELF file with readelf -d (SONAME, NEEDED, RUNPATH)
   # and nm -C, every text under include/licenses/ compared with the macOS wheel's. The casadi
@@ -846,7 +847,7 @@ wheels = [
   # include/uno/ and cmake/fatrop/ have the macOS paths, so bundle_exclude removes them; the
   # shared libraries have other names and are excluded by platform_bundle_exclude below. The
   # copyleft object code that stays is covered by the [[copyleft]] entries for this tag.
-  { tag = "cp311-abi3-manylinux_2_28_aarch64", sha256 = "7fd78bd8285ad0e75c0fdb7d5c66407976dd5abceefaec03e7174cd504b48e0e" },
+  { tag = "cp311-abi3-manylinux_2_28_aarch64", sha256 = "7fd78bd8285ad0e75c0fdb7d5c66407976dd5abceefaec03e7174cd504b48e0e", record = "9a5d24d1eb3dfb2f28aae6e842c2ada60effcef1368913afbd3b8889c27ddac5" },
   # Linux x86_64, inventoried 2026-12-13 from the two locked wheels (downloaded from the uv.lock
   # URLs into an empty directory, sha256 checked, read as data only, never installed or run):
   # every file listed by RECORD, every ELF file with llvm-readelf -d (NEEDED) and llvm-nm, every
@@ -870,8 +871,8 @@ wheels = [
   # for that work: libhighs carries the vendored AMD and pdqsort code (nm), but these wheels lack
   # the include/licenses/highs-external/extern/{amd,pdqsort} texts that the macOS wheel of the same
   # HiGHS 1.13.1 ships, and the CSparse text (also missing on Linux aarch64).
-  { tag = "cp311-abi3-manylinux_2_28_x86_64", sha256 = "118df1a9ae944a80989849ea5cfa76c20b28e95d6f568c9f989e8c16a66ab1db" },
-  { tag = "cp311-abi3-manylinux2014_x86_64", sha256 = "e7565f06da49f5d097c57eba0f1f53b86242dd6c876c5aea5193f03364a02a14" },
+  { tag = "cp311-abi3-manylinux_2_28_x86_64", sha256 = "118df1a9ae944a80989849ea5cfa76c20b28e95d6f568c9f989e8c16a66ab1db", record = "1455e0d53cefd5625677a783682d91cb90f880d9a29e4f7d1f3d702a33f6411c" },
+  { tag = "cp311-abi3-manylinux2014_x86_64", sha256 = "e7565f06da49f5d097c57eba0f1f53b86242dd6c876c5aea5193f03364a02a14", record = "307108bfb1b7517bc901fa655768f8891babd6662da91bbfee2e8004dfcf96a2" },
   # NOT covered, needs-review (no entry, so the audit reports it and no exclusion applies):
   # win_amd64 (sha256 337365cf...c221), an MXE cross build (x86_64-w64-mingw32.shared.posix, GCC
   # 11.2.0, mingw-w64 v9.0.0, from the strings of its DLLs). Every DLL, libcasadi.dll and

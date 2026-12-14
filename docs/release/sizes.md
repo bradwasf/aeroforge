@@ -113,7 +113,12 @@ Never modified: AeroForge itself, licence and notice files (any `LICENSE*`, `COP
 file or `licenses/` directory), and the packages whose licence review is pinned to the reviewed
 wheel's `RECORD` (cadquery-ocp and vtk, which the component `cad` ships unmodified), because the
 audit requires their installed files to match. casadi and matplotlib are pinned to their reviewed
-wheels by tag only, because the policy's own exclusions modify them.
+wheels' `RECORD` too, with the rows of the policy's own `bundle_exclude` paths left out (issue
+#94), so they are not modified beyond those exclusions either. Since then the bundle keeps
+matplotlib's test suite (2,257,957 bytes of sources, plus their bytecode) and the type stubs of
+matplotlib (392,123 bytes) and casadi (2 files, 0.2 MiB), about 2.7 MiB of files that the
+measurements above count as removed (measured in the locked wheels' installed files with
+`dev_file_rule`; the runtime was not rebuilt to re-measure).
 Every removal from a third-party package is listed in `RUNTIME.json`, in the installer's
 `THIRD_PARTY_NOTICES.md` ("Modifications of third-party packages", "Files left out of the Python
 distribution") and in the SBOM (`pedigree`).

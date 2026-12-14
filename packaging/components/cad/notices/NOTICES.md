@@ -56,8 +56,8 @@ downloaded over HTTPS and checked against the SHA-256 below at build time:
 
 | archive | SHA-256 | what it is |
 |---|---|---|
-| `OCCT-V8_0_1.tar.gz` | `0d6913eae4bcc09a3653ceced6dda1aec11c35a1513d4c06762c9b002092c68a` | OCCT tag V8_0_1 (the build checked out this tag; it includes the build patch `switch-vtk-freetype-cmake-order.patch`) |
-| `ocp-build-system-v8.0.1.1.0.tar.gz` | `582c2bac5576663f7f2c19b523503bca03c4bee384839d96f885aa2836d30584` | the CadQuery build scripts that produced the wheel |
+| `OCCT-V8_0_1.tar.gz` | `0d6913eae4bcc09a3653ceced6dda1aec11c35a1513d4c06762c9b002092c68a` | OCCT tag V8_0_1 (the build checked out this tag and applied the patch below) |
+| `ocp-build-system-v8.0.1.1.0.tar.gz` | `582c2bac5576663f7f2c19b523503bca03c4bee384839d96f885aa2836d30584` | the CadQuery build scripts that produced the wheel, with the OCCT build patch they applied (`patches/occt-8.0.1/switch-vtk-freetype-cmake-order.patch`) |
 | `FreeImage3180.zip` | `f41379682f9ada94ea7b34fe86bf9ee00935a3147be41b6569c9605a53e438fd` | FreeImage 3.18.0 |
 | `freeimage-3.18.0-h87663b4_25.conda` | `3223ff0cb9719748f86b1d5644fb60302a9d8c656b568b0821bba673f1eaae65` | the conda-forge build whose binary the wheel bundles; `info/recipe/` holds its build script and 8 patches |
 | `LibRaw-0.22.2-github.tar.gz` (GitHub tag archive 0.22.2) | `627928088300ecde6ca91ffd202e189203f04ad61ad12f0fe9dc57b9a7a0fb3c` | LibRaw 0.22.2 |

@@ -692,12 +692,12 @@ def test_wheel_hash_must_be_the_locked_wheel_of_that_tag(policy: la.Policy) -> N
 
 
 def test_every_real_wheel_pin_carries_a_record_digest(policy: la.Policy) -> None:
-    """A wheel pin compares the installed files with the reviewed wheel's RECORD, except for a
-    package the policy itself requires bundles to modify (`bundle_exclude`): there the build
-    removes files by design, so only the tag and the uv.lock hash can pin the review."""
+    """A wheel pin compares the installed files with the reviewed wheel's RECORD. A package the
+    policy requires bundles to modify (`bundle_exclude`) is no exception (issue #94 item 9):
+    its digest leaves out the excluded paths, which the bundle removes with their RECORD rows."""
     for o in policy.overrides:
         for w in o.wheels:
-            assert "record" in w or o.bundle_exclude, (o.name, w["tag"])
+            assert "record" in w, (o.name, w["tag"])
 
 
 def _make_wheel(tmp: Path, files: dict[str, bytes]) -> Path:
@@ -781,6 +781,81 @@ def test_installed_files_are_compared_with_the_reviewed_wheel(
     v = la.judge("python", "some-pkg", "1.0", la.Detection("Apache-2.0", "metadata", []), p, True,
                  ["cp313-cp313-macosx_11_0_arm64"])  # fmt: skip
     assert v.status == la.NEEDS_REVIEW and not v.acknowledged
+
+
+def test_a_bundle_exclude_package_keeps_its_record_pin_in_the_bundle(
+    policy: la.Policy,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """Issue #94 item 9: the `record` digest of a package with `bundle_exclude` paths is that
+    of its RECORD without them, so one pin holds for the reviewed wheel, a pip installation
+    (excluded files still present) and the bundle (removed with their RECORD rows by
+    build_runtime.strip_policy_exclusions); any other change still fails."""
+    import importlib.metadata as im
+    import importlib.util
+
+    files = {
+        "some_pkg/__init__.py": b"",
+        "some_pkg/.dylibs/libfoo.1.dylib": b"\x00native",
+        "some_pkg/nonfree/libbar.dylib": b"\x00not redistributable",
+        "some_pkg/nonfree/bar.h": b"/* bar */",
+        "some_pkg-1.0.dist-info/METADATA": b"Metadata-Version: 2.1\nName: Some_Pkg\n"
+        b"Version: 1.0\nLicense-Expression: Apache-2.0\nLicense: a field whose text has a\n"
+        b"        Name: line in it\n",
+        "some_pkg-1.0.dist-info/WHEEL": b"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n"
+        b"Tag: cp313-cp313-macosx_11_0_arm64\n",
+    }
+    whl = _make_wheel(tmp_path, files)
+    excl = {"bundle_exclude": [{"path": "some_pkg/nonfree/", "reason": "not redistributable"}]}
+    p0 = _policy_with(policy, **_WHEELED, **excl)
+    assert la.wheel_tags_of(whl) == ("Some_Pkg", "1.0", ["cp313-cp313-macosx_11_0_arm64"])
+    digest, left_out = la.policy_wheel_record_digest(whl, p0)
+    assert left_out == ["some_pkg/nonfree/"]
+    assert digest == la.wheel_record_digest(whl, left_out) != la.wheel_record_digest(whl)
+    p = _policy_with(
+        policy, **excl, **{**_WHEELED, "wheels": [{**_WHEELED["wheels"][0], "record": digest}]}
+    )
+
+    def audit(site: Path) -> dict:
+        di = site / "some_pkg-1.0.dist-info"
+        rep = la.audit_environment(p, ROOT, distributions=[im.PathDistribution(di)])
+        return next(x for x in rep["packages"] if x["name"] == "Some_Pkg")
+
+    spec = importlib.util.spec_from_file_location(
+        "build_runtime", ROOT / "desktop/scripts/build_runtime.py"
+    )
+    br = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(br)
+
+    pip = _install(whl, tmp_path / "pip").parent
+    bundle = _install(whl, tmp_path / "bundle").parent
+    done = br.strip_policy_exclusions(bundle, p)
+    assert [d["removed"] for d in done] == ["some_pkg/nonfree/"]
+    assert not (bundle / "some_pkg/nonfree").exists()
+    for site in (pip, bundle):
+        got = audit(site)
+        assert (got["status"], got["acknowledged"]) == (la.ACCEPTED_WITH_CONDITIONS, True), site
+        assert any("1 bundle_exclude path(s) of the policy left out" in r for r in got["reasons"])
+    # a changed kept file, an added file, or a changed excluded file that is still present
+    # (its RECORD row then no longer matches the file) are still caught
+    for case in ("changed", "extra", "excluded-changed"):
+        site = tmp_path / case
+        _install(whl, site)
+        if case == "changed":
+            (site / "some_pkg/.dylibs/libfoo.1.dylib").write_bytes(b"\x01native")
+        elif case == "extra":
+            (site / "some_pkg/.dylibs/libbaz.dylib").write_bytes(b"x")
+        else:
+            (site / "some_pkg/nonfree/libbar.dylib").write_bytes(b"\x01not redistributable")
+        got = audit(site)
+        assert got["status"] == la.NEEDS_REVIEW and not got["acknowledged"], case
+    # the CLI prints the policy digest of the wheel
+    monkeypatch.setattr(la.Policy, "load", classmethod(lambda cls, path=None: p0))
+    assert la.main(["--wheel-record", str(whl)]) == 0
+    out, err = capsys.readouterr()
+    assert out.strip() == digest and "1 bundle_exclude path(s)" in err
 
 
 # ------------------------------------------- installed files: links and bytecode (R4-L1)

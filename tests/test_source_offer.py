@@ -211,9 +211,13 @@ def test_s1_matplotlib_freetype_is_elected_ftl_in_the_installer(runtime):
     leaves = {lf.id for lf in la.leaves(la.parse_spdx(mpl.elected))}
     assert "FTL" in leaves and "GPL-2.0-or-later" not in leaves
     assert any(k.endswith("freetype-2.14.3-FTL.TXT") for k in mpl.licence_files)
-    # the audit's own election is unchanged (fragments re-judge it; see the policy note)
-    row = la.judge("python", "matplotlib", "3.11.2",
-                   la.Detection(None, "test", []), POLICY, True, ["cp313-cp313-macosx_11_0_arm64"])
+    # the audit's own election is unchanged (fragments re-judge it; see the policy note). The
+    # policy pins the wheel's RECORD, so the judge is given the files of the reviewed wheel.
+    tag = "cp313-cp313-macosx_11_0_arm64"
+    ov = POLICY.find_override("python", "matplotlib", "3.11.2")
+    (pin,) = [w for w in ov.wheels if w["tag"] == tag]
+    row = la.judge("python", "matplotlib", "3.11.2", la.Detection(None, "test", []), POLICY,
+                   True, [tag], la.RecordCheck(pin["record"], 1, []))
     assert "GPL-2.0-or-later" in row.elected
 
 

@@ -253,8 +253,9 @@ binaries.
 - *Corresponding source.* The component's `role: source` artifact is published next to the
   payload in the same signed index and fetched with `aeroforge components source cad`. It holds
   these archives, each downloaded over HTTPS and SHA-256-checked at build time:
-  - the OCCT 8.0.1 tag archive, which includes the build patch;
-  - the CadQuery ocp-build-system scripts;
+  - the OCCT 8.0.1 tag archive;
+  - the CadQuery ocp-build-system scripts, which hold the build patch applied to OCCT
+    (`patches/occt-8.0.1/switch-vtk-freetype-cmake-order.patch`);
   - FreeImage 3.18.0, LibRaw 0.22.2 (with its CMake files) and FreeType 2.12.1;
   - the conda-forge packages whose binaries the wheel bundles, whose `info/recipe/` holds the
     build scripts and patches;
@@ -312,7 +313,10 @@ What the wheel pin checks:
   is reported. A distribution installed more than once is a needs-review (only one copy is
   imported, depending on `sys.path`). Any mismatch is a needs-review that fails the audit. (An entry without `record` would be matched by tag only,
   and the report says so; `tests/test_license_audit.py` requires a `record` on every wheel in
-  the real policy.) Measured: cadquery-ocp 420 files in 0.22 s, vtk 583 files in 0.42 s.
+  the real policy.) For a package with `bundle_exclude` paths (casadi, matplotlib) the digest is
+  that of its `RECORD` without the rows under those paths, so the same pin holds for the reviewed
+  wheel, an ordinary installation and the bundle, which removes those files with their rows
+  (`license_audit.py --wheel-record WHEEL` prints it). Measured: cadquery-ocp 420 files in 0.22 s, vtk 583 files in 0.42 s.
 - *Not checked*: the sha256 of the wheel file itself, which an installed environment no
   longer has (uv verifies it against `uv.lock` when it installs); the `record` digest binds the
   installed files to the reviewed wheel's content instead. Files outside the package's own
