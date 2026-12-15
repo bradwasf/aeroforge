@@ -280,6 +280,7 @@ def test_timeout_and_cancellation_kill_the_run(tmp_path):
         execute(ADAPTER, ac, heavy, project_dir=tmp_path, cancel=tok)
 
 
+@needs_avl  # translate() needs the binary
 def test_model_form_check_without_the_isa(monkeypatch):
     """Without the 'aero' extra (Windows arm64) a run's Reynolds number is unknown: the
     model-form check says so and flags the outputs, as the code intends, instead of raising
