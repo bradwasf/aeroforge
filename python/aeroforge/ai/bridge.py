@@ -274,13 +274,13 @@ def read_bridge_file(path: str) -> tuple[str, str]:
     if os.name == "nt":
         from aeroforge.portable.winacl import check_private_fd
 
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
-        try:
-            check_private_fd(fd, "the bridge file")
-        except PermissionError:
-            os.close(fd)
-            raise SystemExit("aeroforge-mcp: bridge file must not be readable by others") from None
-        with os.fdopen(fd, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
+            try:
+                check_private_fd(f.fileno(), "the bridge file")
+            except PermissionError:
+                raise SystemExit(
+                    "aeroforge-mcp: bridge file must not be readable by others"
+                ) from None
             doc = json.load(f)
     else:
         st = os.stat(path)

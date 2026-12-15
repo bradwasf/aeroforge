@@ -205,11 +205,13 @@ def write_token_file(path: Path, token: str, *, private_dir: bool = True) -> Fil
     Windows (#215): the file is created with an owner-only DACL (``CreateFileW``, no reparse
     point followed), and a parent directory this call creates gets an owner-only DACL that
     the files in it inherit (:mod:`aeroforge.portable.winacl`); an existing parent is left
-    as it is. The new file's DACL is then checked as POSIX checks its mode.
+    unchanged. For a user-selected directory, check its owner and permissions before
+    replacing the old file (#271). Check the new file's DACL as POSIX checks its mode.
     """
     if os.name == "nt":
         from aeroforge.portable.winacl import (
             check_private_fd,
+            check_token_directory,
             create_private_dir,
             create_private_file,
         )
@@ -218,6 +220,8 @@ def write_token_file(path: Path, token: str, *, private_dir: bool = True) -> Fil
             path.parent.parent.mkdir(parents=True, exist_ok=True)
             with contextlib.suppress(FileExistsError):  # a concurrent creator made it
                 create_private_dir(path.parent)
+        if not private_dir:
+            check_token_directory(path.parent)
         path.unlink(missing_ok=True)
         fd = create_private_file(path)
     else:

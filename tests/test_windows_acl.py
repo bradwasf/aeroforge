@@ -165,3 +165,29 @@ def test_posix_private_file_and_dir_are_mode_0600_and_0700(tmp_path):
     with pytest.raises(FileExistsError):  # a planted link is never written through
         W.create_private_file(d / "link")
     assert not (d / "elsewhere").exists()
+
+
+@pytest.mark.parametrize("mask", [2, 4, 0x40, 0x10000, 0x40000, 0x80000, 0x10000000, 0x40000000])
+def test_token_directory_rejects_grants_to_modify_entries(monkeypatch, tmp_path, mask):
+    monkeypatch.setattr(W, "user_sids", lambda: {ME})
+    monkeypatch.setattr(W, "path_security", lambda p: (ME, [W.Ace(0, 0x10, mask, OTHER)]))
+    with pytest.raises(PermissionError, match="replace the token file"):
+        W.check_token_directory(tmp_path)
+
+
+@pytest.mark.parametrize("owner,aces", [(OTHER, []), (None, []), (ME, None),
+                                        (ME, [W.Ace(0, 0, FA, None)])])
+def test_token_directory_requires_trusted_owner_and_dacl(monkeypatch, tmp_path, owner, aces):
+    monkeypatch.setattr(W, "user_sids", lambda: {ME})
+    monkeypatch.setattr(W, "path_security", lambda p: (owner, aces))
+    with pytest.raises(PermissionError):
+        W.check_token_directory(tmp_path)
+
+
+@pytest.mark.parametrize("owner", [ME, W.SYSTEM, W.ADMINISTRATORS])
+def test_token_directory_allows_readers_and_trusted_writers(monkeypatch, tmp_path, owner):
+    aces = [W.Ace(0, 0, FA, sid) for sid in (ME, W.SYSTEM, W.ADMINISTRATORS, W.OWNER_RIGHTS)]
+    aces.extend([W.Ace(0, 0, READ | 0x20, USERS), W.Ace(0, 8, FA, OTHER), W.Ace(1, 0, FA, None)])
+    monkeypatch.setattr(W, "user_sids", lambda: {ME})
+    monkeypatch.setattr(W, "path_security", lambda p: (owner, aces))
+    W.check_token_directory(tmp_path)

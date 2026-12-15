@@ -57,9 +57,12 @@ The client refuses a file that others can access:
 `init-token` creates a missing directory for the file owner-only (0700 on POSIX); directories
 above it that it creates get your umask, as `mkdir -p` gives them. It leaves the mode of a
 `--token-file` directory that already exists alone. It refuses one that another user could
-replace the token file in: one that other users can write to without the sticky bit, or one
-owned by a user other than you and root (an owner can rename or delete entries whatever the
-mode). The default directory, `<state dir>/worker`, is AeroForge's own and is kept at 0700.
+replace the token file in. On POSIX this excludes directories writable by others without
+the sticky bit and directories owned by anyone except you or root. AeroForge keeps its own
+default directory `<state dir>/worker` at 0700 on POSIX. On Windows, the chosen directory
+must belong to you, SYSTEM or Administrators. Other accounts may read or traverse it but
+must have no grant to add entries, delete children or the directory, or change its owner or
+permissions. The check runs before removing any previous token file.
 
 ## What the worker checks before it runs anything
 

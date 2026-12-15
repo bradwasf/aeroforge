@@ -547,6 +547,17 @@ def test_token_file_is_created_owner_only_and_read_token_checks_its_dacl(tmp_pat
         read_token(47123, tmp_path / "state")
 
 
+def test_chosen_directory_is_checked_before_replacing_the_file(tmp_path):
+    from aeroforge.server.security import write_token_file
+
+    path = tmp_path / "chosen" / "tok"
+    write_token_file(path, "old", private_dir=False)
+    _grant(path.parent, "S-1-1-0", "W")
+    with pytest.raises(PermissionError, match="replace the token file"):
+        write_token_file(path, "new", private_dir=False)
+    assert path.read_bytes() == b"old\n"
+
+
 def test_bridge_and_worker_token_files_are_refused_when_everyone_may_read_them(tmp_path):
     import json
 

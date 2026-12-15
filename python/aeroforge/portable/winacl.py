@@ -45,6 +45,7 @@ __all__ = [
     "SYSTEM",
     "Ace",
     "check_private_fd",
+    "check_token_directory",
     "create_private_dir",
     "create_private_file",
     "file_security",
@@ -377,6 +378,28 @@ def path_security(path: Path | str) -> tuple[str | None, list[Ace] | None]:  # p
     return _security(
         ctypes, adv, k32, lambda *a: adv.GetNamedSecurityInfoW(name, _SE_FILE_OBJECT, *a)
     )
+
+
+def check_token_directory(path: Path) -> None:
+    """Refuse a user-selected directory where another account can replace the file."""
+    owner, aces = path_security(path)
+    trusted = user_sids() | {SYSTEM, ADMINISTRATORS}
+    if owner not in trusted:
+        raise PermissionError(f"{path} must belong to you, SYSTEM or Administrators")
+    # The same bits mean ADD_FILE / ADD_SUBDIRECTORY on a directory.
+    modify = (
+        FILE_WRITE_DATA | FILE_APPEND_DATA | 0x0040 | 0x0001_0000  # DELETE_CHILD, DELETE
+        | WRITE_DAC | WRITE_OWNER | GENERIC_ALL | GENERIC_WRITE
+    )
+    trusted.add(OWNER_RIGHTS)
+    if aces is None or any(
+        a.type in _ALLOWED and not a.flags & INHERIT_ONLY_ACE
+        and a.mask & modify and a.sid not in trusted
+        for a in aces
+    ):
+        raise PermissionError(
+            f"{path} is writable by other users who could replace the token file"
+        )
 
 
 def check_private_fd(fd: int, name: str, *, must_own: bool = False) -> None:
