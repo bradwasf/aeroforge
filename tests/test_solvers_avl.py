@@ -280,6 +280,24 @@ def test_timeout_and_cancellation_kill_the_run(tmp_path):
         execute(ADAPTER, ac, heavy, project_dir=tmp_path, cancel=tok)
 
 
+def test_model_form_check_without_the_isa(monkeypatch):
+    """Without the 'aero' extra (Windows arm64) a run's Reynolds number is unknown: the
+    model-form check says so and flags the outputs, as the code intends, instead of raising
+    ModuleNotFoundError out of normalize (the import of AeroSandbox happens inside
+    ``_asb.atmosphere``, past the ``ImportError`` guard around the module import)."""
+    import sys
+
+    from aeroforge.solvers.aero import avl
+
+    monkeypatch.setitem(sys.modules, "aerosandbox", None)  # `import aerosandbox` fails
+    case = ADAPTER.translate(rectangular_wing(), {
+        "conditions": [FlightCondition(velocity=30.0, alpha=R(2.0))] * 2, "mach": [0.0, 0.5]})
+    assert avl._reynolds(case) is None
+    assert avl.benchmark_point(case) == (None, "Reynolds number unknown (no ISA)")
+    flags, applicable = avl.model_form_flags(case, {"CL_alpha": 0.0})
+    assert applicable == [] and flags
+
+
 @needs_avl
 def test_mach_changes_lift_slope_by_prandtl_glauert_trend():
     # AVL applies the Prandtl–Glauert transformation; CL_α must increase with Mach.
