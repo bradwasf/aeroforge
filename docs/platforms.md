@@ -139,7 +139,9 @@ no Python port of a `.sh` file is needed.
 **On GitHub-hosted runners (Windows x64).** `.github/workflows/windows-tests.yml` runs
 `scripts/windows/run_tests.ps1` on `windows-latest`. GitHub Actions is used for this workflow
 only; it is read-only (`permissions: contents: read`), uses no secrets,
-pins every action to a commit SHA and uploads only the test logs and JUnit XML (kept 14 days).
+pins every action to a commit SHA and uploads only the test logs and JUnit XML (kept 14 days),
+plus, in the suite jobs, a minidump of each python.exe that crashed and cdb's summary of it:
+faulting module and native stack (`scripts/windows/crash_dumps.ps1`).
 It runs when a branch named `windows-ci/**` is pushed (the workflow file of that commit runs,
 no merge needed), or by hand once the file is on `main`:
 
