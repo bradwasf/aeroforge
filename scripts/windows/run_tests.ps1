@@ -24,7 +24,8 @@
        later (web/package.json "engines") with npm.
     2. GATE: the Windows-only tests (pytest -m windows_only, tests/test_windows_only.py).
        Fails if any test fails, errors or is SKIPPED, or if fewer than -MinWindowsTests ran.
-    3. GATE: the portable-code tests that also run on POSIX (Job Object fields and layouts,
+    3. GATE: with -ToolsDir, the AVL and XFOIL adapter tests (none may fail or skip for a
+       missing binary). Then the portable-code tests that also run on POSIX (Job Object fields and layouts,
        lock dispatch, process limits, parent watch, simulated-Windows imports), and the
        tests of files that processes replace while others read them (the result store,
        #163; the component store, #160 and #161).
@@ -32,8 +33,12 @@
        listed for triage (many POSIX-only tests are not yet marked); they make the exit
        code non-zero but do not stop the report.
 
-  No solver is used: there are no AVL or XFOIL builds for Windows yet. AEROFORGE_TOOLS_DIR
-  points at an empty folder so no solver is found, and solver tests skip with their reason.
+  Solvers: with -ToolsDir, AEROFORGE_TOOLS_DIR is that folder, which must hold bin\avl.exe and
+  bin\xfoil.exe built by scripts/build_avl.sh and scripts/build_xfoil.sh (in MSYS2; see
+  docs/platforms.md, "AVL and XFOIL on Windows"), and step 3 also runs the AVL and XFOIL
+  adapter tests as a gate. On Windows arm64 step 4 then runs with XFOIL only (most AVL tests
+  need the 'aero' extra, which cannot be installed there). Without it AEROFORGE_TOOLS_DIR
+  points at an empty folder, so no solver is found and the solver tests skip with their reason.
 
   Nothing is installed system-wide. Missing prerequisites are reported and the run stops.
   No network access is needed after step 1.
@@ -42,6 +47,11 @@
   Folder for logs and JUnit XML (default: .\windows-test-results\<UTC timestamp>).
 .PARAMETER SkipSuite
   Run steps 0-3 only.
+.PARAMETER ToolsDir
+  A tools folder with bin\avl.exe and bin\xfoil.exe (scripts/build_avl.sh and
+  scripts/build_xfoil.sh install there): the solver tests run against these builds, and the
+  AVL and XFOIL adapter tests become part of the step-3 gate. Default: none (an empty folder;
+  solver tests skip).
 .PARAMETER MinWindowsTests
   The number of tests tests/test_windows_only.py must run (default 16, its count when this
   script was written). Lower it only together with that file.
@@ -64,7 +74,8 @@ param(
   [int]$MinWindowsTests = 16,
   [int]$SuiteWorkers = 0,
   [switch]$SuiteOnly,
-  [string]$SuiteShard = ""
+  [string]$SuiteShard = "",
+  [string]$ToolsDir = ""
 )
 
 # "Continue", not "Stop": Windows PowerShell 5.1 turns a native command's stderr under 2>&1
@@ -132,6 +143,13 @@ function Read-JUnit([string]$path) {
     }
   }
   return $r
+}
+
+# The skip messages of a pytest JUnit file, one per skipped test.
+function Get-SkipMessages([string]$path) {
+  if (-not (Test-Path $path)) { return @() }
+  [xml]$x = Get-Content -Raw -Path $path
+  return @($x.SelectNodes("//testcase/skipped") | ForEach-Object { $_.GetAttribute("message") })
 }
 
 function Run-Pytest([string]$name, [string[]]$pytestArgs) {
@@ -214,9 +232,23 @@ if (-not $SkipSuite) {
   if ($npmCode -ne 0) { Note "npm ci failed (exit $npmCode): stopped"; exit 1 }
 }
 
-# no solver may be found: an empty tools folder
-$tools = Join-Path $OutDir "empty-tools"
-New-Item -ItemType Directory -Force -Path $tools | Out-Null
+# solvers: the given tools folder (AVL and XFOIL built for this machine), or an empty one so
+# that no solver is found
+if ($ToolsDir -ne "") {
+  if (-not (Test-Path $ToolsDir)) { Note "MISSING: -ToolsDir $ToolsDir"; exit 2 }
+  $tools = (Resolve-Path $ToolsDir).Path
+  foreach ($exe in @("avl.exe", "xfoil.exe")) {
+    if (-not (Test-Path (Join-Path $tools "bin\$exe"))) {
+      Note "MISSING: $tools\bin\$exe (scripts/build_avl.sh, scripts/build_xfoil.sh): stopped"
+      exit 2
+    }
+  }
+  Note ("solvers: AVL and XFOIL from {0}" -f $tools)
+} else {
+  $tools = Join-Path $OutDir "empty-tools"
+  New-Item -ItemType Directory -Force -Path $tools | Out-Null
+  Note "solvers: none (empty tools folder; solver tests skip)"
+}
 $env:AEROFORGE_TOOLS_DIR = $tools
 $env:PYTHONUTF8 = "1"
 
@@ -236,6 +268,20 @@ if (-not $SuiteOnly) {
   }
 
 # --- 3. GATE: portable-code tests --------------------------------------------------------------
+  # With -ToolsDir: the AVL and XFOIL adapter tests against the Windows builds (#169). None may
+  # fail, and none may skip because a binary is missing.
+  if ($ToolsDir -ne "") {
+    $sv = Run-Pytest "solvers" @("tests/test_solvers_avl.py", "tests/test_solvers_xfoil.py")
+    if ($null -eq $sv.junit -or $sv.code -ne 0 -or $sv.junit.failures -ne 0 -or $sv.junit.errors -ne 0) {
+      $failed += "solvers: failures"
+    }
+    $missing = @(Get-SkipMessages (Join-Path $OutDir "solvers.xml") |
+                 Where-Object { $_ -match "not built" })
+    if ($missing.Count -ne 0) {
+      $failed += "solvers: $($missing.Count) skipped for a missing binary"
+    }
+  }
+
   $p = Run-Pytest "portable" @(
     "tests/test_windows_portability.py", "tests/test_portable_limits.py",
     "tests/test_portable_locks.py", "tests/test_execution_limits.py",
@@ -280,31 +326,59 @@ if (-not $SuiteOnly) {
 
 # --- 4. REPORT: whole suite --------------------------------------------------------------------
 if (-not $SkipSuite) {
-  $m = "not slow and not network"
-  $targets = @("tests")
-  if ($shardN -gt 1) {
-    $root = (Get-Location).Path
-    $files = @(Get-ChildItem -Path tests -Recurse -File -Include "test_*.py", "verify_*.py" |
-               Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } |
-               ForEach-Object { $_.FullName.Substring($root.Length + 1) } | Sort-Object)
-    $targets = @()
-    for ($i = 0; $i -lt $files.Count; $i++) {
-      if (($i % $shardN) -eq ($shardK - 1)) { $targets += $files[$i] }
+  $previousTools = $env:AEROFORGE_TOOLS_DIR
+  $suiteTools = $null
+  try {
+    # Windows arm64 has no 'aero' extra (step 1), and most AVL tests take Mach and dynamic
+    # pressure from its ISA atmosphere: with AVL present they fail with "Mach needs the ISA speed
+    # of sound". There step 4 gets a tools folder with XFOIL only, so the AVL tests skip as they
+    # do without a build; step 3 has run the AVL adapter tests against the arm64 build. The
+    # folder is in the temporary directory, not in $OutDir, which the workflow uploads.
+    if ($ToolsDir -ne "" -and $osArch -eq "ARM64") {
+      $candidate = Join-Path ([System.IO.Path]::GetTempPath()) ("aeroforge-suite-" + [guid]::NewGuid())
+      # Take ownership only after exclusive creation succeeds (including on Windows PowerShell 5.1).
+      $suiteTools = (New-Item -ItemType Directory -Path $candidate -ErrorAction Stop).FullName
+      $bin = (New-Item -ItemType Directory -Path (Join-Path $suiteTools "bin") -ErrorAction Stop).FullName
+      Copy-Item -LiteralPath (Join-Path $tools "bin\xfoil.exe") -Destination $bin -ErrorAction Stop
+      # Keep the build record beside the executable when provided by the build.
+      $record = Join-Path $tools "bin\xfoil-build.txt"
+      if (Test-Path -LiteralPath $record -ErrorAction Stop) {
+        Copy-Item -LiteralPath $record -Destination $bin -ErrorAction Stop
+      }
+      $env:AEROFORGE_TOOLS_DIR = $suiteTools
+      Note "step 4 (Windows arm64, no 'aero' extra): XFOIL only from $suiteTools; AVL tests skip"
     }
-    Note ("suite shard {0}/{1}: {2} of {3} test files" -f $shardK, $shardN, $targets.Count, $files.Count)
-  }
-  if ($SuiteWorkers -gt 0) {
-    $s = Run-Pytest "suite" (@("-q", "-n", "$SuiteWorkers", "--dist", "loadfile",
-                               "-m", "$m and not serial") + $targets)
-    if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
-    $s = Run-Pytest "suite-serial" (@("-q", "-p", "no:xdist", "-m", "$m and serial") + $targets)
-    # exit status 5: no test selected (a shard without serial tests)
-    if ($s.code -ne 0 -and $s.code -ne 5) {
-      $failed += "suite-serial: failures (see suite-serial.log; triage, not a gate)"
+    $m = "not slow and not network"
+    $targets = @("tests")
+    if ($shardN -gt 1) {
+      $root = (Get-Location).Path
+      $files = @(Get-ChildItem -Path tests -Recurse -File -Include "test_*.py", "verify_*.py" |
+                 Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } |
+                 ForEach-Object { $_.FullName.Substring($root.Length + 1) } | Sort-Object)
+      $targets = @()
+      for ($i = 0; $i -lt $files.Count; $i++) {
+        if (($i % $shardN) -eq ($shardK - 1)) { $targets += $files[$i] }
+      }
+      Note ("suite shard {0}/{1}: {2} of {3} test files" -f $shardK, $shardN, $targets.Count, $files.Count)
     }
-  } else {
-    $s = Run-Pytest "suite" (@("-q", "-m", $m) + $targets)
-    if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+    if ($SuiteWorkers -gt 0) {
+      $s = Run-Pytest "suite" (@("-q", "-n", "$SuiteWorkers", "--dist", "loadfile",
+                                 "-m", "$m and not serial") + $targets)
+      if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+      $s = Run-Pytest "suite-serial" (@("-q", "-p", "no:xdist", "-m", "$m and serial") + $targets)
+      # exit status 5: no test selected (a shard without serial tests)
+      if ($s.code -ne 0 -and $s.code -ne 5) {
+        $failed += "suite-serial: failures (see suite-serial.log; triage, not a gate)"
+      }
+    } else {
+      $s = Run-Pytest "suite" (@("-q", "-m", $m) + $targets)
+      if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+    }
+  } finally {
+    $env:AEROFORGE_TOOLS_DIR = $previousTools
+    if ($null -ne $suiteTools) {
+      Remove-Item -LiteralPath $suiteTools -Recurse -Force -ErrorAction Stop
+    }
   }
 }
 

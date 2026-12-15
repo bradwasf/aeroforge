@@ -126,43 +126,50 @@ def test_bounded_text_keeps_head_and_tail_and_counts_the_rest():
     assert small.text() == "abcdef" and small.omitted == 0
 
 
-def test_byte_budget_stops_a_flooding_child_and_keeps_only_head_and_tail(tmp_path):
-    code = "import sys\nwhile True: sys.stdout.write('y' * 99 + '\\n')"
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_byte_budget_stops_a_flooding_child_and_keeps_only_head_and_tail(tmp_path, eol):
+    code = f"import sys\nwhile True: sys.stdout.buffer.write(b'y' * 99 + {eol.encode()!r})"
     r = run_subprocess([PY, "-I", "-c", code], cwd=tmp_path, limits=RunLimits(timeout_s=60),
                        output_limit=OutputLimit(max_bytes=5_000_000, head_bytes=1000,
                                                 tail_bytes=2000))
     assert r.output_stop == "max_bytes" and not r.timed_out
     assert r.stdout_bytes > 5_000_000
-    assert r.stdout.startswith("y" * 99 + "\n")  # the tail can end mid-line (killed)
+    assert r.stdout.startswith("y" * 99 + eol)  # the tail can end mid-line (killed)
     assert len(r.stdout) < 1000 + 2000 + 100  # head, marker, tail
     assert "bytes of output not kept" in r.stdout
     assert not (tmp_path / "stdout.txt").exists()  # nothing captured whole on disk
 
 
-def test_line_watch_stops_the_child_at_the_line(tmp_path):
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_line_watch_stops_the_child_at_the_line(tmp_path, eol):
     seen: list[str] = []
 
     def watch(line: str) -> bool:
         seen.append(line)
         return "NaN" in line
 
-    code = ("import sys\nfor i in range(10**8):\n"
+    code = (f"import sys\nsys.stdout.reconfigure(newline={eol!r})\nfor i in range(10**8):\n"
             "    print('ok', i) if i != 500 else print('x: NaN')\n")
     r = run_subprocess([PY, "-I", "-c", code], cwd=tmp_path, limits=RunLimits(timeout_s=60),
                        output_limit=OutputLimit(max_bytes=10**12, stop_on=watch))
     assert r.output_stop == "stop_on"
-    assert seen[:3] == ["ok 0", "ok 1", "ok 2"] and seen[500] == "x: NaN"
+    suffix = eol[:-1]  # the watcher splits on LF, preserving any preceding CR
+    assert seen[:3] == [f"ok {i}{suffix}" for i in range(3)]
+    assert seen[500] == "x: NaN" + suffix
     assert len(seen) == 501  # nothing is watched after the stop
     assert r.stdout_bytes < 10**8  # stopped long before the end
 
 
-def test_without_an_output_limit_capture_is_unchanged(tmp_path):
-    r = run_subprocess([PY, "-I", "-c", "print('hi')"], cwd=tmp_path)
-    assert r.stdout == "hi\n" and (tmp_path / "stdout.txt").read_text() == "hi\n"
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_without_an_output_limit_capture_is_unchanged(tmp_path, eol):
+    raw = ("hi" + eol).encode()
+    cmd = [PY, "-I", "-c", f"import sys; sys.stdout.buffer.write({raw!r})"]
+    r = run_subprocess(cmd, cwd=tmp_path)
+    # File capture uses universal newlines on read. The bounded pipe keeps raw CRLF.
+    assert r.stdout == "hi\n" and (tmp_path / "stdout.txt").read_bytes() == raw
     assert r.stdout_bytes is None and r.output_stop is None
-    r = run_subprocess([PY, "-I", "-c", "print('hi')"], cwd=tmp_path,
-                       output_limit=OutputLimit(max_bytes=100))
-    assert r.stdout == "hi\n" and r.stdout_bytes == 3 and r.output_stop is None
+    r = run_subprocess(cmd, cwd=tmp_path, output_limit=OutputLimit(max_bytes=100))
+    assert r.stdout == raw.decode() and r.stdout_bytes == len(raw) and r.output_stop is None
     assert r.returncode == 0
 
 

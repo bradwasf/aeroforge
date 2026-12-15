@@ -591,7 +591,9 @@ def test_c5b_scaled_path_passes_bit_identical_to_main() -> None:
     R = rng.standard_normal((K, n, m)) + 1j * rng.standard_normal((K, n, m))
     R = R * np.ldexp(1.0, rng.integers(-1000, 1001, (K, n, m)))
     _sprinkle_signed_zeros(rng, R)
-    with np.errstate(all="ignore"):
+    # This accuracy corpus needs hundreds of exact fallbacks in one call. Use
+    # the outer calculation budget so the per-call deadline does not test CPU speed.
+    with np.errstate(all="ignore"), fr.ex.budget():
         ref = _csolve_main(M, R)
         out = fr._csolve(M, R)
     # #124: main's bits where its result passes the componentwise test, else within it

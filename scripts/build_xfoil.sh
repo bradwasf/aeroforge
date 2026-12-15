@@ -27,12 +27,15 @@
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
 #
-# Windows (cross-platform support; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
-# "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
-# (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
-# <tools>/bin/xfoil.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA
-# defaults to -static (passed on the link line) so the .exe does not need the MinGW runtime
-# DLLs on PATH when Python starts it.
+# Windows: run this script from an MSYS2 shell. x64: "UCRT64", after
+# `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`. arm64: "CLANGARM64",
+# with FC=flang CC=clang, after `pacman -S --needed make tar patch
+# mingw-w64-clang-aarch64-flang mingw-w64-clang-aarch64-clang` (MSYS2 has no GNU Fortran for
+# Windows arm64). The binary is installed as <tools>/bin/xfoil.exe, which the adapter finds
+# through PATHEXT. On Windows LDFLAGS_EXTRA defaults to -static (passed on the link line) so the
+# .exe does not need the MinGW runtime DLLs on PATH when Python starts it. Both builds run in
+# .github/workflows/windows-tests.yml for the Windows solver tests (docs/platforms.md, "AVL and
+# XFOIL on Windows"); no Windows binary is published.
 set -euo pipefail
 
 VERSION="6.99"
@@ -53,7 +56,18 @@ CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+# GNU Fortran >= 10 rejects the sources' legacy argument-type mismatches unless given
+# -fallow-argument-mismatch; LLVM flang (MSYS2 CLANGARM64: there is no gfortran for Windows
+# arm64) has no such option.
+if "$FC" --version 2>/dev/null | head -n1 | grep -qi flang; then MISMATCH=""
+else MISMATCH="-fallow-argument-mismatch"; fi
 LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
+# flang follows Fortran 2018, where procedures are recursive by default, and keeps their local
+# arrays on the stack (GNU Fortran makes large ones static). A Windows program's main thread
+# gets a 1 MiB stack unless the executable asks for more; the flang AVL build overflowed it
+# (exit status 0xC00000FD, STATUS_STACK_OVERFLOW, on windows-11-arm). So a flang build for
+# Windows reserves 64 MiB (address space; pages are committed only as the stack grows).
+if [[ -n "$EXE" && -z "$MISMATCH" ]]; then LDFLAGS_EXTRA="$LDFLAGS_EXTRA -Wl,--stack,67108864"; fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -119,7 +133,9 @@ t0=$(date +%s)
 #    and Apple arm64 it only restates the default 64-bit ABI. The flags are therefore passed
 #    on the make command line (overriding the config, which is not edited) with -m64 kept on
 #    x86_64 only. Optimisation level and -fdefault-real-8 are identical on every platform.
-case "$(uname -m)" in x86_64|amd64|AMD64) MARCH="-m64";; *) MARCH="";; esac
+#    The target is the C compiler's (-dumpmachine), not `uname -m`: in MSYS2 on Windows arm64
+#    `uname -m` reports the x86_64 MSYS runtime, while clang there builds for aarch64.
+case "$("$CC" -dumpmachine 2>/dev/null || uname -m)" in x86_64*|amd64*|AMD64*) MARCH="-m64";; *) MARCH="";; esac
 PLT_FFLAGS="${MARCH:+$MARCH }-O2 -fdefault-real-8"
 PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
 ( cd "$src/plotlib"
@@ -131,7 +147,7 @@ PLT_CFLAGS="${MARCH:+$MARCH }-O2 -DUNDERSCORE -I/usr/X11/include"
 #    -fallow-argument-mismatch (passed through the Makefile's CHK hook).
 ( cd "$src/bin"
   make -j"$JOBS" -f Makefile_gfortran xfoil FC="$FC" CC="$CC" PLTLIB="$LDFLAGS_EXTRA" \
-       OSOBJ=frplot0.o CHK=-fallow-argument-mismatch INSTALLCMD=true )
+       OSOBJ=frplot0.o CHK="$MISMATCH" INSTALLCMD=true )
 t1=$(date +%s)
 
 install -m 0755 "$src/bin/xfoil$EXE" "$TOOLS/bin/xfoil$EXE"

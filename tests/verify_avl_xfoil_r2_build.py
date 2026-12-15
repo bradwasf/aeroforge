@@ -160,10 +160,15 @@ def test_windows_lookup_prefers_the_exe(monkeypatch, tmp_path):
 
 
 def test_windows_route_assumptions_are_documented():
-    # R2-8 (inspection): the scripts state that Windows is not exercised, and the MinGW build
-    # uses gfortranDP plotlib configs (config.make.mingwDP exists upstream but is not used).
+    # R2-8 (inspection): the scripts state where the Windows builds are exercised (the Windows
+    # test workflow, #169) and that no Windows binary is published, and the MinGW build uses
+    # gfortranDP plotlib configs (config.make.mingwDP exists upstream but is not used).
+    wf = (ROOT / ".github" / "workflows" / "windows-tests.yml").read_text()
     for s in ("build_avl.sh", "build_xfoil.sh"):
         t = (ROOT / "scripts" / s).read_text()
-        assert "not yet exercised on Windows" in t
+        assert "not yet exercised on Windows" not in t
+        assert "# .github/workflows/windows-tests.yml for the Windows solver tests" in t
+        assert "no Windows binary is published." in t
         assert "config.make.gfortranDP" in t
+        assert f"scripts/{s}" in wf
     assert os.path.exists(ROOT / ".gitattributes")

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from _bash import bash
+from _same_program import same_program
 
 from aeroforge.solvers import execute, execution
 from aeroforge.solvers.aero import avl
@@ -62,27 +63,48 @@ def test_w2_exe_found_before_the_bare_name(monkeypatch, tmp_path, pathext):
 
 
 # ============================================================================ W4
-def _plotlib_flags(machine: str) -> tuple[str, str]:
-    """Evaluate the script's MARCH/PLT_* lines with ``uname -m`` stubbed."""
+def _plotlib_flags(machine: str, target: str | None = None) -> tuple[str, str]:
+    """Evaluate the script's MARCH/PLT_* lines with ``uname -m`` stubbed to ``machine`` and the
+    C compiler's ``-dumpmachine`` to ``target`` (``None``: a compiler without that option)."""
     lines = [ln for ln in SCRIPT.splitlines()
-             if ln.startswith(("case \"$(uname -m)\"", "PLT_FFLAGS=", "PLT_CFLAGS="))]
+             if ln.startswith(("case \"$(\"$CC\" -dumpmachine", "PLT_FFLAGS=", "PLT_CFLAGS="))]
     assert len(lines) == 3, lines
-    prog = (f'uname() {{ echo "{machine}"; }}\n' + "\n".join(lines)
-            + '\nprintf "%s\\n%s\\n" "$PLT_FFLAGS" "$PLT_CFLAGS"\n')
+    cc = f'echo "{target}"' if target is not None else "return 1"
+    prog = (f'uname() {{ echo "{machine}"; }}\ncc_stub() {{ {cc}; }}\nCC=cc_stub\n'
+            + "\n".join(lines) + '\nprintf "%s\\n%s\\n" "$PLT_FFLAGS" "$PLT_CFLAGS"\n')
     out = subprocess.run([bash(), "-c", prog], capture_output=True, text=True, check=True)
     f, c = out.stdout.splitlines()
     return f, c
+
+
+def _assert_flags(f: str, c: str, m64: bool) -> None:
+    assert ("-m64" in f.split()) is m64 and ("-m64" in c.split()) is m64
+    # numerical flags identical on every architecture: upstream's without -m64
+    assert [t for t in f.split() if t != "-m64"] == ["-O2", "-fdefault-real-8"]
+    assert [t for t in c.split() if t != "-m64"] == ["-O2", "-DUNDERSCORE", "-I/usr/X11/include"]
+
+
+@pytest.mark.parametrize("target,m64", [
+    ("x86_64-pc-linux-gnu", True), ("x86_64-apple-darwin25.2.0", True),
+    ("x86_64-w64-mingw32", True), ("arm64-apple-darwin25.2.0", False),
+    ("aarch64-linux-gnu", False), ("aarch64-w64-windows-gnu", False),
+    ("i686-w64-mingw32", False)])
+def test_w4_m64_only_for_an_x86_64_compiler_target(target, m64):
+    # `uname -m` is stubbed to the other answer: the compiler's target decides
+    _assert_flags(*_plotlib_flags("aarch64" if m64 else "x86_64", target), m64)
+
+
+def test_w4_msys2_on_windows_arm64_gets_no_m64():
+    # MSYS2 on Windows arm64: the MSYS runtime is x86_64 (`uname -m`), clang builds for aarch64
+    _assert_flags(*_plotlib_flags("x86_64", "aarch64-w64-windows-gnu"), False)
 
 
 @pytest.mark.parametrize("machine,m64", [("x86_64", True), ("amd64", True), ("AMD64", True),
                                          ("arm64", False), ("aarch64", False),
                                          ("i686", False)])
 def test_w4_m64_only_on_x86_64(machine, m64):
-    f, c = _plotlib_flags(machine)
-    assert ("-m64" in f.split()) is m64 and ("-m64" in c.split()) is m64
-    # numerical flags identical on every architecture: upstream's without -m64
-    assert [t for t in f.split() if t != "-m64"] == ["-O2", "-fdefault-real-8"]
-    assert [t for t in c.split() if t != "-m64"] == ["-O2", "-DUNDERSCORE", "-I/usr/X11/include"]
+    # a compiler without -dumpmachine: `uname -m` decides, as before
+    _assert_flags(*_plotlib_flags(machine), m64)
 
 
 def test_w4_xfoil_program_flags_are_not_overridden():
@@ -152,9 +174,7 @@ def test_k1_aero_table_hash_changes_with_the_binary(monkeypatch, tmp_path):
               options={"nchord": 4, "nspan": 8})
     h1 = build_aero_table("avl", _one_wing(), **kw)["provenance"]["inputs_hash"]
     (tmp_path / "bin").mkdir()
-    wrapper = tmp_path / "bin" / "avl"
-    wrapper.write_text(f'#!/bin/sh\nexec "{real}" "$@"\n')
-    wrapper.chmod(0o755)
+    wrapper = same_program(real, tmp_path / "bin", "avl")
     monkeypatch.setenv("AEROFORGE_TOOLS_DIR", str(tmp_path))
     assert AvlAdapter().detect().location == str(wrapper)
     assert _sha(wrapper) != _sha(real)
@@ -194,10 +214,7 @@ def test_k1_no_graph_or_store_consumer_keys_avl_or_xfoil_yet():
 def _wrapper(tmp_path: Path, tag: str, target: str) -> Path:
     d = tmp_path / tag / "bin"
     d.mkdir(parents=True)
-    w = d / "avl"
-    w.write_text(f'#!/bin/sh\n# build {tag}\nexec "{target}" "$@"\n')
-    w.chmod(0o755)
-    return w
+    return same_program(target, d, "avl", tag)
 
 
 def test_r8_k1_same_banner_different_executables_get_different_keys(monkeypatch, tmp_path):

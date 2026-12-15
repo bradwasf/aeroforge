@@ -17,12 +17,15 @@
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
 #
-# Windows (cross-platform support; not yet exercised on Windows): run this script from an MSYS2 "UCRT64" or
-# "MINGW64" shell after `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`
-# (or the mingw-w64-x86_64-* equivalents). The build is the same; the binary is installed as
-# <tools>/bin/avl.exe, which the adapter finds through PATHEXT. On Windows LDFLAGS_EXTRA
-# defaults to -static (passed on the link line) so the .exe does not need the MinGW runtime
-# DLLs on PATH when Python starts it.
+# Windows: run this script from an MSYS2 shell. x64: "UCRT64", after
+# `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`. arm64: "CLANGARM64",
+# with FC=flang CC=clang, after `pacman -S --needed make tar patch
+# mingw-w64-clang-aarch64-flang mingw-w64-clang-aarch64-clang` (MSYS2 has no GNU Fortran for
+# Windows arm64). The binary is installed as <tools>/bin/avl.exe, which the adapter finds
+# through PATHEXT. On Windows LDFLAGS_EXTRA defaults to -static (passed on the link line) so the
+# .exe does not need the MinGW runtime DLLs on PATH when Python starts it. Both builds run in
+# .github/workflows/windows-tests.yml for the Windows solver tests (docs/platforms.md, "AVL and
+# XFOIL on Windows"); no Windows binary is published.
 set -euo pipefail
 
 VERSION="3.52"
@@ -37,7 +40,18 @@ CC="${CC:-$(command -v cc >/dev/null 2>&1 && echo cc || echo gcc)}"
 JOBS="${JOBS:-8}"
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS_EXTRA--static}";; esac
+# GNU Fortran >= 10 rejects the sources' legacy argument-type mismatches unless given
+# -fallow-argument-mismatch; LLVM flang (MSYS2 CLANGARM64: there is no gfortran for Windows
+# arm64) has no such option.
+if "$FC" --version 2>/dev/null | head -n1 | grep -qi flang; then MISMATCH=""
+else MISMATCH="-fallow-argument-mismatch"; fi
 LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
+# flang follows Fortran 2018, where procedures are recursive by default, and keeps their local
+# arrays on the stack (GNU Fortran makes large ones static). A Windows program's main thread
+# gets a 1 MiB stack unless the executable asks for more; the flang AVL build overflowed it
+# (exit status 0xC00000FD, STATUS_STACK_OVERFLOW, on windows-11-arm). So a flang build for
+# Windows reserves 64 MiB (address space; pages are committed only as the stack grows).
+if [[ -n "$EXE" && -z "$MISMATCH" ]]; then LDFLAGS_EXTRA="$LDFLAGS_EXTRA -Wl,--stack,67108864"; fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -61,7 +75,10 @@ fi
 build="$TOOLS/build/avl"
 rm -rf "$build"
 mkdir -p "$build"
-tar -xzf "$tgz" -C "$build"
+# The tarball holds one symbolic link, src/.#aero.f -> guppy@Harolds-MBP.home.19783: an
+# editor's lock file pointing nowhere. MSYS2 tar cannot create a link to a missing target and
+# fails, so it is left out (it is no source file).
+tar -xzf "$tgz" -C "$build" --exclude="$TOPDIR/src/.#*"
 src="$build/$TOPDIR"
 [[ -d "$src" ]] || { echo "unexpected tarball layout (no $TOPDIR)" >&2; exit 1; }
 
@@ -89,7 +106,7 @@ t0=$(date +%s)
 # 3) AVL. The Fortran module avl_heap_inc must exist before files that USE it compile; the
 #    upstream Makefile does not declare that dependency, so build it first, then in parallel.
 ( cd "$src/bin"
-  mk=(make -f Makefile.gfortranDP FC="$FC" PLTLIB="$LDFLAGS_EXTRA" )
+  mk=(make -f Makefile.gfortranDP FC="$FC" GFIX="$MISMATCH" PLTLIB="$LDFLAGS_EXTRA" )
   "${mk[@]}" avl_heap_inc.o avl_heap.o
   "${mk[@]}" -j"$JOBS" avl )
 t1=$(date +%s)

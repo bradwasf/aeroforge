@@ -22,15 +22,19 @@ and needs no administrator rights.
 - **macOS**: a Fortran compiler — `brew install gcc` (Homebrew), or any gfortran.
 - **Linux**: `gfortran` and `make` from your distribution (`sudo apt install gfortran make`,
   `sudo dnf install gcc-gfortran make`).
-- **Windows**: MSYS2 (https://www.msys2.org, per-user install possible). In a *UCRT64* shell:
-  `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`.
+- **Windows**: MSYS2 (https://www.msys2.org, per-user install possible).
+  - x64: in a *UCRT64* shell,
+    `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`.
+  - arm64: MSYS2 has no GNU Fortran for Windows arm64; use LLVM flang in a *CLANGARM64* shell:
+    `pacman -S --needed make tar patch mingw-w64-clang-aarch64-flang mingw-w64-clang-aarch64-clang`,
+    and run the scripts below with `FC=flang CC=clang` in front.
 
 And the AeroForge source of your version (the release's source archive, or `git clone` and
 `git checkout v<version>`).
 
 ## 2. Build into the tools folder
 
-In the source folder (macOS/Linux terminal, or the MSYS2 UCRT64 shell on Windows):
+In the source folder (macOS/Linux terminal, or the MSYS2 UCRT64 or CLANGARM64 shell on Windows):
 
 ```
 AEROFORGE_TOOLS_DIR="<your tools folder>" bash scripts/build_xfoil.sh
@@ -40,8 +44,9 @@ AEROFORGE_TOOLS_DIR="<your tools folder>" bash scripts/build_avl.sh
 The scripts download the official MIT tarballs, check their SHA-256, apply the project's patches
 (headless plotting) and install `bin/xfoil` and `bin/avl` (`.exe` on Windows) into the folder.
 Windows: in the MSYS2 shell, for example
-`AEROFORGE_TOOLS_DIR="$(cygpath -u "$APPDATA")/org.aeroforge.desktop/tools"`. (The Windows
-steps follow the build scripts' documented MSYS2 support; please report problems.)
+`AEROFORGE_TOOLS_DIR="$(cygpath -u "$APPDATA")/org.aeroforge.desktop/tools"`. These steps
+are the ones the Windows test workflow runs on x64 and arm64 before the solver tests
+(`docs/platforms.md`, "AVL and XFOIL on Windows").
 
 ## 3. Restart AeroForge
 

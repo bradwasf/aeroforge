@@ -2205,16 +2205,19 @@ def _section_shape(geom: AvlGeometry, sec: AvlSection) -> tuple[float, float, fl
 
 
 def _reynolds(case: AvlCase) -> np.ndarray | None:
-    """Reynolds number on the reference chord per condition (ISA), or None without the ISA."""
-    try:
-        from aeroforge.solvers.aero._asb import atmosphere
-    except ImportError:  # pragma: no cover - the aero extra provides it
-        return None
+    """Reynolds number on the reference chord per condition (ISA), or None without the ISA
+    (no 'aero' extra, as on Windows arm64). ``_asb.atmosphere`` imports AeroSandbox when it
+    is called, so the guard covers the calls, not only the import of ``_asb``."""
+    from aeroforge.solvers.aero._asb import atmosphere
+
     out = []
-    for fc in case.conditions:
-        at = atmosphere(fc.altitude, fc.delta_isa)
-        out.append(float(at.density()) * fc.velocity * case.geometry.reference.cbar
-                   / float(at.dynamic_viscosity()))
+    try:
+        for fc in case.conditions:
+            at = atmosphere(fc.altitude, fc.delta_isa)
+            out.append(float(at.density()) * fc.velocity * case.geometry.reference.cbar
+                       / float(at.dynamic_viscosity()))
+    except ImportError:
+        return None
     return np.array(out)
 
 
@@ -2243,7 +2246,7 @@ def benchmark_point(case: AvlCase) -> tuple[dict[str, np.ndarray] | None, str]:
     if float(f"{srf.cspace:.6g}") != 1.0 or float(f"{srf.sspace:.6g}") != 1.0:
         return None, f"lattice spacing Cspace {srf.cspace:g}, Sspace {srf.sspace:g} (compared: 1, 1)"
     re_ = _reynolds(case)
-    if re_ is None:  # pragma: no cover
+    if re_ is None:
         return None, "Reynolds number unknown (no ISA)"
     x_c4 = (t.le[0] + t.chord / 4) - (r.le[0] + r.chord / 4)
     one = np.ones(len(case.conditions))
@@ -3020,7 +3023,11 @@ def raise_for_subprocess(res: SubprocessResult, program: str, limits: RunLimits)
     if res.returncode != 0:
         sig = res.killed_by_signal
         hint = ""
-        if sig is not None and limits.cpu_seconds is not None:
+        if res.cpu_limit_hit:
+            # Windows: the Job Object's per-process CPU-time limit ended it (no signal there)
+            hint = (f" (RunLimits.cpu_seconds = {limits.cpu_seconds} s reached: the Job "
+                    "Object's per-process CPU-time limit ended the process)")
+        elif sig is not None and limits.cpu_seconds is not None:
             hint = (f" (killed by signal {sig}; RunLimits.cpu_seconds = {limits.cpu_seconds} s "
                     "may have been reached)")
         elif sig is not None:
