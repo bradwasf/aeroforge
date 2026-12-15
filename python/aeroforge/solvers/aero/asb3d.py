@@ -56,6 +56,7 @@ from aeroforge.solvers.base import (
     SolverInputError,
     ValidationStatus,
     check_domain,
+    check_settings_keys,
 )
 from aeroforge.solvers.execution import ExecutionContext
 
@@ -226,13 +227,8 @@ class _AsbAdapterBase:
             aircraft = model_view.get("aircraft")
             mref = model_view.get("moment_ref_struct")
         warnings: list[str] = []
-        unknown = sorted(str(k) for k in set(settings) - {*SETTINGS_KEYS, *AVL_SETTINGS})
-        if unknown:
-            opts = sorted(set(unknown) & {*self.default_options(), *_EXTRA_OPTIONS})
-            raise SolverInputError(
-                f"{self.manifest.id}: unknown setting(s) {unknown}; accepted: {sorted(SETTINGS_KEYS)}"
-                + (f" ({opts} {'is a solver option' if len(opts) == 1 else 'are solver options'}: "
-                   f"pass {'it' if len(opts) == 1 else 'them'} in settings['options'])" if opts else ""))
+        check_settings_keys(self.manifest.id, settings, SETTINGS_KEYS + AVL_SETTINGS,
+                            options=(*self.default_options(), *_EXTRA_OPTIONS))
         avl_settings = sorted(set(settings) & set(AVL_SETTINGS))
         if avl_settings:
             warnings.append(f"{self.manifest.id}: setting(s) {avl_settings} are AVL settings and "

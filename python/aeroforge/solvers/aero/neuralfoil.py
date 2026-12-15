@@ -37,6 +37,7 @@ from aeroforge.solvers.base import (
     SolverInputError,
     ValidationStatus,
     check_domain,
+    check_settings_keys,
 )
 from aeroforge.solvers.execution import ExecutionContext
 
@@ -270,6 +271,10 @@ class NeuralFoilAdapter:
         ``n_crit``, ``xtr_upper``, ``xtr_lower``, ``flap_deflection`` [rad],
         ``flap_hinge_x_over_c``, ``model_size``, ``include_360_deg_effects``, ``confidence_warn``.
         """
+        check_settings_keys(self.manifest.id, settings, (
+            "alpha", "reynolds", "mach", "n_crit", "xtr_upper", "xtr_lower", "model_size",
+            "flap_deflection", "flap_hinge_x_over_c", "include_360_deg_effects", "confidence_warn",
+        ))
         import aerosandbox as asb
 
         if not isinstance(model_view, Mapping):

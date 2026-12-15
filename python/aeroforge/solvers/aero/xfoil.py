@@ -80,6 +80,7 @@ from aeroforge.solvers.base import (
     SolverInputError,
     ValidationStatus,
     check_domain,
+    check_settings_keys,
 )
 from aeroforge.solvers.execution import (
     BoundedText,
@@ -798,6 +799,7 @@ class XfoilAdapter:
         (default 0), ``n_crit``, ``xtr_upper``, ``xtr_lower``, ``viscous``, ``npan``,
         ``bunching``, ``te_le_ratio``, ``iter``, ``retry``, ``retry_step_deg``,
         ``retry_fine_step_deg`` (second retry, 0 = none)."""
+        check_settings_keys(self.manifest.id, settings, ("alpha", "reynolds", "mach", *DEFAULTS))
         av = self.detect()
         if not av.available or av.location is None:
             raise SolverInputError(f"XFOIL unavailable: {av.reason}")

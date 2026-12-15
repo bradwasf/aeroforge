@@ -123,7 +123,8 @@ def build_aero_table(
     damping : bool
         Compute rate derivatives on the (α, Mach) grid at β = 0.
     options, steps :
-        Passed to the adapter (mesh / model size; finite-difference half-steps).
+        Mesh or model options and finite-difference half-steps. AVL computes its own
+        derivatives and rejects non-empty ``steps``.
     limits : RunLimits, optional
         ``timeout_s`` bounds the whole build (total budget shared by all adapter executions);
         CPU and memory limits apply to each execution. Default ``RunLimits()`` (600 s).
@@ -161,6 +162,8 @@ def build_aero_table(
     extrapolated: dict[str, Any] = {}
     limit_notes: list[str] = []
     is_avl = adapter_id == "avl"
+    if is_avl and steps:
+        raise SolverInputError("AVL computes its own derivatives and does not accept 'steps'")
     if is_avl and not isinstance(airplane, Aircraft):
         raise SolverInputError("AVL tables need a canonical aeroforge.model.Aircraft")
     if isinstance(airplane, Aircraft):
@@ -248,7 +251,7 @@ def build_aero_table(
                     f"aero table build exceeded its total wall-clock budget {limits.timeout_s} s")
             sub = replace(limits, timeout_s=remaining)
         if is_avl:  # AVL: drives controls by role (no surface list); no strip/hinge output
-            settings = {k: v for k, v in settings.items() if k != "control_surfaces"}
+            settings = {k: v for k, v in settings.items() if k not in ("control_surfaces", "steps")}
             settings = {**settings, "strips": False, "hinge_moments": False}
         out = execute(adapter, view, settings, limits=sub, cancel=cancel)
         for f in out.flags:

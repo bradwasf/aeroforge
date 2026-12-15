@@ -88,13 +88,18 @@ test that needs it is skipped with that reason.
   - `conditions`: `FlightCondition`s or dicts (as for the AeroSandbox adapters);
   - optional `mach` (otherwise V / a(h), ISA);
   - `controls`: {role, surface id, or `<id>:<channel>` for elevons/ruddervators: δ [rad]};
-  - `derivatives`, `strips`, `hinge_moments`;
+  - `derivatives`, `derivative_vars`, `strips`, `hinge_moments`;
   - `convergence`: `True` (default) runs the lattice-refinement study below; `False` skips it
     (the output is then flagged `avl.lattice_not_assessed`); a dict overrides the study
     tolerances `rel_tol` (0.01), `abs_floor` (1e-4), `xnp_tol_cbar` (0.01);
   - `options` (lattice): `nchord` 12, `cspace` 1 (cosine), `nspan` 24, `sspace` 1,
     `nspan_by_surface`, `vortex_core` (`None` = AVL's defaults; or (VRCOREC, VRCOREW), written
     as AVL's `CORE` keyword, range-checked against AVL's own clamps 0–5 and 0–10, aoper.f).
+
+AVL rejects unknown top-level settings with `SolverInputError` (#278). Put lattice
+parameters under `settings["options"]`, for example `{"options": {"nchord": 16}}`.
+AVL computes its own derivatives. Omit the finite-difference `steps` argument when
+calling `build_aero_table` with AVL.
 
 **Translation** (`aircraft_to_avl`):
 - Every wing becomes a `SURFACE`; mirrored wings use `YDUPLICATE 0`.
@@ -578,6 +583,9 @@ The regime of each row is checked on every run (`benchmark_point`).
   - paneling: `npan` (160, max 360 by `IQX`), `bunching` (1), `te_le_ratio` (0.15);
   - `retry` (True), `retry_step_deg` (0.25), `retry_fine_step_deg` (0.1; 0 = no second
     retry).
+
+XFOIL accepts these settings directly at the top level. An unknown key or a nested
+`options` mapping raises `SolverInputError` with the list of accepted keys (#278).
 
 **Execution.**
 - One process sweeps outward from the α closest to 0, then `INIT`s and sweeps the negative

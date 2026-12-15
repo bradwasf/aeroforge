@@ -26,6 +26,12 @@ from. See SOURCES.md.
 
 ## Methods (what each wrapped solver actually does)
 ### NeuralFoil (`neuralfoil`)
+
+Pass `alpha` [rad] and `reynolds` directly in `settings`. The optional keys are `mach`,
+`n_crit`, `xtr_upper`, `xtr_lower`, `model_size`, `flap_deflection` [rad],
+`flap_hinge_x_over_c`, `include_360_deg_effects` and `confidence_warn`.
+Unknown keys raise `SolverInputError` with the list of accepted keys (#278).
+
 Neural-network surrogate of XFoil trained on ~8 million XFoil runs (README), physics-informed
 architecture (Sharpe & Hansman, arXiv:2503.16323). The airfoil is re-fitted to 8+8 CST (Kulfan)
 weights plus leading-edge and TE-thickness parameters; inputs include sin 2α, cos α, ln Re,
