@@ -108,6 +108,7 @@ markers = [
   "slow: long-running validation (Monte Carlo, convergence studies)",
   "network: fetches third-party data at test time; skipped unless AEROFORGE_NETWORK_TESTS=1",
   "serial: observes repo- or machine-wide state; scripts/check.sh runs it alone after the parallel phase",
+  "xdist_group: group tests onto one pytest-xdist worker under --dist loadgroup",
   "windows_only: runs only on Windows (tests/test_windows_only.py); skipped elsewhere with a reason naming the VM plan (docs/platforms.md)",
 ]
 filterwarnings = [

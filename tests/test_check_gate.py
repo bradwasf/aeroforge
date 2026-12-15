@@ -77,7 +77,11 @@ def test_classify_docs_only_is_hygiene_only() -> None:
     assert not plan.fallback_full
     assert plan.lanes == frozenset({"hygiene"})
     assert plan.pytest_mode == "files"
-    assert set(plan.pytest_files) >= {"tests/test_public_text_hygiene.py", "tests/test_repo_hygiene.py"}
+    assert set(plan.pytest_files) >= {
+        "tests/test_public_text_hygiene.py",
+        "tests/test_repo_hygiene.py",
+        "tests/test_platform_minimums.py",
+    }
 
 
 @pytest.mark.parametrize(
@@ -112,6 +116,7 @@ def test_classify_web_only_scope() -> None:
     assert plan.include_web_api is True
     assert plan.pytest_mode == "files"
     assert "tests/verify_desktop_telemetry.py" in plan.pytest_files
+    assert "tests/test_settings_api.py" in plan.pytest_files
     assert any(p.startswith("tests/verify_web") for p in plan.pytest_files)
     assert "tests/test_units.py" not in plan.pytest_files
 
@@ -148,6 +153,19 @@ def test_classify_rust_and_python_and_single_test_file() -> None:
     assert not test_plan.fallback_full
     assert test_plan.pytest_mode == "files"
     assert "tests/test_units.py" in test_plan.pytest_files
+    assert test_plan.explicit_test_files == ("tests/test_units.py",)
+
+    # Mixed code + slow test edit retains explicit_test_files so modified slow cases still run.
+    mixed = cg.classify_changed_paths(
+        ["python/aeroforge/server/app.py", "tests/test_estimation_ins.py"], REPO
+    )
+    assert not mixed.fallback_full
+    assert mixed.pytest_mode == "not_slow"
+    assert mixed.explicit_test_files == ("tests/test_estimation_ins.py",)
+
+    # Helper-only module under tests/ with zero test definitions falls back to full DAG.
+    helper_plan = cg.classify_changed_paths(["tests/verify_geometry_r6_oracle.py"], REPO)
+    assert helper_plan.fallback_full
 
 
 def test_classify_empty_deleted_or_special_falls_back_to_full(tmp_path: Path) -> None:
@@ -284,6 +302,91 @@ def test_execute_dag_fail_fast_cancels_running_and_prefixes_spoofed_output(
     # Forwarded child output is prefixed so no line equals the authoritative completion string.
     assert "All checks passed." not in [line.strip() for line in out.splitlines()]
     assert any("| All checks passed." in line for line in out.splitlines())
+
+
+def test_execute_dag_unwritable_log_does_not_hang(tmp_path: Path) -> None:
+    """If opening a step's log fails, the worker still releases its slots and notifies waiters."""
+    (tmp_path / "bad_step.log").mkdir()  # directory blocks open(..., 'wb') and write_text()
+    steps = [
+        cg.Step(
+            id="bad_step",
+            label="unwritable log step",
+            slots=1,
+            cmd=[sys.executable, "-c", "print('hi')"],
+        ),
+        cg.Step(
+            id="downstream",
+            label="downstream",
+            deps=("bad_step",),
+            slots=1,
+            cmd=[sys.executable, "-c", "print('never')"],
+        ),
+    ]
+    t0 = time.monotonic()
+    ok, results = cg.execute_dag(steps, budget=2, run_dir=tmp_path, base_env=dict(os.environ), root=tmp_path)
+    assert not ok
+    assert time.monotonic() - t0 < 5.0
+    by_id = {r.step_id: r for r in results}
+    assert by_id["bad_step"].status == "failed"
+    assert by_id["downstream"].status == "cancelled"
+
+
+def test_terminate_process_group_kills_sigterm_ignoring_descendant(tmp_path: Path) -> None:
+    """A SIGTERM-ignoring grandchild whose leader exits immediately is still reaped."""
+    pid_file = tmp_path / "grandchild.pid"
+    script = (
+        "import os, signal, subprocess, sys, time\n"
+        "gc = subprocess.Popen([\n"
+        "    sys.executable, '-c',\n"
+        "    'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)',\n"
+        "])\n"
+        f"open({str(pid_file)!r}, 'w').write(str(gc.pid))\n"
+        "os._exit(0)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + 5.0
+    while not pid_file.is_file() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert pid_file.is_file()
+    gc_pid = int(pid_file.read_text().strip())
+    proc.wait(timeout=5.0)
+    # Leader is gone, grandchild is alive and ignoring SIGTERM.
+    os.kill(gc_pid, 0)
+
+    cg._terminate_process_group(proc, grace_s=0.3)
+
+    with pytest.raises(ProcessLookupError):
+        os.kill(gc_pid, 0)
+
+
+def test_single_process_no_xdist_strict_markers() -> None:
+    """AEROFORGE_PYTEST_WORKERS=0 runs `-p no:xdist` and must pass under `--strict-markers`."""
+    env = dict(os.environ)
+    for v in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"):
+        env.pop(v, None)
+    p = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-q",
+            "-p", "no:xdist",
+            "-p", "_gate_pytest_plugin",
+            "tests/test_check_gate.py",
+            "-k", "test_reorder_and_group_items_splits_stateless_and_groups_normal",
+        ],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "1 passed" in p.stdout
 
 
 # ======================================================================================

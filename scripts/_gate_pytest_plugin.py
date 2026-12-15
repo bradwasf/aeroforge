@@ -10,10 +10,11 @@ Responsibilities:
 2. Assign ``xdist_group`` markers for ``--dist loadgroup --no-loadscope-reorder``:
    - Every normal file is grouped into one ``file:<rel_path>`` work unit, preserving file-level
      ordering, module-scoped fixtures and ``@functools.cache`` reuse exactly like ``loadfile``.
-   - A small audited allowlist of stateless heavy parametrized files (:data:`ITEM_SPLIT_FILES`,
-     verified to have no module/class-scoped fixtures, no module-level caches and no cross-test
-     shared state) is left ungrouped so its independent cases fan out across all workers instead
-     of forming a 20-minute single-worker straggler.
+   - A small audited allowlist of heavy parametrized files (:data:`ITEM_SPLIT_FILES`) is left
+     ungrouped so independent cases fan out across workers instead of forming a 20-minute
+     single-worker straggler. None have module/class-scoped fixtures or cross-test order
+     dependencies; ``verify_airfoil_import.py`` has benign per-process counters and a small
+     read-only lookup cache that are safe to duplicate per worker.
    - Work units are stable-sorted by descending historical duration (LPT) while preserving
      intra-group test order. Every xdist worker reads the same immutable duration snapshot so all
      workers collect an identical item order.
@@ -35,8 +36,10 @@ from typing import Any
 
 import pytest
 
-# Audited stateless heavy test files whose independent cases may fan out across xdist workers
-# under ``--dist loadgroup`` (no module/class-scoped fixtures, no module caches, no shared state).
+# Audited heavy test files whose independent cases may fan out across xdist workers under
+# ``--dist loadgroup`` (no module/class-scoped fixtures and no cross-test ordering dependencies;
+# ``verify_airfoil_import.py`` carries benign per-process telemetry counters and a small read-only
+# cache that are safe to duplicate across workers with no correctness effect).
 ITEM_SPLIT_FILES: frozenset[str] = frozenset(
     {
         "tests/verify_geometry_r3_numerics.py",
@@ -361,6 +364,10 @@ class _GatePlugin:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    # Register xdist_group even when running with `-p no:xdist` under `--strict-markers`.
+    config.addinivalue_line(
+        "markers", "xdist_group(name): group tests on one xdist worker (--dist loadgroup)"
+    )
     if any(
         config.getoption(opt)
         for opt in (

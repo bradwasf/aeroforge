@@ -64,8 +64,9 @@ platform you ran it on.
 The gate coordinates concurrent lanes (`scripts/check_gate.py`) and runs pytest in parallel with
 [pytest-xdist](https://pytest-xdist.readthedocs.io/):
 
-- `AEROFORGE_CHECK_JOBS` caps the gate's total CPU budget across concurrent lanes (default
-  `min(16, max(4, ncpu - 2))`).
+- `AEROFORGE_CHECK_JOBS` caps the gate's scheduler admission budget across concurrent lanes
+  (default `min(16, max(4, ncpu - 2))`; note that test-owned solver subprocesses may still
+  exercise their own explicit parallelism).
 - `AEROFORGE_PYTEST_WORKERS` overrides the pytest worker count (default `min(12, max(1, 3*budget//4))`);
   `AEROFORGE_PYTEST_WORKERS=0` restores the single-process run.
 - Each normal test file runs as one `xdist_group` (`--dist loadgroup --no-loadscope-reorder`), so a

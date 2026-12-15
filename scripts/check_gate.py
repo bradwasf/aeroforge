@@ -17,6 +17,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import fnmatch
 import json
@@ -64,12 +65,14 @@ HYGIENE_TEST_FILES: tuple[str, ...] = (
     "tests/test_public_text_hygiene.py",
     "tests/test_repo_hygiene.py",
     "tests/test_no_config_file_instructions.py",
+    "tests/test_platform_minimums.py",
 )
 
 WEB_PYTHON_GLOBS: tuple[str, ...] = (
     "tests/test_web*.py",
     "tests/verify_web*.py",
     "tests/test_server*.py",
+    "tests/test_settings_api.py",
     "tests/verify_desktop_telemetry.py",
 )
 
@@ -208,6 +211,7 @@ class ChangedPlan:
     lanes: frozenset[str] = frozenset()
     pytest_mode: str = "none"  # "none" | "files" | "not_slow" | "full"
     pytest_files: tuple[str, ...] = ()
+    explicit_test_files: tuple[str, ...] = ()
     include_web_api: bool = False
 
 
@@ -231,11 +235,28 @@ def _resolve_test_globs(repo_root: Path, globs: Sequence[str]) -> list[str]:
     return sorted(found)
 
 
-def _is_collected_test_file(path: str) -> bool:
+def _is_collected_test_file(path: str, repo_root: Path) -> bool:
+    """True only for collected test modules that define at least one test function or class.
+
+    Helper-only modules under ``tests/`` (such as ``tests/verify_geometry_r6_oracle.py``) return
+    False so callers conservatively fall back to the full DAG rather than running zero tests.
+    """
     if not path.startswith("tests/") or not path.endswith(".py"):
         return False
     name = posixpath.basename(path)
-    return name.startswith(("test_", "verify_"))
+    if not name.startswith(("test_", "verify_")):
+        return False
+    full = repo_root / path
+    try:
+        tree = ast.parse(full.read_text(encoding="utf-8", errors="replace"), filename=path)
+    except (OSError, SyntaxError):
+        return False
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            return True
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            return True
+    return False
 
 
 def _is_rust_crate_source(path: str) -> bool:
@@ -271,14 +292,15 @@ def classify_changed_paths(
         )
 
     lanes: set[str] = {"hygiene"}
-    explicit_tests: set[str] = set()
+    selected_tests: set[str] = set()
+    changed_test_files: set[str] = set()
     pytest_mode = "files"
     include_web_api = False
 
     # Always include repository hygiene tests if present.
     for hf in HYGIENE_TEST_FILES:
         if (repo_root / hf).is_file():
-            explicit_tests.add(hf)
+            selected_tests.add(hf)
 
     for rel in cleaned:
         full = repo_root / rel
@@ -308,7 +330,7 @@ def classify_changed_paths(
                     fallback_full=True,
                     reason="web integration test glob resolved empty",
                 )
-            explicit_tests.update(web_tests)
+            selected_tests.update(web_tests)
             continue
 
         if _is_desktop_source(rel):
@@ -319,7 +341,7 @@ def classify_changed_paths(
                     fallback_full=True,
                     reason="desktop integration test glob resolved empty",
                 )
-            explicit_tests.update(desktop_tests)
+            selected_tests.update(desktop_tests)
             continue
 
         if _is_rust_crate_source(rel):
@@ -333,9 +355,10 @@ def classify_changed_paths(
             pytest_mode = "not_slow"
             continue
 
-        if _is_collected_test_file(rel):
+        if _is_collected_test_file(rel, repo_root):
             lanes.add("tests")
-            explicit_tests.add(rel)
+            selected_tests.add(rel)
+            changed_test_files.add(rel)
             continue
 
         return ChangedPlan(
@@ -348,7 +371,8 @@ def classify_changed_paths(
         reason=f"scoped to {len(cleaned)} changed file(s)",
         lanes=frozenset(lanes),
         pytest_mode=pytest_mode,
-        pytest_files=tuple(sorted(explicit_tests)) if pytest_mode == "files" else (),
+        pytest_files=tuple(sorted(selected_tests)) if pytest_mode == "files" else (),
+        explicit_test_files=tuple(sorted(changed_test_files)),
         include_web_api=include_web_api,
     )
 
@@ -470,27 +494,48 @@ class StepResult:
     log_path: Path
 
 
-def _terminate_process_group(proc: subprocess.Popen[Any]) -> None:
-    """Terminate a child's process group cleanly, escalating to SIGKILL after 5 s."""
-    if proc.poll() is not None:
+def _pgid_alive(pgid: int) -> bool:
+    """Return True while any process still belongs to process group *pgid*."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _terminate_process_group(proc: subprocess.Popen[Any], grace_s: float = 5.0) -> None:
+    """Terminate an entire child process group (including surviving descendants after leader exit)."""
+    pgid = proc.pid
+    if proc.poll() is not None and not _pgid_alive(pgid):
         return
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
     except OSError:
         with contextlib.suppress(OSError):
             proc.terminate()
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + grace_s
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
+        if proc.poll() is not None and not _pgid_alive(pgid):
             return
         time.sleep(0.05)
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
     except OSError:
         with contextlib.suppress(OSError):
             proc.kill()
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         proc.wait(timeout=5.0)
+    kill_deadline = time.monotonic() + 2.0
+    while time.monotonic() < kill_deadline and _pgid_alive(pgid):
+        time.sleep(0.02)
 
 
 class _ProcessRegistry:
@@ -551,6 +596,33 @@ def _run_subprocess(
         finally:
             registry.unregister(proc)
     return rc
+
+
+def _run_capture_subprocess(
+    cmd: Sequence[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    registry: _ProcessRegistry,
+) -> tuple[int, bytes, bytes]:
+    """Run a cancellable subprocess in its own process group and return ``(rc, stdout, stderr)``."""
+    if registry.cancelled.is_set():
+        return 130, b"", b"cancelled\n"
+    proc = subprocess.Popen(
+        list(cmd),
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    registry.register(proc)
+    try:
+        out, err = proc.communicate()
+        return proc.returncode, out, err
+    finally:
+        registry.unregister(proc)
 
 
 def _print_tail(log_path: Path, max_lines: int = 80) -> None:
@@ -614,6 +686,8 @@ def execute_dag(
         log_path = run_dir / f"{step.id.replace(':', '_').replace(' ', '_')}.log"
         t0 = time.monotonic()
         env = {**base_env, **step.extra_env}
+        rc = 1
+        internal_err: str | None = None
         try:
             if step.runner is not None:
                 rc = step.runner(run_dir, env, log_path, registry)
@@ -627,35 +701,43 @@ def execute_dag(
                 )
             else:
                 raise ValueError(f"step {step.id!r} has neither cmd nor runner")
-        except Exception as exc:  # pragma: no cover - defensive guard
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            log_path.write_text(f"internal error in step {step.id}: {exc!r}\n", encoding="utf-8")
+        except Exception as exc:
+            internal_err = f"internal error in step {step.id}: {exc!r}"
+            with contextlib.suppress(OSError):
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(f"{internal_err}\n", encoding="utf-8")
             rc = 1
-        elapsed = time.monotonic() - t0
-        ok = rc == 0 and not registry.cancelled.is_set()
-        status = "ok" if ok else ("cancelled" if registry.cancelled.is_set() else "failed")
-        res = StepResult(
-            step_id=step.id,
-            label=step.label,
-            status=status,
-            rc=rc,
-            duration_s=elapsed,
-            log_path=log_path,
-        )
-        with cond:
-            used_slots -= step.slots
-            if step.resource_lock is not None:
-                held_locks.discard(step.resource_lock)
-            results[step.id] = res
-            state[step.id] = "done" if ok else "failed"
-            if not ok:
-                failed = True
-                print(f"==> [FAIL {elapsed:6.1f}s] {step.label} (exit {rc}; log: {log_path})", flush=True)
-                _print_tail(log_path)
-                registry.cancel_all()
-            else:
-                print(f"==> [ok   {elapsed:6.1f}s] {step.label}", flush=True)
-            cond.notify_all()
+        finally:
+            elapsed = time.monotonic() - t0
+            ok = rc == 0 and not registry.cancelled.is_set()
+            status = "ok" if ok else ("cancelled" if registry.cancelled.is_set() else "failed")
+            res = StepResult(
+                step_id=step.id,
+                label=step.label,
+                status=status,
+                rc=rc,
+                duration_s=elapsed,
+                log_path=log_path,
+            )
+            with cond:
+                used_slots -= step.slots
+                if step.resource_lock is not None:
+                    held_locks.discard(step.resource_lock)
+                results[step.id] = res
+                state[step.id] = "done" if ok else "failed"
+                if not ok:
+                    failed = True
+                    print(
+                        f"==> [FAIL {elapsed:6.1f}s] {step.label} (exit {rc}; log: {log_path})",
+                        flush=True,
+                    )
+                    if internal_err is not None:
+                        print(f"  | {internal_err}", flush=True)
+                    _print_tail(log_path)
+                    registry.cancel_all()
+                else:
+                    print(f"==> [ok   {elapsed:6.1f}s] {step.label}", flush=True)
+                cond.notify_all()
 
     try:
         while True:
@@ -763,6 +845,7 @@ def _build_steps(
         want_pytest = True
         pytest_slow = True
         pytest_files: tuple[str, ...] = ()
+        extra_changed_slow_files: tuple[str, ...] = ()
     elif cfg.mode == "fast":
         want_rust = True
         want_desktop = has_desktop
@@ -775,6 +858,7 @@ def _build_steps(
         want_pytest = True
         pytest_slow = False
         pytest_files = ()
+        extra_changed_slow_files = ()
     else:
         assert changed_plan is not None
         lanes = changed_plan.lanes
@@ -789,6 +873,11 @@ def _build_steps(
         want_pytest = changed_plan.pytest_mode != "none"
         pytest_slow = changed_plan.pytest_mode in ("full", "files")
         pytest_files = changed_plan.pytest_files
+        extra_changed_slow_files = (
+            changed_plan.explicit_test_files
+            if changed_plan.pytest_mode == "not_slow" and changed_plan.explicit_test_files
+            else ()
+        )
 
     bg_cargo_slots = max(1, min(3, budget - workers)) if (want_pytest and workers > 0 and budget > workers) else min(4, budget)
     uv_sync_slots = min(8, budget)
@@ -823,7 +912,7 @@ def _build_steps(
             ],
             extra_env={
                 "PYTHONDONTWRITEBYTECODE": "1",
-                "RAYON_NUM_THREADS": str(min(2, budget)),
+                "RAYON_NUM_THREADS": "1",
             },
         )
     )
@@ -1077,25 +1166,23 @@ def _build_steps(
                     return 130
                 tk = Path(tempfile.mkdtemp(prefix="aeroforge-testkey-"))
                 try:
-                    key_proc = subprocess.run(
+                    krc, kout, kerr = _run_capture_subprocess(
                         [
                             "uv", "run", "--no-sync", "python",
                             "desktop/scripts/testkeys.py", "--dir", str(tk),
                         ],
                         cwd=root,
                         env=env,
-                        capture_output=True,
-                        text=True,
-                        check=False,
+                        registry=registry,
                     )
-                    if key_proc.returncode != 0:
+                    if krc != 0:
                         log_path.write_text(
-                            f"testkeys.py failed (exit {key_proc.returncode}):\n"
-                            f"{key_proc.stdout}\n{key_proc.stderr}\n",
+                            f"testkeys.py failed (exit {krc}):\n"
+                            f"{kout.decode('utf-8', 'replace')}\n{kerr.decode('utf-8', 'replace')}\n",
                             encoding="utf-8",
                         )
-                        return key_proc.returncode
-                    pubkey = key_proc.stdout.strip()
+                        return krc
+                    pubkey = kout.decode("utf-8", "replace").strip()
                     clippy_env = {**env, "AEROFORGE_TEST_UPDATER_PUBKEY": pubkey}
                     return _run_subprocess(
                         [
@@ -1154,20 +1241,19 @@ def _build_steps(
             if registry.cancelled.is_set():
                 return 130
             req_path = rdir / "requirements.txt"
-            export_proc = subprocess.run(
+            erc, eout, eerr = _run_capture_subprocess(
                 [
                     "uv", "export", "--locked", "--all-extras",
                     "--no-emit-project", "--format", "requirements-txt",
                 ],
                 cwd=root,
                 env=env,
-                capture_output=True,
-                check=False,
+                registry=registry,
             )
-            if export_proc.returncode != 0:
-                log_path.write_bytes(export_proc.stdout + export_proc.stderr)
-                return export_proc.returncode
-            req_path.write_bytes(export_proc.stdout)
+            if erc != 0:
+                log_path.write_bytes(eout + eerr)
+                return erc
+            req_path.write_bytes(eout)
             return _run_subprocess(
                 ["uv", "run", "--no-sync", "pip-audit", "-r", str(req_path), "--strict"],
                 cwd=root,
@@ -1331,6 +1417,36 @@ def _build_steps(
                     slots=budget,
                     priority=100,
                     runner=_run_pytest_serial,
+                    extra_env=PYTEST_THREAD_ENV,
+                )
+            )
+
+        if extra_changed_slow_files:
+            # In mixed --changed edits (code + test files), also run slow cases in explicitly
+            # modified test files so changed slow tests are never silently skipped.
+            slow_deps = tuple(s.id for s in steps)
+
+            def _run_changed_slow(
+                _rdir: Path, env: dict[str, str], log_path: Path, registry: _ProcessRegistry
+            ) -> int:
+                cmd = [
+                    "uv", "run", "--no-sync", "pytest", "-q",
+                    "-p", "no:xdist",
+                    "-p", "_gate_pytest_plugin",
+                    "-m", "slow",
+                    *extra_changed_slow_files,
+                ]
+                rc = _run_subprocess(cmd, cwd=root, env=env, log_file=log_path, registry=registry)
+                return 0 if rc == 5 else rc
+
+            steps.append(
+                Step(
+                    id="pytest_changed_slow",
+                    label="pytest (changed slow tests)",
+                    deps=slow_deps,
+                    slots=budget,
+                    priority=105,
+                    runner=_run_changed_slow,
                     extra_env=PYTEST_THREAD_ENV,
                 )
             )
