@@ -294,7 +294,9 @@ def half_wings():
     if not HAVE_AVL:
         pytest.skip("AVL binary not built")
     ail = {"ail": _cs("aileron", 0.25, 0.5, 1.0)}
-    return {s: solve(_aircraft({"w": _half(s, ail)}), alpha=3.0, beta=0.0) for s in (+1, -1)}
+    # β = 0 is the flight condition's own (fc); a top-level "beta" setting was never read by
+    # the adapter and is refused since unknown settings are (#278)
+    return {s: solve(_aircraft({"w": _half(s, ail)}), alpha=3.0) for s in (+1, -1)}
 
 
 @needs_avl
