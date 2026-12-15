@@ -109,6 +109,27 @@ uv run aeroforge init "Trainer" --model trainer.json                        # cr
 uv run aeroforge list
 ```
 
+### Try the bundled Navion
+
+In **New project**, enter a name and select **Navion · NASA reference aircraft**.
+The wind-tunnel option uses Shivers’ measured aileron response for the clean wing at
+low power. Clear it to compute aileron yaw with AVL alone. The model, measurements
+and source citations are available offline. Running the full example requires the
+`aero` extra and [AVL 3.52](docs/install/solvers.md).
+
+```sh
+aeroforge init navion --example navion
+aeroforge run navion
+aeroforge init independent --example navion-unassisted
+aeroforge run independent
+```
+
+This [experimental correction](docs/modules/yaw-transfer.md) is specific to the
+reference wing. Its [reading uncertainty](validation/reports/yaw-transfer.md)
+can change whether the yaw result falls within the reference band.
+
+### Open the web IDE
+
 Start the local service and open the web IDE:
 
 ```sh

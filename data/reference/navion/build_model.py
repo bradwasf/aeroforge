@@ -1,6 +1,6 @@
 """Build the canonical AeroForge model of the Navion (``navion.aircraft.json``).
 
-Run ``uv run python data/reference/navion/build_model.py`` to regenerate the JSON. The test
+Run ``uv run python data/reference/navion/build_model.py`` to regenerate the model and installed example. The test
 ``tests/test_m2_navion_slice.py::test_committed_model_is_the_builder_output`` checks that the
 committed file equals this script's output.
 
@@ -457,6 +457,18 @@ def main() -> None:
     load_aircraft(model)  # validates
     OUT.write_text(json.dumps(model, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {OUT}")
+
+    # Only the model, attribution and chart readings belong in the runtime.
+    # Keep comparison targets out of the solver package.
+    bundle = {
+        "generated_by": "data/reference/navion/build_model.py",
+        "sources": json.loads((HERE / "source-data.json").read_text(encoding="utf-8"))["sources"],
+        "shivers": json.loads((HERE / "shivers-aileron.json").read_text(encoding="utf-8")),
+        "model": model,
+    }
+    target = HERE.parents[2] / "python/aeroforge/reference/navion.json"
+    target.write_text(json.dumps(bundle, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {target}")
 
 
 if __name__ == "__main__":

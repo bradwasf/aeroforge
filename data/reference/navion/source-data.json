@@ -28,7 +28,7 @@
    "url": "https://ntrs.nasa.gov/citations/19700022370",
    "pdf_sha256": "cd00f966da4e01b7a89e93184b90ca0662702ec9b976978a29c84505fbddeec6",
    "accessed": "2026-12-10",
-   "note": "Report does not name the airplane; identification as Navion rests on Suit TN D-6643 reference 9 and matching geometry (NACA 4415R/6410R, 7.5 deg dihedral). Aerodynamic data are in figures only; not digitised here."
+   "note": "Report does not name the airplane; identification as Navion rests on Suit TN D-6643 reference 9 and matching geometry (NACA 4415R/6410R, 7.5 deg dihedral). See the separate shivers-aileron.json for readings of Figs. 12(a) and 26."
   }
  },
  "conflicts": [

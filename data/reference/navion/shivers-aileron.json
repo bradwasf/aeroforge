@@ -1,5 +1,6 @@
 {
   "source": "Shivers et al., NASA TN D-5857, Figs. 12(a) and 26, clean, low power",
+  "wing_sha256": "ba3435dfbd9a5f06bf0974b391d3fbb38c83706b398cc87495e3c7d57b77f6e1",
   "area_ft2": 180,
   "moment_z_ft": -1.0,
   "moment_fraction": 0.25,

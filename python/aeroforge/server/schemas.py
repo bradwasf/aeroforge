@@ -102,6 +102,9 @@ class CreateProject(BaseModel):
     id: str | None = Field(default=None, description="Project id; default: slug of name")
     model: dict[str, Any] | None = Field(default=None, description="Initial aircraft model")
     template: str | None = Field(default=None, description="Graph template name or 'auto'")
+    example: Literal["navion", "navion-unassisted"] | None = Field(
+        default=None, description="Built-in model and graph. Omit model and template."
+    )
     message: str = Field(default="initial model", min_length=1,
                          max_length=MAX_IMPORT_MESSAGE_CHARS)
 

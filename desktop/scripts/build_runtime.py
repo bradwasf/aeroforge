@@ -747,6 +747,8 @@ def main() -> int:
 
     # 5. smoke test the runtime exactly as the shell runs it (isolated mode, no bytecode writes)
     run([str(py), "-I", "-B", "-c", "import aeroforge, aeroforge.server.app, aeroforge.project.datastore;"
+         " from aeroforge.reference.navion import shivers_aileron;"
+         " shivers_aileron();"
          " print('aeroforge', aeroforge.__version__)"])
     pkgs = json.loads(run([str(py), "-I", "-c", "import importlib.metadata as m, json; print(json.dumps("
                            "[{'name': d.metadata['Name'], 'version': d.version} for d in m.distributions()]))"],

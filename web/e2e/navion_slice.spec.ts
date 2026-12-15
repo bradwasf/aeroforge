@@ -104,3 +104,28 @@ test('Navion slice: create → 3-D view → run → edit → incremental re-run 
   await page.getByTestId('generate-report').click();
   await expect(page.getByTestId('report-ready')).toBeVisible({ timeout: 120_000 });
 });
+
+for (const assisted of [true, false]) {
+  test(`Bundled Navion with measured aileron yaw ${assisted ? 'on' : 'off'}`, async ({ page, request }) => {
+    const name = `Bundled Navion ${assisted ? 'assisted' : 'unassisted'}`;
+    await page.goto('/');
+    await page.getByTestId('new-project').click();
+    await page.getByTestId('np-name').fill(name);
+    await page.getByTestId('np-source').selectOption('navion');
+    const toggle = page.getByTestId('np-assisted');
+    await expect(toggle).toBeChecked();
+    await expect(page.getByTestId('new-project-dialog')).toContainText('NASA TN D-5857');
+    if (!assisted) await toggle.uncheck();
+    await page.getByTestId('np-create').click();
+    await expect(page.getByTestId('tree-/geometry/wings/htail')).toBeVisible();
+    const projects = await getJson<{ id: string; name: string }[]>(request, '/api/projects');
+    const project = projects.find((p) => p.name === name)!;
+    const graph = await getJson<{ definition: { nodes: { name: string; settings: Record<string, unknown> }[] } }>(
+      request, `/api/projects/${project.id}/graph`,
+    );
+    const settings = graph.definition.nodes.find((node) => node.name === 'derivatives')!.settings;
+    expect(settings.roll_yaw).toBe(true);
+    if (assisted) expect(settings.aileron_yaw).toMatchObject({ source: expect.stringContaining('NASA TN D-5857') });
+    else expect(settings.aileron_yaw).toBeNull();
+  });
+}
