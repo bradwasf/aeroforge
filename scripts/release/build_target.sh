@@ -9,7 +9,7 @@
 #
 #   --target    aarch64-apple-darwin | x86_64-apple-darwin | aarch64-unknown-linux-gnu |
 #               x86_64-unknown-linux-gnu | x86_64-pc-windows-msvc
-#   --out       release assets of this target: installers, unsigned update artifacts,
+#   --out       release assets of this target: installers, online setup ZIPs, unsigned update artifacts,
 #               artifacts-<target>.json, sbom-<target>.cdx.json, THIRD_PARTY_NOTICES-<target>.md,
 #               os-floor-<target>.json, aeroforge-<version>-third-party-source-<target>.tar (the
 #               corresponding source the notices offer; issue #94)
@@ -191,9 +191,20 @@ if [[ $os == windows ]]; then
   cp "$exe" "$out/AeroForge_${version}_${target%%-*}-offline-setup.exe"
 fi
 
+# An explicit macOS app-only build has an updater archive but no first-install DMG.
+if [[ $os != macos || ",$bundles," == *,dmg,* ]]; then
+  step "online setup (pin the native installer and enforce the download size limit)"
+  setup_flags=()
+  if [[ $testkey == 1 ]]; then setup_flags=(--test-key); fi
+  uv run --locked python desktop/scripts/online_setup.py --out "$out" --target "$target" \
+    ${setup_flags[@]+"${setup_flags[@]}"}
+fi
+
 step "nothing shipped needs a newer OS than the stated minimums"
 paths=(desktop/runtime "$bundle")
-for f in "desktop/src-tauri/target/$target/release/aeroforge-desktop" "desktop/src-tauri/target/$target/release/aeroforge-desktop.exe"; do
+for f in "desktop/src-tauri/target/$target/release/examples/online_setup" \
+         "desktop/src-tauri/target/$target/release/examples/online_setup.exe" \
+         "desktop/src-tauri/target/$target/release/aeroforge-desktop" "desktop/src-tauri/target/$target/release/aeroforge-desktop.exe"; do
   if [[ -f $f ]]; then paths+=("$f"); fi
 done
 uv run --locked python desktop/scripts/os_floor.py "${paths[@]}" \

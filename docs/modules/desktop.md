@@ -13,6 +13,7 @@ desktop/
     src/service.rs    the Python sidecar: environment hardening, spawn, token, launch codes,
                       log filtering, home migration CLI, solver tools folder, T23 import
     src/updater.rs    tauri-plugin-updater: channels, HTTPS/redirect policy, deferral, install
+    src/online_setup.rs  standalone first-install downloader
     src/settings.rs   versioned desktop settings with backup, migration, downgrade guard
     src/endpoints.rs  update URLs per channel and the transport allow-list
     src/pubkey.rs     updater public-key validation (shared with build.rs)
@@ -22,12 +23,29 @@ desktop/
   ui/                 the local Updates & Data window (the only window with Tauri capabilities)
   updater/            pubkey.txt (production public key; maintainer only; absent until then)
   scripts/            build_runtime, build_solvers, installer_notices, components_bundle,
-                      package_updates, make_release, verify_release, promote_beta, testkeys,
+                      package_updates, online_setup, make_release, verify_release, promote_beta, testkeys,
                       lifecycle_test, os_floor, runtime_sizes
                       (signing: scripts/release/sign_release.py, offline on maintainer machine)
   platform-minimums.json  the stated OS minimums (measured maximum across shipped artifacts: macOS, glibc, Windows)
   tests/              lifecycle test plugin (test only)
 ```
+
+## Online setup
+
+The first-install ZIP contains a terminal program, the licence and notices. Extract it and
+run `AeroForge-Setup` (`.exe` on Windows). It shows the URL, transfer size and destination,
+then waits for confirmation. Use `--download-only` to save the package without opening it.
+Setup writes into a new folder under `Downloads` or the user's home if that folder is absent.
+After verification it asks macOS to open the DMG, Windows Explorer to open the installer, or
+`xdg-open` to open the Linux package. If there is no handler, install the saved file manually.
+
+The executable embeds the installer name, byte count and SHA-256. A download has to
+match all three before setup gives the file its installer extension. Failed transfers are
+discarded. The trust anchor is the initial ZIP, covered by release checksums. Verify that
+archive before running it. The online path needs a public release and internet access.
+For an offline install, use the existing full package, including the offline WebView2
+variant on Windows. Both paths install the same application. No setup code runs at app
+startup or during analysis.
 
 ## Rust dependency minimum
 

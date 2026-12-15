@@ -39,3 +39,35 @@ portable-lock tests passed, including both injected EIO cases.
 python -m pytest -q tests/verify_desktop_r5.py -k 'msrv or unexpected_errno or directory_lock_error or deleted_and_recreated'
 python -m pytest -q tests/test_home_lock_robust.py tests/test_home_lock_heartbeat.py tests/test_portable_locks.py
 ```
+
+## Online setup on Apple silicon, 2026-12-15
+
+The acceptance criterion is the requested 50-fold reduction in the initial download,
+measured as `50 × ZIP bytes ≤ full installer bytes` without rounding. The ZIP includes
+the executable, licence and third-party notices. The setup payload must match the full
+installer byte for byte. The test used the macOS arm64 0.1.0 DMG built from `5c689d15`
+with a throwaway updater key, the locked release runtime, XFOIL, AVL and no signed
+components bundle. This was a local test build.
+
+| Measurement | Observed |
+|---|---:|
+| Full DMG | 208,174,220 bytes |
+| Online setup ZIP | 1,928,759 bytes |
+| Initial size ratio, DMG divided by ZIP | 107.93× |
+| ZIP plus DMG, excluding transport overhead | 210,102,979 bytes |
+
+The extracted starter passed `codesign --verify`. The local HTTPS server and throwaway
+CA came from `desktop/scripts/lifecycle_test.py`. The starter ran with `--download-only`
+and a temporary home. Declining produced zero requests. An untrusted certificate, HTTP
+404 and a one-bit change to the first byte of the DMG all failed with no installer left
+in Downloads. The original succeeded with the macOS quarantine attribute set. Both
+input and downloaded DMG had SHA-256
+`023b32bca351ca54a7c74684f207870c76ce9086f17f0bf9fc6f07cd044e0941`.
+`hdiutil verify` accepted the DMG. The unsigned draft's `SHA256SUMS` verified and its
+single update entry still pointed to the app tarball.
+
+The [packaging tests](../../tests/test_desktop_online_setup.py) also exercised Windows
+and Linux asset selection with fixtures. These measurements cover neither native
+Windows and Linux builds nor a published release. The live test stopped before opening
+the installer. Identical installer bytes establish that setup delivers the same runtime.
+No runtime timing comparison was made.

@@ -65,6 +65,12 @@ on the binaries ([docs/design/desktop-updater.md](docs/design/desktop-updater.md
 No desktop release has been published yet. Platform notes for running from source, including
 Windows: [docs/platforms.md](docs/platforms.md).
 
+### Desktop downloads
+
+Release builds include a small [online setup ZIP](docs/modules/desktop.md#online-setup)
+for each native installer. It downloads the full package after confirmation and verifies it
+before opening it. Choose the full installer directly for the lowest total transfer.
+
 ## Install from source
 
 Prerequisites:

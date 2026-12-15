@@ -19,6 +19,12 @@ crate-type = ["rlib"]
 name = "aeroforge-desktop"
 path = "src/main.rs"
 
+# Built separately after bundling, so Tauri never includes setup in the installed app.
+[[example]]
+name = "online_setup"
+path = "src/online_setup.rs"
+test = true
+
 [features]
 default = []
 # TEST BUILDS ONLY. Takes the updater public key from AEROFORGE_TEST_UPDATER_PUBKEY (which must
