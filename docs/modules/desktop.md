@@ -24,7 +24,7 @@ desktop/
   updater/            pubkey.txt (production public key; maintainer only; absent until then)
   scripts/            build_runtime, build_solvers, installer_notices, components_bundle,
                       package_updates, online_setup, make_release, verify_release, promote_beta, testkeys,
-                      lifecycle_test, os_floor, runtime_sizes
+                      lifecycle_test, os_floor, runtime_sizes, app_footprint
                       (signing: scripts/release/sign_release.py, offline on maintainer machine)
   platform-minimums.json  the stated OS minimums (measured maximum across shipped artifacts: macOS, glibc, Windows)
   tests/              lifecycle test plugin (test only)
@@ -125,6 +125,51 @@ Filesystems that explicitly report no locking support retain the documented
    instead. The shell takes the token only from the service it started itself (the service's
    ready line names its PID and a digest of its token).
 
+## Application footprint
+
+The shell uses full link-time optimization, one code generation unit and symbol
+stripping in release builds. The Python extension also omits private symbols.
+Speed optimization, Python source, precompiled bytecode, model schemas, licence
+notices and offline solver support remain in place. Native stack traces have
+less symbol detail. The production web build omits source maps. For local
+debugging use `npm run build -- --sourcemap` in `web/`.
+
+The shell calls `/api/health` before it opens the IDE. Health counts registered
+adapter IDs, including unavailable solvers. The solver list and actual solver
+resolution still run availability detection. Node discovery registers the
+schemas without importing SciPy. The first calculation that needs it pays the
+import cost. The service shares conversion callbacks between fields of the
+same dimension, with each field retaining its own bounds. Graph provenance
+keeps its package hash and extension signatures. The one-time package scan
+no longer retains individual source-file hashes.
+
+Measure a matched pair of release builds using the same target, test-key
+configuration, Python version and dependency lock. Preserve modification
+times when saving a runtime copy so timestamp-based bytecode remains usable.
+Run from the repository root, with the unbundled shell path in `SHELL_BINARY`.
+
+```sh
+python desktop/scripts/app_footprint.py files desktop/runtime web/dist "$SHELL_BINARY"
+desktop/runtime/bin/python3 -I -B desktop/scripts/app_footprint.py service
+desktop/runtime/bin/python3 -I -B desktop/scripts/app_footprint.py service --trace
+```
+
+On Windows use `desktop/runtime/python.exe`. For both samples use an isolated
+`AEROFORGE_HOME` and the same `AEROFORGE_TOOLS_DIR`. Compare fresh processes
+in alternating order. The service probe constructs the app and runs health
+without starting a listener. It measures a first 100-point actuator-disk sweep
+and 200 repeated sweeps, with setup and explicit garbage collection outside
+the sweep timers. Use the separate trace mode for live Python allocations
+whose allocating frame is in AeroForge. This excludes native allocations
+and allocations charged to import machinery. RSS includes dependencies.
+
+The file probe counts the AeroForge package, metadata, launchers, web assets
+and shell. It excludes the interpreter, other wheels, external solvers and
+installer infrastructure. Code linked into an artifact stays in its count.
+The fixed-metadata gzip tar estimates an isolated compressed contribution.
+Actual downloads include additional files and use platform-specific packaging.
+See the [measurements](../../validation/reports/desktop.md).
+
 ## Building locally
 
 ```
@@ -145,7 +190,8 @@ rm -rf "$tk"    # the throwaway private key
 - `scripts/check.sh`: version consistency, no-telemetry guard, desktop fmt/clippy/tests; full mode
   also cargo-deny on the release targets and clippy with the test features.
 - Python: `tests/test_activity.py`, `test_datastore.py`, `test_version.py`,
-  `test_no_telemetry.py`, `test_desktop_runtime_policy.py`, `test_verify_release.py`.
+  `test_no_telemetry.py`, `test_desktop_runtime_policy.py`, `test_runtime_footprint.py`,
+  `test_verify_release.py`.
 - Web: `web/tests/unit/auth.test.ts` (launch event), `web/src/state/verify_dirty.test.ts`.
 - Lifecycle: `desktop/scripts/lifecycle_test.py` (`docs/release/testing.md`).
 

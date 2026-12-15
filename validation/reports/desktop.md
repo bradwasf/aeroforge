@@ -106,3 +106,147 @@ timings were outside this run. This test used a throwaway key and no signed comp
 bundle. No installer was published. The installer audit reported outstanding Windows
 licence reviews for CasADi and pywin32 and incomplete copyleft records for CasADi,
 Matplotlib, NumPy, Pillow, pywin32 and SciPy. Distribution remains blocked.
+
+## Application footprint on Apple silicon, 2026-12-15
+
+Compared `f3272ca2` and `395566b7` on macOS 27.2.1 arm64 with CPython
+3.13.18. Both runtime manifests listed the same 59 package names and versions.
+The requirement for each metric is `50 × new ≤ old`, with no rounding allowance.
+**None of the three application metrics reached 50×.**
+
+| Application metric | Before (bytes) | After (bytes) | Reduction | 50× ceiling (bytes) |
+|---|---:|---:|---:|---:|
+| Installed files | 34,420,677 | 22,355,784 | 35.1% | 688,413 |
+| Normalized gzip tar | 11,128,182 | 9,012,520 | 19.0% | 222,563 |
+| Live allocations traced to AeroForge at service health | 2,388,508 | 2,047,753 | 14.3% | 47,770 |
+
+The [probe](../../desktop/scripts/app_footprint.py) counts regular files and
+uses a sorted gzip tar at level 9 with normalized metadata. Each total archive
+was compressed as one stream. Installed bytes are logical file lengths.
+Separately installed dependencies, interpreter, external tools and installer
+files are excluded. Shell, extension and web files include statically linked
+or bundled library code. Archive sizes estimate the app contribution in
+isolation. They cannot predict a DMG or NSIS download exactly.
+
+| Artifact | Installed before | Installed after | gzip tar before | gzip tar after |
+|---|---:|---:|---:|---:|
+| AeroForge package, metadata and five launchers | 13,702,941 | 13,265,284 | 5,215,270 | 5,146,145 |
+| Web distribution | 6,123,496 | 1,107,972 | 1,398,125 | 303,092 |
+| Release shell with throwaway key, before bundling | 14,594,240 | 7,982,528 | 4,514,719 | 3,556,787 |
+
+The remaining Python sources alone occupy 4,813,931 bytes, above the entire
+688,413-byte target. Their paths and contents enter graph provenance. The
+6,473,841 bytes of precompiled code keep the interpreter from compiling those
+sources on every launch. The native extension went from 1,975,696 to 1,533,856
+bytes. HTML, CSS, licence notices and JavaScript matched byte for byte after
+removing the old trailing source map reference. No production map remained.
+
+### Live desktop launch
+
+The original shell, UI and runtime were staged in a copy of the macOS app
+layout with the same tools and an ad hoc signature. The updated app was
+copied from the Tauri build. Both used isolated data folders and the
+throwaway-key lifecycle harness. Signature checks passed before launch and
+after exit. Three seconds after the UI handoff, one RSS sample per build
+gave the following results. These include dependencies, exclude separate
+WebKit processes and can count shared pages more than once.
+
+| Process | Before (bytes) | After (bytes) |
+|---|---:|---:|
+| Desktop shell | 108,855,296 | 111,886,336 |
+| Python service | 256,819,200 | 138,280,960 |
+
+The desktop calls health before loading the IDE. The previous implementation
+probed each solver to count it. The updated implementation counts registered
+IDs. Opening the solver catalog still runs detection. The service memory
+saving at launch therefore depends on which features are subsequently used.
+The trace in the first table is the median of three separate fresh processes
+after garbage collection. It counts Python allocations whose allocating
+frame is under `site-packages/aeroforge`. Allocations attributed to the
+import machinery and native libraries are outside that measure. An exact
+dependency-free RAM count for the whole desktop was unavailable.
+
+The local test packaging run produced a 206,066,284-byte DMG with XFOIL and
+AVL and a 1,533,684-byte online setup ZIP (134.36× initial reduction).
+The ZIP passed the existing exact size rule. The loopback HTTPS smoke test
+verified the downloaded DMG, including its quarantine marker, and
+`hdiutil verify` accepted its checksum. The DMG SHA-256 was
+`2b49f86d05f819920f80f1f4b52e3b07531495566deb5ca832500a84d2f7eee0`.
+This build used a throwaway updater key and no signed components bundle.
+
+### Performance and functional checks
+
+The [reproduction instructions](../../docs/modules/desktop.md#application-footprint)
+use the same offline solver directory for both builds. Each pair alternated
+launch order, ten pairs without tracing and three additional pairs for
+allocation tracing. The timers start inside a fresh interpreter. They exclude
+process creation, explicit garbage collection, RSS sampling and desktop
+window creation. A preliminary copy changed the timestamps on 89 standard
+library sources. These files matched the rebuilt runtime byte for byte.
+The reported runs used timestamps restored from the original bytecode
+headers so both builds could reuse their caches.
+
+The preselected investigation threshold was a 5% increase in median startup,
+combined or warmed time to allow for host scheduling variation. The first
+sweep is reported separately to expose deferred loading. All 100 output
+values had to match exactly across builds. Each process returned 19 node
+types and six registered solvers. The SHA-256 of the Python representation
+of the thrust vector was identical across all 20 timed runs,
+`ec26b161f0fcd93b24ef695fe431e8e1e0b32d2663a41ec449968d0284df6c10`.
+
+| Median measure | Before | After |
+|---|---:|---:|
+| Import, create app and run health (ms) | 908.945 | 320.563 |
+| First 100-point sweep after health (ms) | 0.617 | 118.745 |
+| Startup plus first sweep (ms) | 909.547 | 435.804 |
+| 200 additional sweeps (ms) | 109.014 | 106.851 |
+| Service RSS after health (bytes) | 234,242,048 | 93,085,696 |
+| Service RSS after first sweep (bytes) | 234,242,048 | 124,641,280 |
+
+The first sweep now imports SciPy. Startup plus that sweep was faster and
+the warmed measurement stayed within the threshold. This measurement covers one
+workload. Other analyses may differ. The medians are computed
+independently, so their sums can differ from the median combined time.
+
+The [regression tests](../../tests/test_runtime_footprint.py) exercise
+discovery through health without SciPy, first solver use, unavailable adapter
+counts, field-specific bounds on shared validators, exact package hashing
+with CRLF normalization, and file attribution on both directory layouts.
+
+### Windows and local checks
+
+The [Windows x64 installer job](https://github.com/bradwasf/aeroforge/actions/runs/49660032362/job/152955801967)
+passed on GitHub at `395566b7`. The initial ZIP was 1,705,314 bytes and the
+NSIS installer was 150,390,846 bytes (88.19× initial reduction). The installed
+shell was 12,525,568 bytes. The smoke test verified the download digest and
+Internet zone marker, rejected a changed file, installed silently, found no
+UI maps, loaded the native extension, ran health and node discovery without
+SciPy, and then executed a SciPy solve. The job used a throwaway key and
+kept binaries on the runner. The outstanding Windows redistribution reviews
+still block release. These Windows sizes include different content from the
+macOS application-only measurements. No Windows RAM benchmark was run.
+
+In [attempt 1](https://github.com/bradwasf/aeroforge/actions/runs/49660032362/attempts/1)
+the separate ARM64 gate observed an unsignalled descendant handle after
+agent shutdown. The x64 gate recorded 24 successful component-store operations
+against a requirement of more than 50 in three seconds. Both checks were
+rerun without changing code or thresholds. The optional full Windows suite
+was disabled for these installer tests.
+
+On [attempt 2](https://github.com/bradwasf/aeroforge/actions/runs/49660032362/attempts/2),
+[x64](https://github.com/bradwasf/aeroforge/actions/runs/49660032362/job/152966713754)
+passed (343 passes, 23 skips). [ARM64](https://github.com/bradwasf/aeroforge/actions/runs/49660032362/job/152966714288)
+had 331 passes, 34 skips and one failure. In
+`test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited`, the handle
+was still unsignalled about 1.4 ms after cancellation began. The test permits
+late exit only after 1.95 seconds. The workflow remains red. The agent process
+implementation and this test were unchanged. The Windows installer job
+covers x64 only.
+
+The local `scripts/check.sh --fast` gate passed with `TMPDIR` under
+`.tools/check/tmp`. The first attempt used a directory under `runs/`, which
+the test-signing policy rejects inside a checkout. No test or signing rule
+was changed. Python reported 17,730 parallel passes, 108 skips, 89 expected
+failures and six serial passes. The web build, 306 web tests, Rust workspace
+and desktop tests, Clippy, formatting, Ruff and telemetry check passed.
+The separate web licence check passed. The full release gate was not run.
