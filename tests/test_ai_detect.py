@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -148,6 +149,47 @@ def test_kill_tree_reaches_grandchildren_in_other_sessions(tmp_path):
     time.sleep(0.2)
     with pytest.raises(ProcessLookupError):
         os.kill(grandchild, 0)
+
+
+@pytest.mark.parametrize("body_len", [2, 1 << 20])
+@pytest.mark.parametrize("case", ["bad-token", "bad-host", "too-large"])
+def test_a_refused_request_gets_its_whole_answer_before_the_close(case, body_len):
+    """A request the bridge refuses before reading its body (401 bad token, 403 bad host,
+    413 too large) used to be answered and the socket closed with the body still unread. Closing
+    a TCP socket with unread data resets the connection (RST), and the reset can reach the client
+    before it has read the answer: on Windows even a 2-byte body did it (test_bridge_guards_
+    token_host_origin, WinError 10053); here a 1 MiB body does it on macOS and Linux. The bridge
+    now half-closes after the answer and drains the rest of the request, so the client reads the
+    whole answer and then a clean end of stream."""
+    class G:
+        def tools(self):
+            return []
+
+        def call(self, name, args):
+            return {}
+
+    b = ToolBridge()
+    try:
+        token, _revoke = b.register(G())  # type: ignore[arg-type]
+        host = f"127.0.0.1:{b.port}" if case != "bad-host" else "localhost"
+        length = body_len if case != "too-large" else 5 * 1024 * 1024
+        head = (f"POST /v1/tools/call HTTP/1.1\r\nHost: {host}\r\n"
+                f"Authorization: Bearer {'bad' if case == 'bad-token' else token}\r\n"
+                f"Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n")
+        with socket.create_connection(("127.0.0.1", b.port), timeout=30) as s:
+            s.sendall(head.encode() + b"x" * body_len)
+            time.sleep(0.5)  # let a reset, if any, arrive before the answer is read
+            data = b""
+            while chunk := s.recv(65536):  # ConnectionResetError before the fix
+                data += chunk
+        status = {"bad-token": b"401", "bad-host": b"403", "too-large": b"413"}[case]
+        assert data.startswith(b"HTTP/1.1 " + status), data[:200]
+        head_end = data.index(b"\r\n\r\n") + 4
+        n = int(next(line.split(b":")[1] for line in data[:head_end].split(b"\r\n")
+                     if line.lower().startswith(b"content-length:")))
+        assert len(data) == head_end + n and json.loads(data[head_end:])["error"]
+    finally:
+        b.close()
 
 
 def test_bridge_guards_token_host_origin():

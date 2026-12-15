@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import hmac
 import io
@@ -190,7 +191,6 @@ def write_token_file(path: Path, token: str, *, private_dir: bool = True) -> Fil
 
     Any previous file is removed first; the new one is created with ``O_EXCL`` (and
     ``O_NOFOLLOW`` where available), so a planted file or symlink is never written through.
-
     The parent directory, if this call creates it, is made owner-only (0700) on POSIX;
     directories above it that it creates get the process's umask, as ``mkdir -p`` gives
     them. ``private_dir`` (the default) says the parent is AeroForge's own directory
@@ -201,14 +201,36 @@ def write_token_file(path: Path, token: str, *, private_dir: bool = True) -> Fil
     that other users can write to without the sticky bit, or one owned by a user other
     than the caller and root (its owner can always rename or delete entries, sticky bit
     or not).
+
+    Windows (#215): the file is created with an owner-only DACL (``CreateFileW``, no reparse
+    point followed), and a parent directory this call creates gets an owner-only DACL that
+    the files in it inherit (:mod:`aeroforge.portable.winacl`); an existing parent is left
+    unchanged. For a user-selected directory, check its owner and permissions before
+    replacing the old file (#271). Check the new file's DACL as POSIX checks its mode.
     """
-    path.parent.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        path.parent.mkdir(mode=0o700)
-        created = True
-    except FileExistsError:
-        created = False
-    if os.name != "nt":
+    if os.name == "nt":
+        from aeroforge.portable.winacl import (
+            check_private_fd,
+            check_token_directory,
+            create_private_dir,
+            create_private_file,
+        )
+
+        if not path.parent.exists():
+            path.parent.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.suppress(FileExistsError):  # a concurrent creator made it
+                create_private_dir(path.parent)
+        if not private_dir:
+            check_token_directory(path.parent)
+        path.unlink(missing_ok=True)
+        fd = create_private_file(path)
+    else:
+        path.parent.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.parent.mkdir(mode=0o700)
+            created = True
+        except FileExistsError:
+            created = False
         if created or private_dir:
             os.chmod(path.parent, 0o700)  # mkdir's mode is masked by umask
         else:
@@ -223,12 +245,14 @@ def write_token_file(path: Path, token: str, *, private_dir: bool = True) -> Fil
                 raise PermissionError(
                     f"{path.parent} belongs to another user (uid {st.st_uid}), who could "
                     "replace the token file; choose a directory you or root own")
-    path.unlink(missing_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags, 0o600)
+        path.unlink(missing_ok=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(path, flags, 0o600)
     try:
-        if os.name != "nt" and os.fstat(fd).st_mode & 0o077:
+        if os.name == "nt":
+            check_private_fd(fd, str(path))
+        elif os.fstat(fd).st_mode & 0o077:
             raise PermissionError(f"{path} was created group/world-accessible")
         data = (token + "\n").encode("ascii")
         if os.write(fd, data) != len(data):
@@ -388,8 +412,9 @@ def read_token(port: int, base: Path | None = None) -> str:
     """Read the running server's token (for human-facing clients such as ``aeroforge ui``).
 
     Refuses inside an AI-agent process (MCP server, anything started with
-    ``AEROFORGE_AGENT_CONTEXT=1``) and, on POSIX, refuses a file that other users could read
-    or that belongs to another user.
+    ``AEROFORGE_AGENT_CONTEXT=1``), and refuses a file that other users could read or that
+    belongs to another user: on POSIX by its owner and mode, on Windows by its owner and DACL
+    (:func:`aeroforge.portable.winacl.check_private_fd`, #215).
     """
     from aeroforge.project.authority import in_agent_context
 
@@ -398,7 +423,11 @@ def read_token(port: int, base: Path | None = None) -> str:
     path = token_file(port, base)
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
     try:
-        if os.name != "nt":
+        if os.name == "nt":
+            from aeroforge.portable.winacl import check_private_fd
+
+            check_private_fd(fd, str(path), must_own=True)
+        else:
             st = os.fstat(fd)
             if st.st_uid != os.getuid() or st.st_mode & 0o077:
                 raise PermissionError(f"{path} must be owned by you with mode 0600")

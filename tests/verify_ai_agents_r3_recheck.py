@@ -21,6 +21,7 @@ from ai_fakes import (
     FAKE,
     WINDOWS_BASE_ENV,
     Fakes,
+    cli_runs,
     done,
     errors,
     make_assistant,
@@ -31,6 +32,7 @@ from ai_fakes import (
 from aeroforge.ai.assistant import _binary_changed
 from aeroforge.ai.probe import fingerprint
 from aeroforge.ai.providers.acp import acp_tool_violation
+from aeroforge.project.fsutil import replace
 from aeroforge.service import AeroForgeService
 
 PY = sys.executable
@@ -128,7 +130,7 @@ def test_r3_f1_rename_replacement_with_same_size_and_mtime_is_seen(svc, fakes):
     new.write_bytes(agy.read_bytes().replace(b"# build AAAA", b"# build BBBB"))
     new.chmod(st0.st_mode)
     os.utime(new, ns=(st0.st_atime_ns, st0.st_mtime_ns))
-    os.replace(new, agy)
+    replace(new, agy)
     assert os.stat(agy).st_size == st0.st_size and os.stat(agy).st_ino != st0.st_ino
     ev = run_chat(a)
     assert not done(ev)["ok"] and errors(ev)[0]["reason"] == "no_provider", ev
@@ -313,7 +315,8 @@ if args[:1] == ["acp"] and "--help" in args:
 if args[:1] != ["acp"]:
     sys.exit(2)
 import os
-log(pid=os.getpid())
+from aeroforge.portable.procs import process_start_time
+log(pid=os.getpid(), started=process_start_time())
 def send(m):
     sys.stdout.write(json.dumps({{"jsonrpc": "2.0", **m}}) + "\n"); sys.stdout.flush()
 def play(msgs):
@@ -387,7 +390,7 @@ def test_r3_acp_control_scripted_fake_completes(svc, tmp_path):
     )
     ev = run_chat(a)
     assert done(ev)["ok"], ev
-    _no_survivors([r["pid"] for r in _log(logf) if "pid" in r])
+    _no_survivors([(r["pid"], r.get("started")) for r in _log(logf) if "pid" in r])
 
 
 @pytest.mark.parametrize("sid", ["other", None, "", 1])
@@ -400,7 +403,7 @@ def test_r3_acp_early_foreign_update_is_held_then_judged(svc, tmp_path, sid):
     ev = run_chat(a)
     assert _stopped(ev), ev
     assert "another session" in errors(ev)[0]["message"], ev
-    _no_survivors([r["pid"] for r in _log(logf) if "pid" in r])
+    _no_survivors([(r["pid"], r.get("started")) for r in _log(logf) if "pid" in r])
 
 
 @pytest.mark.parametrize("kind", ["execute", "edit", "read", "fetch"])
@@ -426,7 +429,7 @@ def test_r3_acp_early_own_builtin_tool_call_is_held_then_judged(svc, tmp_path, k
     ev = run_chat(a)
     assert _stopped(ev), ev
     assert "built-in tool" in errors(ev)[0]["message"], ev
-    _no_survivors([r["pid"] for r in _log(logf) if "pid" in r])
+    _no_survivors([(r["pid"], r.get("started")) for r in _log(logf) if "pid" in r])
 
 
 @pytest.mark.parametrize("sid", ["s1", "other", None])
@@ -451,7 +454,7 @@ def test_r3_acp_permission_before_the_session_id_is_cancelled_and_stops(svc, tmp
     resp = next(r["response"] for r in _log(logf) if "response" in r)
     assert resp["result"] == {"outcome": {"outcome": "cancelled"}}, resp
     assert _stopped(ev), ev
-    _no_survivors([r["pid"] for r in _log(logf) if "pid" in r])
+    _no_survivors([(r["pid"], r.get("started")) for r in _log(logf) if "pid" in r])
 
 
 def test_r3_acp_permission_with_matching_session_and_valid_call_is_still_cancelled(svc, tmp_path):
@@ -515,7 +518,7 @@ def _opencode_variant(fakes, tmp_path) -> None:
 
 
 def _oc_pids(fakes):
-    return [r["pid"] for r in fakes.log() if r.get("cli")]
+    return cli_runs(fakes)
 
 
 @pytest.mark.parametrize(

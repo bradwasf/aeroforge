@@ -59,12 +59,21 @@ class WorkerCancelled(WorkerError):
 
 
 def read_token_file(path: Path | str) -> str:
-    """The token in an owner-only token file (``PermissionError`` if group/other can read it
-    on POSIX)."""
+    """The token in an owner-only token file: ``PermissionError`` if group or other users can
+    access it (POSIX mode bits), or, on Windows, if its DACL lets any account but you, the
+    file's owner, SYSTEM and Administrators access it (#215)."""
     p = Path(path)
-    if os.name != "nt" and p.stat().st_mode & 0o077:
-        raise PermissionError(f"{p} is readable by other users; it must be mode 0600")
-    tok = p.read_text(encoding="ascii").strip()
+    if os.name == "nt":
+        from aeroforge.portable.winacl import check_private_fd
+
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        with os.fdopen(fd, "rb") as fh:
+            check_private_fd(fh.fileno(), str(p))
+            tok = fh.read().decode("ascii").strip()
+    else:
+        if p.stat().st_mode & 0o077:
+            raise PermissionError(f"{p} is readable by other users; it must be mode 0600")
+        tok = p.read_text(encoding="ascii").strip()
     if not tok:
         raise ValueError(f"{p} holds no token")
     return tok

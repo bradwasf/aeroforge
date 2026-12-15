@@ -28,8 +28,9 @@ The worker reads one JSON message per line on **stdin** and answers on **stdout*
 On top of the transport, the service's token scheme is used, with no custom cryptography:
 
 * **Session authentication.** The worker's token is 256 random bits (`secrets`, as the API
-  token). It lives in an owner-only file (mode 0600, created with `O_EXCL|O_NOFOLLOW` by
-  `aeroforge-worker init-token`). The client presents it in `hello`, and the worker compares
+  token). It lives in an owner-only file, created by `aeroforge-worker init-token`: mode
+  0600 with `O_EXCL|O_NOFOLLOW` on POSIX; on Windows an owner-only access control list
+  (DACL), set as the file is created, with no reparse point followed. The client presents it in `hello`, and the worker compares
   it with `hmac.compare_digest`. A wrong or missing token gets `unauthorized`, and the worker
   then exits with status 2. No other operation is served before a successful `hello`.
 * **Result integrity.** Each result carries `mac = HMAC-SHA256(token, result_id)`. The client
@@ -37,19 +38,31 @@ On top of the transport, the service's token scheme is used, with no custom cryp
   checks that the result names this spec and this cache key. Only then is the result used.
   An intermediary that edits a result is detected.
 
-The token file must be readable only by its owner. The client refuses group- or
-world-readable files on POSIX. To use a remote worker, copy its token file to the client
-machine over SSH (for example `scp`), keep it at mode 0600, and pass its path. Windows has
-no such mode bits, so neither `init-token` nor the client checks them there: the file relies
-on its directory's ACL. Keep it under your own profile (for example in `%LOCALAPPDATA%`), not
-in a shared directory.
+The token file must be readable only by its owner. To use a remote worker, copy its token
+file to the client machine over SSH (for example `scp`), keep it private, and pass its path.
+The client refuses a file that others can access:
+
+* **POSIX:** any group or other mode bit (`mode & 0o077`); keep the file at mode 0600.
+* **Windows:** an access-allowed entry of the file's DACL that gives an account other than
+  you, the file's owner, `SYSTEM` (S-1-5-18), `Administrators` (S-1-5-32-544) or
+  `OWNER RIGHTS` (S-1-3-4) the right to read, write, run it or change its permissions or
+  owner (read through the open file with `GetSecurityInfo`; a file without a DACL is
+  refused). Entries that only pass on to child objects do not count, and a deny entry does
+  not excuse an allow entry. A file copied into `%LOCALAPPDATA%` or another folder of your
+  profile inherits a DACL that passes; one in a folder that `Users` or `Everyone` can read
+  does not. `init-token` creates the file with a DACL that names only you, and a folder it
+  creates for it gets the same, inherited by its files
+  (`aeroforge.portable.winacl`).
 
 `init-token` creates a missing directory for the file owner-only (0700 on POSIX); directories
 above it that it creates get your umask, as `mkdir -p` gives them. It leaves the mode of a
 `--token-file` directory that already exists alone. It refuses one that another user could
-replace the token file in: one that other users can write to without the sticky bit, or one
-owned by a user other than you and root (an owner can rename or delete entries whatever the
-mode). The default directory, `<state dir>/worker`, is AeroForge's own and is kept at 0700.
+replace the token file in. On POSIX this excludes directories writable by others without
+the sticky bit and directories owned by anyone except you or root. AeroForge keeps its own
+default directory `<state dir>/worker` at 0700 on POSIX. On Windows, the chosen directory
+must belong to you, SYSTEM or Administrators. Other accounts may read or traverse it but
+must have no grant to add entries, delete children or the directory, or change its owner or
+permissions. The check runs before removing any previous token file.
 
 ## What the worker checks before it runs anything
 

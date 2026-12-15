@@ -20,6 +20,7 @@ __all__ = [
     "PROJECT_ID",
     "default_home",
     "default_state_dir",
+    "plain_windows_path",
     "project_dir",
     "repo_root",
     "slugify",
@@ -85,11 +86,45 @@ def validate_id(value: str, *, kind: str = "id", pattern: re.Pattern[str] = _GEN
     return value
 
 
+#: a module flag, so the Windows path handling is unit-tested on any OS
+_WINDOWS = os.name == "nt"
+#: the extended-length ("verbatim") path prefixes of Windows' final-path API
+_VERBATIM = "\\\\?\\"
+_VERBATIM_UNC = "\\\\?\\UNC\\"
+
+
+def plain_windows_path(text: str) -> str:
+    """``text`` without a leading extended-length prefix: ``\\\\?\\C:\\x`` -> ``C:\\x`` and
+    ``\\\\?\\UNC\\server\\share`` -> ``\\\\server\\share``. Pure; other text is returned as is."""
+    if text.startswith(_VERBATIM_UNC):
+        return "\\\\" + text[len(_VERBATIM_UNC) :]
+    if text.startswith(_VERBATIM):
+        rest = text[len(_VERBATIM) :]
+        if re.match(r"^[a-zA-Z]:\\", rest) or rest.startswith("/"):
+            return rest
+    return text
+
+
+def _resolved(path: Path) -> Path:
+    """``path.resolve()``; on Windows without the extended-length prefix unless ``path`` had it.
+
+    ``ntpath.realpath`` (behind ``Path.resolve``) strips the ``\\\\?\\`` prefix of the final path
+    only when a second lookup of the plain path agrees with the first: it resolves, or fails
+    with the same error. When the path's folders are created between the two lookups (a
+    missing ``projects`` folder gives ``ERROR_PATH_NOT_FOUND``, then, once another request has
+    made it, ``ERROR_FILE_NOT_FOUND``), the prefix is kept, and the same folder compares unequal
+    to one resolved without it (#220). Both name the same file, so the prefix is dropped here."""
+    r = path.resolve()
+    if _WINDOWS and not str(path).startswith(_VERBATIM):
+        r = Path(plain_windows_path(str(r)))
+    return r
+
+
 def project_dir(projects: Path, project_id: str) -> Path:
     """``<projects>/<project_id>``, after validating the id and containment."""
     validate_id(project_id, kind="project id", pattern=PROJECT_ID)
-    base = projects.resolve()
-    p = (base / project_id).resolve()
+    base = _resolved(projects)
+    p = _resolved(base / project_id)
     if p.parent != base:
         raise InvalidRequestError(f"invalid project id {project_id!r}")
     return p

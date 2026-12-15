@@ -156,9 +156,30 @@ def _windows_state(pid: int) -> str | int:
         k32.CloseHandle(h)
 
 
-def alive(pid: int) -> bool:
+def cli_runs(fakes: Fakes) -> list[tuple[int, float | None]]:
+    """``(pid, start time)`` of every agent CLI run the fakes logged, for :func:`wait_gone`."""
+    return sorted({(r["pid"], r.get("started")) for r in fakes.log() if r.get("cli")},
+                  key=lambda run: (run[0], run[1] or 0.0))
+
+
+def _same_start(pid: int, started: float | None) -> bool:
+    """False when the process now holding ``pid`` started at another time than ``started``
+    (the start time the process logged): Windows reuses PIDs within seconds, so a short
+    probe's PID can belong to another test's process by the time a survivor check looks."""
+    if started is None:
+        return True
+    from aeroforge.portable.procs import process_start_time
+
+    now = process_start_time(pid)
+    return now is None or now == started
+
+
+def alive(pid: int, started: float | None = None) -> bool:
     """True while the process ``pid`` is still running: not gone, not a zombie (POSIX), and
-    on Windows not a process that has exited but whose PID is still listed."""
+    on Windows not a process that has exited but whose PID is still listed. With ``started``,
+    a process that started at another time holds a reused PID and does not count."""
+    if not _same_start(pid, started):
+        return False
     if os.name == "nt":  # os.kill(pid, 0) would terminate the process there
         return _windows_state(pid) == "running"
     try:
@@ -197,16 +218,18 @@ def describe_process(pid: int) -> str:
 
 def wait_gone(pids: Any, timeout: float = 10.0) -> list[str]:
     """Wait, up to ``timeout`` seconds, until no process of ``pids`` is still running; return
-    :func:`describe_process` of each one that still is (empty: all gone).
+    :func:`describe_process` of each one that still is (empty: all gone). Each item is a PID
+    or a ``(pid, start time)`` pair (:func:`cli_runs`), so a reused PID is not counted.
 
     For the agent tests after a stop or a cancel: the product ends the tree before the turn's
     stream ends (``AgentProcess.kill_tree`` waits for every descendant, #251/#257). This
     bound only absorbs a runner too loaded for even that, and a process that outlives it is
     reported with its real state."""
-    pids = sorted(set(pids))
+    runs = sorted({p if isinstance(p, tuple) else (p, None) for p in pids},
+                  key=lambda run: (run[0], run[1] or 0.0))
     end = time.monotonic() + timeout
     while True:
-        running = [p for p in pids if alive(p)]
+        running = [run for run in runs if alive(*run)]
         if not running or time.monotonic() >= end:
-            return [describe_process(p) for p in running]
+            return [describe_process(pid) for pid, _ in running]
         time.sleep(0.05)
