@@ -534,10 +534,18 @@ def _agent(tmp_path, body: str):
     return ap
 
 
-def _pid_alive(pid: int) -> bool:
+def _pid_alive(pid: int, started: float | None = None) -> bool:
+    """With ``started`` (taken while the process ran), a later process that reuses the PID is
+    not taken for it: Windows reuses PIDs within a fraction of a second on a busy runner."""
     from aeroforge.portable.procs import process_alive
 
-    return process_alive(pid)
+    return process_alive(pid, started)
+
+
+def _with_start(pids: list[int]) -> list[tuple[int, float | None]]:
+    from aeroforge.portable.procs import process_start_time
+
+    return [(p, process_start_time(p)) for p in pids]
 
 
 def _in_job(job, pid: int) -> bool:
@@ -558,28 +566,30 @@ def _in_job(job, pid: int) -> bool:
         k32.CloseHandle(wintypes.HANDLE(h))
 
 
-def _kill_tree_ends(ap, pids: list[int], grace: float = 2.0) -> None:
+def _kill_tree_ends(ap, procs: list[tuple[int, float | None]], grace: float = 2.0) -> None:
     """``ap.kill_tree(grace)`` returns once every process in ``pids`` has ended. It is bounded
     by ``grace``: on a loaded runner a terminated process can take longer than that to end, and
     kill_tree then returns at the deadline. So a process still running on return is accepted
     only if kill_tree used its whole grace and the process then ends soon after, as a process
-    the kill reached does; one it missed would sleep on for its 120 s."""
+    the kill reached does; one it missed would sleep on for its 120 s. ``procs`` are
+    ``(pid, start time)`` pairs, so a PID reused after the kill is not counted (seen once: the
+    orphan's PID listed again 0.12 s after kill_tree, which had found its job empty)."""
     t0 = time.monotonic()
     ap.kill_tree(grace)
     took = time.monotonic() - t0
-    left = [p for p in pids if _pid_alive(p)]
+    left = [pt for pt in procs if _pid_alive(*pt)]
     try:
         if left:
             assert took >= grace - 0.05, f"kill_tree returned after {took:.2f} s with {left} running"
             end = time.monotonic() + 10
             while left and time.monotonic() < end:
                 time.sleep(0.05)
-                left = [p for p in left if _pid_alive(p)]
+                left = [pt for pt in left if _pid_alive(*pt)]
             assert not left, f"{left} still running 10 s after kill_tree: not reached by it"
     finally:
-        for p in pids:
-            if _pid_alive(p):
-                subprocess.run(["taskkill", "/F", "/PID", str(p)], capture_output=True)
+        for pid, started in procs:
+            if _pid_alive(pid, started):
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
 
 
 def test_agent_kill_tree_returns_after_every_descendant_has_ended(tmp_path):
@@ -595,8 +605,9 @@ def test_agent_kill_tree_returns_after_every_descendant_has_ended(tmp_path):
         while len(open({str(pids)!r}).read().split()) < 2:
             time.sleep(0.05)
     """)
-    tree = [int(x) for x in pids.read_text().split()]
-    assert len(tree) == 2 and all(_pid_alive(p) for p in tree)
+    tree = _with_start([int(x) for x in pids.read_text().split()])
+    assert len(tree) == 2 and all(started is not None and _pid_alive(p, started)
+                                  for p, started in tree)
     _kill_tree_ends(ap, tree)  # no settling time beyond kill_tree's own grace
     assert ap.proc.poll() is not None
 
@@ -614,10 +625,10 @@ def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
         subprocess.run([sys.executable, "-c", mid, {str(pidfile)!r}], check=True)
     """)
     assert ap._job is not None, ap.job_note
-    orphan = int(pidfile.read_text())
-    assert _pid_alive(orphan)
+    ((orphan, started),) = _with_start([int(pidfile.read_text())])
+    assert started is not None and _pid_alive(orphan, started)
     assert _in_job(ap._job, orphan)  # the premise: the job holds the orphan
-    _kill_tree_ends(ap, [orphan])
+    _kill_tree_ends(ap, [(orphan, started)])
 
 
 # --- project ids: a projects folder created while a path resolves (#220) ----------------------
