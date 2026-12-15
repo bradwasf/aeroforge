@@ -182,7 +182,7 @@ def test_e387_sweep_through_the_diverging_point_returns_with_the_plot_patch():
     """The reproduction of #200. With patch 0002 (a source build: the build record beside the
     binary lists it) XFOIL finishes the sweep (a few seconds of CPU) instead of spinning at 16°,
     so no point is stopped; 16° is an ordinary non-convergence and every converged value is
-    kept. Without it (the shipped component, revision 1, or any build without a record) the
+    kept. Without it (the component's revision 1, or any build without a record) the
     documented behaviour is asserted instead: 16° stopped by the CPU limit and flagged, the
     other points kept."""
     sys.path.insert(0, str(ROOT / "tests"))

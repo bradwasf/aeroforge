@@ -14,7 +14,8 @@ and the glibc floor is measured from the binary's versioned symbol references.
 
 Outputs (in ``.tools/components-build/release/``, git-ignored):
 * ``<id>-<version>-r<rev>-<platform>.tar.xz``: ``bin/<id>``, ``COPYING``, ``COPYING.LIB``,
-  ``NOTICE.txt``.
+  ``NOTICE.txt`` and, where the definition names one (``build.build_record``), the recipe's
+  build record beside the binary, checked against the recipe (issue #246).
 * ``<id>-<version>-r<rev>-source.tar.xz``: the verified upstream tarball, the recipe files, these
   build scripts and ``BUILD.txt`` (corresponding source for the GPL binary, design §7).
 and a measured fragment ``packaging/components/built/<id>-<platform>.json`` (committed).
@@ -110,6 +111,33 @@ def _check_commit(commit: str, what: str = "--recipe-commit") -> str:
     if kind != "commit":
         raise SystemExit(f"{commit} is not a commit in this repository ({kind or 'unknown'})")
     return commit
+
+
+def checked_build_record(record: Path, recipe_files: list[dict[str, str]],
+                         upstream: dict[str, Any], binary: str) -> str:
+    """Check the complete XFOIL record against the archive taken before compilation.
+
+    The pinned build_xfoil.sh emits a fixed header, tarball, headless driver and sorted
+    patches. Construct those lines solely from trusted recipe metadata. Never interpret
+    a name from the record as a path or use the writable post-build tree as the oracle.
+    """
+    if not record.is_file():
+        raise SystemExit(f"the recipe wrote no build record {record.name} beside {binary}")
+    files = {f["path"]: f["sha256"] for f in recipe_files}
+    driver = "plotlib/Xnull.c"
+    if binary != "bin/xfoil" or f"patches/{driver}" not in files:
+        raise SystemExit(f"no supported record recipe for {binary}")
+    lines = [f"# scripts/build_xfoil.sh build record of {binary}",
+             f"tarball {upstream['url'].rsplit('/', 1)[-1]} {upstream['sha256']}",
+             f"driver {driver} {files['patches/' + driver]}"]
+    for name, digest in sorted(files.items()):
+        path = Path(name)
+        if path.parent == Path("patches/xfoil") and path.suffix == ".patch":
+            lines.append(f"patch {path.name} {digest}")
+    expected = "\n".join(lines) + "\n"
+    if record.read_bytes() != expected.encode("utf-8"):
+        raise SystemExit(f"{record.name} does not match the pinned tarball, driver and patches")
+    return expected
 
 
 def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
@@ -300,6 +328,12 @@ def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
     (tree / "bin").mkdir()
     shutil.copy2(exe, tree / b["binary"])
     os.chmod(tree / b["binary"], 0o755)
+    if "build_record" in b:  # issue #246: the patches the binary carries, read by its adapter
+        rec = checked_build_record(work / "tools" / b["build_record"], recipe_files, defn["upstream"], b["binary"])
+        (tree / b["build_record"]).write_text(rec, encoding="utf-8")
+        facts["build_record"] = {
+            "file": b["build_record"], "sha256": file_sha256(tree / b["build_record"]),
+            "patches": {p[1]: p[2] for p in map(str.split, rec.splitlines()) if p and p[0] == "patch"}}
     for name, p in texts.items():
         (tree / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, tree / name)
