@@ -255,21 +255,7 @@ def _riccati_check(c, X, K_tab):
     return res
 
 
-_CAREX_2_4_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="rel error of P 5.4e-11 > 100 u K = 4.2e-11 (macOS arm64): the Schur solution's "
-    "residual is at its rounding level, so Newton refinement correctly takes no step (#181) and "
-    "cannot improve P without a residual computed in extended precision",
-)
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(k, marks=_CAREX_2_4_XFAIL) if k == "carex_2_4_eps1e-07" else k
-        for k in sorted(RIC)
-    ],
-)
+@pytest.mark.parametrize("name", sorted(RIC))
 def test_carex_darex_closed_form_solutions(name):
     """rel error of P (and K) <= max(1e-12, 100 u K) with K the tabulated condition bound
     (forward error <= condition x backward error; the refined Schur solver is backward

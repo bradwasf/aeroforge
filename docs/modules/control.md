@@ -297,7 +297,7 @@ python-control's Schur-method solution is refined by Newton steps in defect-corr
 which is the Newton iteration of Kleinman (1968) [KLEINMAN1968] for the CARE and Hewer (1971)
 [HEWER1971] for the DARE. With `K` from the current `P` and `Ac = A − BK`, the correction
 solves `Acᵀ Δ + Δ Ac = −res` (continuous) or `Acᵀ Δ Ac − Δ = −res` (discrete), where `res` is
-the Riccati residual. That operator is the Fréchet derivative of the Riccati map. A step is
+the Riccati residual. That operator is the Fréchet derivative of the Riccati map. An ordinary step is
 accepted only if the scaled residual decreases by more than the estimated rounding error of both
 computed residuals, for at most four steps. The estimate uses absolute factors before forming
 matrix products (Higham 2002 eq. 3.13) and includes the sensitivity of the gain solve to
@@ -314,6 +314,28 @@ compatibility. `LQRResult` reports `backward_error`, `backward_error_initial` an
 `refinement_steps`. The size of the Newton correction, `‖P − P_Schur‖/‖P‖`, is the forward error
 of the unrefined Schur solution to first order; on ill-conditioned problems the Schur backward
 error depends on the LAPACK build's rounding.
+
+**Slow continuous modes.** If the binary64 residual reaches its estimated
+rounding level, small CAREs can use one more correction within the same
+four-step budget. The matrix P must be symmetric and R diagonal and positive.
+Both state and input counts are capped at eight to limit cubic rational work.
+For a stable closed loop, the trigger is
+0 < −max Re λ(Ac) ≤ ε^(1/3) ‖Ac‖_F, where ε = 2⁻⁵². A conjugate pair
+contributes 2 Re λ to the Lyapunov spectrum. The trigger targets separations
+small enough to risk losing a third of the available bits. It is a heuristic
+and does not detect all ill-conditioned systems.
+
+With W = PB + N and rⱼ = Rⱼⱼ, form
+
+    D(P) = AᵀP + PA + Q − Σⱼ W[:,j] W[:,j]ᵀ / rⱼ
+
+using exact rational arithmetic on the binary64 inputs. Convert the result
+to binary64 for the Lyapunov solve. Try a symmetric Newton step and then
+one half step if needed. The candidate must keep all poles in the open left
+half-plane, reduce the reported scaled residual and strictly reduce
+Σᵢⱼ Dᵢⱼ² in exact arithmetic. Otherwise keep the previous solution. This
+protects against spurious gains from cancellation in the residual. It
+cannot guarantee smaller forward error. See [CAREX checks](../../validation/reports/control-riccati.md).
 
 ## 2. Closed-loop analysis (`analysis.py`)
 `analyse(plant, spec)`: continuous plants are ZOH-discretised at `spec.base_ts` (exact for the
