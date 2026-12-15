@@ -7,7 +7,8 @@
   but not the native code that faulted. This script makes Windows Error Reporting (WER) keep
   a minidump of every python.exe that crashes, and summarises each dump with the Debugging
   Tools for Windows (cdb.exe, on the GitHub-hosted x64 and arm64 images), so the faulting
-  module and native stack are in the job log and the dump is in the job's artifact.
+  module and native call sites can be identified in the job log. Raw dumps and debugger
+  output stay on the disposable runner. Never copy them into the uploaded test directory.
 
     -Enable    set WER "LocalDumps" for python.exe (HKLM; needs an elevated shell, as on
                GitHub-hosted runners): minidumps (DumpType 1), at most 25, into -DumpDir.
@@ -19,10 +20,8 @@
                is configured with DontShowUI there, so no dialog can block a job.
     -SelfTest  crash a throwaway python.exe (a read of address 8 through a ctypes object,
                which, unlike a ctypes foreign call, has no SEH guard), check that a dump
-               appears, then delete it. Prints the result; never fails the step.
-    -Collect   copy the dumps into -OutDir\crash-dumps and print, for each, cdb's
-               "!analyze -v" exception, faulting module and native stack. Never fails the
-               step.
+               appears, then delete only that PID's dump. The workflow catches diagnostic errors.
+    -Collect   print only the exception code and recognised native call sites.
 
   Some suite tests crash a process on purpose (the CAD import worker's containment tests,
   whose OpenCASCADE TKDE*/TKernel DLLs fault on hostile files, and the s5 worker-crash
@@ -36,11 +35,14 @@ param(
   [switch]$Enable,
   [switch]$SelfTest,
   [switch]$Collect,
-  [string]$DumpDir = (Join-Path ($env:RUNNER_TEMP ?? $env:TEMP) "crash-dumps"),
-  [string]$OutDir = "windows-test-results",
+  [string]$DumpDir = (Join-Path ($env:RUNNER_TEMP ?? [IO.Path]::GetTempPath()) "aeroforge-crashes"),
   [string]$Python = "python"
 )
 $ErrorActionPreference = "Stop"
+if (($Enable -or $SelfTest) -and
+    (-not $IsWindows -or $env:GITHUB_ACTIONS -ne "true" -or $env:AEROFORGE_RUNNER_ENVIRONMENT -ne "github-hosted")) {
+  throw "Crash capture requires an ephemeral GitHub-hosted Windows runner."
+}
 $key = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\python.exe"
 
 function Find-Cdb {
@@ -60,6 +62,7 @@ function Get-Dumps {
 }
 
 if ($Enable) {
+  if (Test-Path $key) { throw "Refusing to overwrite an existing python.exe WER policy." }
   New-Item -ItemType Directory -Force -Path $DumpDir | Out-Null
   New-Item -Force -Path $key | Out-Null
   New-ItemProperty -Force -Path $key -Name DumpFolder -PropertyType ExpandString -Value $DumpDir | Out-Null
@@ -76,49 +79,55 @@ if ($Enable) {
   "crash dumps: python.exe minidumps go to $DumpDir (error mode 0x{0:X} -> 0x{1:X})" -f `
     $mode, [AeroForgeCrashDumps.ErrorMode]::GetErrorMode()
   $cdb = Find-Cdb
-  "crash dumps: cdb.exe " + ($(if ($cdb) { "at $cdb" } else { "not found: dumps are kept, not summarised" }))
+  "crash dumps: cdb.exe " + ($(if ($cdb) { "at $cdb" } else { "unavailable, native summary disabled" }))
 }
 
 if ($SelfTest) {
-  $before = @(Get-Dumps).Count
-  & $Python -c "import ctypes; ctypes.c_int.from_address(8).value" 2>&1 | Out-Null
-  $code = $LASTEXITCODE
+  $probePid = & $Python -c "import ctypes, os; print(os.getpid(), flush=True); ctypes.c_int.from_address(8).value" 2>$null
+  if ($probePid -notmatch '^\d+$') { throw "Could not identify the crash probe." }
+  $probeDump = Join-Path $DumpDir "python.exe.$probePid.dmp"
   $deadline = (Get-Date).AddSeconds(30)
-  while (@(Get-Dumps).Count -le $before -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-  $after = @(Get-Dumps)
-  if ($after.Count -gt $before) {
-    "crash dumps: self-test OK (exit 0x{0:X8}, dump {1})" -f $code, $after[-1].Name
-    Remove-Item $after[-1].FullName
-  } else {
-    "crash dumps: self-test found NO dump within 30 s (exit 0x{0:X8}); crashes will not be dumped" -f $code
+  while (-not (Test-Path -LiteralPath $probeDump)) {
+    if ((Get-Date) -ge $deadline) { throw "No crash probe dump appeared within 30 seconds." }
+    Start-Sleep -Milliseconds 500
   }
+  Remove-Item -LiteralPath $probeDump
+  "crash dumps: self-test OK"
   $global:LASTEXITCODE = 0
+}
+
+# CDB also prints registers, absolute addresses and arbitrary process data. Never
+# echo a full line. Accept only a module with a symbol or module-relative offset.
+function Format-CrashSummary {
+  param([string[]]$Lines)
+  $site = '[a-zA-Z_][a-zA-Z0-9_.-]{0,95}(?:![a-zA-Z_?$@][a-zA-Z0-9_?$@.]{0,159}(?:\+0x[0-9a-f]{1,16})?|\+0x[0-9a-f]{1,16})'
+  $frames = $false
+  foreach ($line in $Lines) {
+    if ($line -match '^\s*ExceptionCode:\s+([0-9a-f]{8})\b') {
+      "   exception: $($Matches[1])"
+    } elseif ($line -match "^\s*ExceptionAddress:\s+[0-9a-f``]+\s+\(($site)\)\s*$") {
+      "   fault: $($Matches[1])"
+    } elseif ($line -match '^\s*#\s+Child-SP\s+RetAddr\s+Call Site') {
+      $frames = $true
+    } elseif ($frames -and $line -match "^\s*([0-9a-f]{1,2})\s+[0-9a-f``]+\s+[0-9a-f``]+\s+($site)(?:\s|$)") {
+      "   frame $($Matches[1]): $($Matches[2])"
+    }
+  }
 }
 
 if ($Collect) {
   $dumps = @(Get-Dumps)
-  if (-not $dumps) { "crash dumps: none"; exit 0 }
-  $dest = Join-Path $OutDir "crash-dumps"
-  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  "crash dumps: $($dumps.Count)"
+  if (-not $dumps) { exit 0 }
   $cdb = Find-Cdb
+  if (-not $cdb) { "Native summary unavailable (no cdb.exe)"; exit 0 }
   foreach ($d in $dumps) {
-    Copy-Item $d.FullName $dest
-    "== crash dump $($d.Name) ($([math]::Round($d.Length / 1MB, 1)) MB)"
-    if (-not $cdb) { "   (no cdb.exe: see the artifact)"; continue }
-    $txt = Join-Path $dest ($d.BaseName + ".txt")
-    # public Microsoft symbols for the system DLLs; the dump's own module list for the rest
-    & $cdb -z $d.FullName -c ".symfix; .reload; !analyze -v; .ecxr; kn 50; lm; q" 2>&1 |
-      Out-File -Encoding utf8 $txt
-    Get-Content $txt | Select-String -Pattern @(
-      "^ExceptionCode:", "^ExceptionAddress:", "^FAULTING_MODULE", "^MODULE_NAME:", "^IMAGE_NAME:",
-      "^SYMBOL_NAME:", "^FAILURE_BUCKET_ID:", "^READ_ADDRESS:", "^WRITE_ADDRESS:", "^PROCESS_NAME:"
-    ) | ForEach-Object { "   " + $_.Line }
-    "   -- stack (kn 50):"
-    $in = $false
-    foreach ($line in Get-Content $txt) {
-      if ($line -match "^ # Child-SP") { $in = $true; continue }
-      if ($in) { if ($line -match "^\s*$" -or $line -match "^start\s+end") { break }; "   " + $line }
-    }
+    if ($d.Name -notmatch '^python\.exe\.(\d+)\.dmp$') { continue }
+    "== python.exe PID $($Matches[1])"
+    # Local symbols only. Do not send module lookups to a symbol server.
+    $lines = & $cdb -sins -y $DumpDir -z $d.FullName -c ".exr -1; .ecxr; kn 50; q" 2>&1
+    $summary = @(Format-CrashSummary -Lines $lines)
+    if ($summary) { $summary } else { "Native summary unavailable" }
   }
   exit 0
 }
