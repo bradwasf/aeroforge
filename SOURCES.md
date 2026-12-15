@@ -1696,3 +1696,8 @@ None of these is a project dependency or imported by the library; the scripts ru
   polar](validation/reference/roll-yaw-datcom.inp), read the wing-alone
   CNP and DYN(95), and checked all 48 chart entries against YUP.
   [Verification and limits](validation/reports/roll-yaw.md).
+- [AVL-3.52] Verified chord spacing and the finite chord flap response in
+  `src/sgutil.f` lines 298–367 (CSPACER) and `src/amake.f` lines 415–425,
+  486–550 and 1166–1178. Verified same-component vortex core and velocity
+  kernel in `src/aic.f` lines 94–103 (VVOR) and 532–605 (VORVELC).
+  Used for the [discrete section correction](validation/reports/avl-lattice-flap.md).
