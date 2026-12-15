@@ -124,6 +124,11 @@ def test_b6_statistics_recomputed_independently(solver: str) -> None:
             for c in ("frac_within_meas_uncertainty", "bias", "rms", "max_abs"):
                 if c in mine:
                     assert _close(mine[c], s[c]), (where, c, s[c], mine[c])
+            if mine["n"] == 0:
+                # No finite prediction means no error distribution or extremum.
+                assert {"bias", "rms", "max_abs", "max_at"}.isdisjoint(s), where
+                checked += 1
+                continue
             ma = s["max_at"]
             hit = [p for p in mine["argmax"] if p["case"] == ma["case"]
                    and p["dataset"] == ma["dataset"] and p["measured"] == ma["measured"]
@@ -305,7 +310,11 @@ def test_b8_summary_cells_equal_json() -> None:
         s = _stored(stats, q, k, v)
         seen[(solver, block, q, k, v)] += 1
         assert int(n) == s["n"] and int(failed) == s["n_non_finite"], (solver, q, grp)
-        for cell, val in ((bias, s["bias"]), (rms, s["rms"]), (mx, s["max_abs"])):
+        for cell, key in ((bias, "bias"), (rms, "rms"), (mx, "max_abs")):
+            if s["n"] == 0:
+                assert cell == "—" and key not in s, (solver, q, grp, key, cell)
+                continue
+            val = s[key]
             assert _NUM.match(cell), cell
             assert abs(float(cell) - val) <= _half_unit(cell) + 1e-12, (solver, q, grp, cell, val)
         if "frac_within_meas_uncertainty" not in s:

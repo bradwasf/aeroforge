@@ -62,14 +62,14 @@ def _files(recipe: Path) -> list[dict[str, str]]:
 
 def _check(tmp_path: Path, recipe: Path, text: str) -> str:
     rec = tmp_path / "xfoil-build.txt"
-    rec.write_text(text, encoding="utf-8")
+    rec.write_bytes(text.encode("utf-8"))
     return build_solver.checked_build_record(rec, _files(recipe), DEFN["upstream"], B["binary"])
 
 
 def test_the_definition_ships_the_record_the_adapter_reads() -> None:
     """The payload path is the one ``xfoil.build_record`` reads beside ``bin/xfoil``."""
     binary = Path(B["binary"])
-    assert B["build_record"] == str(binary.with_name(binary.stem + xfoil.BUILD_RECORD_SUFFIX))
+    assert B["build_record"] == binary.with_name(binary.stem + xfoil.BUILD_RECORD_SUFFIX).as_posix()
 
 
 def test_the_pinned_recipe_carries_patch_0002_and_writes_the_record(recipe: Path) -> None:
@@ -87,7 +87,7 @@ def test_a_record_of_the_recipe_is_shipped_unchanged_and_read_by_the_adapter(
     tree = tmp_path / "payload"
     (tree / "bin").mkdir(parents=True)
     (tree / "bin" / "xfoil").write_bytes(b"")
-    (tree / B["build_record"]).write_text(text, encoding="utf-8")
+    (tree / B["build_record"]).write_bytes(text.encode("utf-8"))
     name, sha = P0002
     assert xfoil.build_record(tree / "bin" / "xfoil").get(name) == sha
 
@@ -120,7 +120,7 @@ def test_a_record_that_does_not_match_the_recipe_is_refused(tmp_path: Path, reci
     }
     rec = tmp_path / "xfoil-build.txt"
     if case != "missing":
-        rec.write_text(texts[case], encoding="utf-8")
+        rec.write_bytes(texts[case].encode("utf-8"))
     with pytest.raises(SystemExit):
         build_solver.checked_build_record(rec, _files(recipe), DEFN["upstream"], B["binary"])
 
