@@ -49,6 +49,7 @@ import contextlib
 import math
 import os
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -61,6 +62,7 @@ __all__ = [
     "WinJob",
     "add_process_tracker",
     "apply_rlimits",
+    "end_job",
     "job_cpu_exceeded",
     "job_limit_fields",
     "kill_tree",
@@ -784,6 +786,21 @@ class WinJob:  # pragma: no cover - exercised only on Windows (tests/test_window
             return False
         return self.accounting()["user_s"] >= self.cpu_seconds
 
+    def active_processes(self) -> int | None:
+        """The number of processes in the job now (``ActiveProcesses`` of
+        ``JOBOBJECT_BASIC_ACCOUNTING_INFORMATION``), or ``None`` when it cannot be read. A
+        process leaves the job when it has ended, so 0 after :meth:`terminate` means every
+        member is gone (``TerminateJobObject`` returns before they are)."""
+        import ctypes
+
+        if self.handle is None:
+            return None
+        acc = self._accounting()
+        if not self._k32.QueryInformationJobObject(self.handle, JobObjectBasicAccountingInformation,
+                                                   ctypes.byref(acc), ctypes.sizeof(acc), None):
+            return None
+        return int(acc.ActiveProcesses)
+
     def terminate(self) -> None:
         if self.handle:
             self._k32.TerminateJobObject(self.handle, 1)
@@ -822,6 +839,24 @@ def open_tree_job(proc: Any, *, platform: str | None = None,
         return None, (f"node process not assigned to a Job Object ({e}): CPU time is sampled "
                       "only")
     return job, None
+
+
+def end_job(job: Any, timeout: float, *, poll_s: float = 0.02,
+            clock: Callable[[], float] = time.monotonic,
+            sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Terminate every process in ``job`` (a :class:`WinJob`) and wait, at most ``timeout``
+    seconds, until none is left: ``TerminateJobObject`` only starts the termination, as
+    ``TerminateProcess`` does. True once the job is empty; False when processes remain at the
+    deadline or the job cannot be queried. ``clock``/``sleep`` are seams for tests."""
+    job.terminate()
+    deadline = clock() + timeout
+    while True:
+        n = job.active_processes()
+        if n == 0:
+            return True
+        if n is None or clock() >= deadline:
+            return False
+        sleep(poll_s)
 
 
 def job_cpu_exceeded(job: Any, exitcode: int | None) -> bool:

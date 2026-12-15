@@ -1,30 +1,9 @@
-"""Agent CLI processes: own process group, whole-tree kill, bounded stderr.
+"""Agent CLI processes with bounded stderr and whole-tree cancellation.
 
-Every agent process the assistant starts runs in a new session/process group (POSIX) or a new
-process group (Windows). :meth:`AgentProcess.kill_tree` stops the agent *and everything it
-started* — the MCP server, tool subprocesses — by PID: first the descendants found in the
-process table, then the group, SIGTERM followed by SIGKILL after a grace period. Only
-processes descended from one we started are ever signalled.
-
-On Windows ``taskkill /T /F`` ends the tree. ``TerminateProcess`` only starts a process's
-termination, so :meth:`AgentProcess.kill_tree` also waits (bounded by the grace period) until
-every descendant it saw before the kill has exited, as the POSIX path does. Waiting only for
-the agent itself is not enough there: a fake or real CLI started through a launcher
-(``claude.exe`` → ``python.exe`` → the interpreter) is the launcher's grandchild, and a
-descendant still running when the turn ends keeps its working folder from being removed.
-
-The descendants are found by walking parent links from one snapshot of the process table
-(:func:`_descendants_of`). Windows never updates the parent PID of an orphan, so a link can
-point to a later process that reused the parent's PID: a child is followed only if it was
-created no earlier than the parent it links to (each edge checked, not only against the
-agent; psutil's ``children(recursive=True)`` checks against the root only, so an unrelated
-process could be killed). The agent's own creation time is recorded when it starts, so
-orphans it left behind are still found after it has exited: ``Popen`` holds its handle, and
-Windows never reuses the PID of a process while a handle to it is open.
-
-What stays out of reach on Windows: a descendant whose parent chain was already broken
-before the kill (its parent, a descendant of the agent, exited and its PID was reused by a
-process older than it). A Job Object around the agent would close that gap.
+On POSIX each agent owns a new session. On Windows each agent starts suspended
+and joins its own kill-on-close Job Object before executing any launcher code.
+The job retains descendants after intermediate launchers exit. Cancellation
+uses the job and the original process handle, never a process-table snapshot.
 """
 
 from __future__ import annotations
@@ -38,10 +17,12 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Iterator, Mapping
 from typing import IO, Any
 
 from aeroforge.ai.probe import launch_argv
+from aeroforge.portable.limits import WinJob, end_job
 
 log = logging.getLogger("aeroforge.ai")  # its filter makes the text printable
 
@@ -72,6 +53,41 @@ def descendants(pid: int) -> list[int]:
     return found
 
 
+# WinBase.h CREATE_SUSPENDED. Popen closes the primary thread handle, so
+# resume through psutil while Popen retains the original process handle.
+_CREATE_SUSPENDED = 0x00000004
+
+
+def _start_windows_agent(argv: list[str], **kw: Any) -> tuple[subprocess.Popen, WinJob]:
+    import psutil
+
+    job = WinJob()
+    try:
+        proc = subprocess.Popen(argv, creationflags=(
+            _CREATE_SUSPENDED | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0)), **kw)
+        try:
+            job.assign(proc)
+            psutil.Process(proc.pid).resume()
+        except BaseException:
+            # Assignment or resume failed. Do not leave a suspended launcher.
+            with contextlib.suppress(OSError):
+                proc.kill()
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                proc.wait(timeout=2.0)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
+            raise
+    except BaseException:
+        job.close()
+        raise
+    # Also cover short-lived callers that wait for a clean exit without kill_tree.
+    weakref.finalize(proc, job.close)
+    return proc, job
+
+
 class AgentProcess:
     """A started agent CLI. ``stdout`` is read by the driver; stderr is kept (last 16 KiB)
     for error messages only and never logged.
@@ -92,23 +108,17 @@ class AgentProcess:
 
     def __init__(self, argv: list[str], *, env: Mapping[str, str], cwd: str,
                  stdin: bool = True) -> None:
-        kw: dict[str, Any] = {}
-        if os.name == "nt":
-            kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                                   | getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        else:
-            kw["start_new_session"] = True
         self.argv = list(argv)
-        # Windows batch files: started without cmd.exe re-reading the arguments, or refused
         argv = launch_argv(self.argv, env, sys.platform)
-        self.proc = subprocess.Popen(
-            argv, env=dict(env), cwd=cwd,
-            stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
+        kw: dict[str, Any] = dict(env=dict(env), cwd=cwd,
+                                  stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._job: WinJob | None = None
+        if os.name == "nt":
+            self.proc, self._job = _start_windows_agent(argv, **kw)
+        else:
+            self.proc = subprocess.Popen(argv, start_new_session=True, **kw)
         self.pid = self.proc.pid
-        #: the agent's creation time: the root of its tree for the Windows kill, also after
-        #: the agent has exited
-        self._created = _create_time(self.pid)
         self._stderr = bytearray()
         self._killed = False
         self._lock = threading.Lock()
@@ -205,11 +215,12 @@ class AgentProcess:
 
     def _kill_tree(self, grace: float) -> None:
         self._killed = True
+        if os.name == "nt":
+            self._kill_tree_windows(grace)
         if self.proc.stdin is not None:  # close() still closes when the final flush fails
             with contextlib.suppress(OSError, ValueError):
                 self.proc.stdin.close()
         if os.name == "nt":
-            self._kill_tree_windows(grace)
             return
         if self.proc.poll() is not None and not descendants(self.pid):
             # the leader is gone; members of its group may survive
@@ -231,111 +242,19 @@ class AgentProcess:
         self.wait(1.0)
 
     def _kill_tree_windows(self, grace: float) -> None:
-        # the tree as it is now, before the kill, also when the agent has already exited (its
-        # orphans still name it as their parent, and its PID cannot be reused while this
-        # Popen holds the handle)
-        tree = _descendants_of(self.pid, self._created)
-        _taskkill(self.pid)
-        self.wait(grace)
-        _end_and_wait(tree, grace)
-
-
-def _taskkill(pid: int) -> None:
-    """``taskkill /T /F``: terminate ``pid`` and the descendants Windows still links to it."""
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
-                       capture_output=True, check=False, timeout=10)
-
-
-def _create_time(pid: int) -> float | None:
-    try:
-        import psutil
-
-        return float(psutil.Process(pid).create_time())
-    except Exception:  # psutil missing, the process gone, access denied
-        return None
-
-
-def _parent_map(psutil: Any) -> dict[int, int]:
-    """``{pid: parent pid}`` for every process, from one snapshot of the process table."""
-    snap = getattr(psutil, "_ppid_map", None)
-    if snap is not None:
-        with contextlib.suppress(Exception):
-            return dict(snap())
-    out: dict[int, int] = {}
-    for p in psutil.process_iter(["ppid"]):
-        ppid = p.info.get("ppid")
-        if isinstance(ppid, int):
-            out[p.pid] = ppid
-    return out
-
-
-def _descendants_of(pid: int, created: float | None) -> list[Any]:
-    """psutil handles of the descendants of ``pid`` (created at ``created``), found by
-    walking parent links from one snapshot of the process table. A process is taken as a
-    child of the process it names as parent only if it was created no earlier than that
-    parent: an older one names a previous holder of the parent's PID (Windows keeps an
-    orphan's parent PID). Empty without psutil, or when ``created`` is unknown. psutil checks
-    each handle's creation time again before it signals or waits, so a PID reused later is
-    never touched."""
-    if created is None:
-        return []
-    try:
-        import psutil
-    except ImportError:  # pragma: no cover - psutil is a dependency
-        return []
-    try:
-        links = _parent_map(psutil)
-    except (psutil.Error, OSError):
-        return []
-    kids: dict[int, list[int]] = {}
-    for child, parent in links.items():
-        if child != parent:
-            kids.setdefault(parent, []).append(child)
-    found: list[Any] = []
-    seen = {pid}
-    stack: list[tuple[int, float]] = [(pid, created)]
-    while stack:
-        parent, parent_created = stack.pop()
-        for c in kids.get(parent, []):
-            if c in seen:
-                continue
+        deadline = time.monotonic() + grace
+        job, self._job = self._job, None
+        if job is not None:
             try:
-                proc = psutil.Process(c)
-                c_created = proc.create_time()
-            except (psutil.Error, OSError):
-                continue
-            if c_created < parent_created:  # names an earlier process with that PID
-                continue
-            seen.add(c)
-            found.append(proc)
-            stack.append((c, c_created))
-    return found
-
-
-def _end_and_wait(procs: list[Any], grace: float) -> None:
-    """End every process of ``procs`` still running (``taskkill /T`` misses a process whose
-    parent had already exited) and wait, bounded by ``grace``, until all have exited. Never
-    raises (it runs in the turn's cleanup and its watchdog); a process still running after
-    ``grace`` is logged."""
-    if not procs:
-        return
-    import psutil
-
-    for p in procs:
-        with contextlib.suppress(psutil.Error, OSError):
-            p.kill()
-    left: list[Any] = list(procs)
-    with contextlib.suppress(psutil.Error, OSError):
-        _gone, left = psutil.wait_procs(procs, timeout=grace)
-    for p in left:
-        try:
-            if not p.is_running():
-                continue
-            what = f"{p.pid} ({p.name()}, {p.status()})"
-        except (psutil.Error, OSError) as e:
-            what = f"{p.pid} ({type(e).__name__})"
-        log.warning("agent process %s still running %.1f s after the kill", what, grace)
+                if not end_job(job, grace):
+                    log.warning("agent job %s did not confirm exit within %.1f s", self.pid, grace)
+            finally:
+                job.close()  # KILL_ON_JOB_CLOSE also covers failed termination
+        if self.proc.poll() is None:
+            with contextlib.suppress(OSError):
+                self.proc.kill()  # Popen uses its original Windows handle
+        if self.wait(max(0.0, deadline - time.monotonic())) is None:
+            log.warning("agent process %s still running after cancellation", self.pid)
 
 
 def _alive(pid: int) -> bool:

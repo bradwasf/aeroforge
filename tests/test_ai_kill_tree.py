@@ -6,10 +6,8 @@ interpreter, as the fakes are) is the launcher's grandchild. kill_tree used to w
 launcher alone, so a turn could end with the CLI itself still running (Windows arm64 run
 49399301818).
 
-The tests check the property directly, with no sleep. When kill_tree returns, every process
-it saw before the kill has exited. If one has not, the message names it and its state. The
-Windows kill also never ends a process outside the agent's tree that names a reused PID as
-its parent, and still ends the orphans of an agent that has already exited.
+The Windows job must cover even the first child a launcher creates, including
+after the intermediate launcher exits. No process is selected by parent PID.
 """
 
 from __future__ import annotations
@@ -106,29 +104,6 @@ def _still_running(pids: list[int]) -> list[str]:
     return out
 
 
-def _leader_only(monkeypatch) -> list[int]:
-    """Replace ``taskkill /T /F`` with a stand-in that ends only the started process: what
-    the agent's descendants see when their termination has not completed, or when ``/T`` no
-    longer finds them."""
-    import psutil
-
-    ended: list[int] = []
-
-    def leader_only(pid: int) -> None:
-        ended.append(pid)
-        with contextlib.suppress(psutil.Error):
-            psutil.Process(pid).kill()
-
-    monkeypatch.setattr(procs_mod, "_taskkill", leader_only)
-    return ended
-
-
-def _windows_kill(p: AgentProcess, grace: float = 2.0) -> None:
-    with p._kill_lock:
-        p._killed = True
-        p._kill_tree_windows(grace)
-
-
 def test_kill_tree_returns_once_the_whole_tree_has_exited(tmp_path):
     t = _tree_agent(tmp_path)
     try:
@@ -139,111 +114,87 @@ def test_kill_tree_returns_once_the_whole_tree_has_exited(tmp_path):
         t.cleanup()
 
 
-def test_windows_kill_waits_for_descendants_the_terminate_did_not_reach(tmp_path, monkeypatch):
-    """The Windows path, run on every platform. kill_tree must return with the descendants
-    gone even when the terminate reached only the started process. Waiting only for the
-    started process, as before, leaves the grandchild running here every time."""
-    ended = _leader_only(monkeypatch)
-    t = _tree_agent(tmp_path)
-    try:
-        tree = procs_mod._descendants_of(t.p.pid, t.p._created)
-        assert {pr.pid for pr in tree} >= set(t.pids) - {t.p.pid}
-        _windows_kill(t.p)
-        assert ended == [t.p.pid]
-        assert t.p.proc.poll() is not None
-        assert _still_running(t.pids) == [], "the Windows kill returned with these running"
-    finally:
-        t.cleanup()
+@pytest.mark.parametrize("failure", [None, "spawn", "assign", "resume"])
+def test_windows_launch_is_suspended_until_owned(monkeypatch, failure):
+    from unittest.mock import Mock
 
-
-def test_windows_kill_never_follows_a_link_to_a_reused_pid(tmp_path, monkeypatch):
-    """Windows keeps an orphan's parent PID. An unrelated process U whose parent exited names
-    that PID as its parent; if a process D of the agent's tree later gets that PID, U looks
-    like D's child. U is older than D, so it is not D's child, and it must not be killed.
-    (psutil's ``children(recursive=True)`` compares U only with the agent, which U is younger
-    than, and so took it.) Simulated on every platform by rewriting the parent map psutil
-    reads."""
     import psutil
 
-    trigger = tmp_path / "go"
-    t = _tree_agent(tmp_path, trigger=trigger)  # the agent starts first
-    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
-    try:
-        time.sleep(0.05)  # creation times are compared, so U must be older than D
-        trigger.touch()
-        _await_child(t, tmp_path / "tree.json")  # D: the agent's child, younger than U
-        d = t.pids[1]
-        assert psutil.Process(unrelated.pid).create_time() < psutil.Process(d).create_time()
-        real = psutil._ppid_map
+    events = []
+    job, proc = Mock(), Mock()
+    proc.pid = 42
 
-        def relinked():
-            m = dict(real())
-            m[unrelated.pid] = d  # U names D's PID as its parent
-            return m
+    def step(name):
+        events.append(name)
+        if failure == name:
+            raise OSError(name)
 
-        monkeypatch.setattr(psutil, "_ppid_map", relinked)
-        tree = {pr.pid for pr in procs_mod._descendants_of(t.p.pid, t.p._created)}
-        assert d in tree and unrelated.pid not in tree, tree
-        _leader_only(monkeypatch)
-        _windows_kill(t.p)
-        assert unrelated.poll() is None, "an unrelated process was killed"
-        assert _still_running(t.pids) == []
-    finally:
-        unrelated.kill()
-        unrelated.wait(60)
-        t.cleanup()
+    def spawn(argv, *, creationflags):
+        assert creationflags & 4  # CREATE_SUSPENDED
+        step("spawn")
+        return proc
+
+    job.assign.side_effect = lambda p: step("assign")
+    handle = Mock()
+    handle.resume.side_effect = lambda: step("resume")
+    monkeypatch.setattr(procs_mod, "WinJob", lambda: job)
+    monkeypatch.setattr(procs_mod.subprocess, "Popen", spawn)
+    monkeypatch.setattr(psutil, "Process", lambda pid: handle)
+    stages = ["spawn", "assign", "resume"]
+    if failure:
+        with pytest.raises(OSError, match=failure):
+            procs_mod._start_windows_agent(["fake"])
+        assert events == stages[:stages.index(failure) + 1]
+        job.close.assert_called_once()
+        if failure != "spawn":
+            proc.kill.assert_called_once()
+            proc.wait.assert_called_once()
+    else:
+        assert procs_mod._start_windows_agent(["fake"]) == (proc, job)
+        job.assign.assert_called_once_with(proc)
+        assert events == stages
+        proc.kill.assert_not_called()
 
 
-def test_windows_kill_ends_the_orphans_of_an_agent_that_already_exited(tmp_path, monkeypatch):
-    """An agent that exited leaves its child running. On Windows the child still names the
-    agent as its parent, and the agent's PID cannot be reused while Popen holds its handle, so
-    kill_tree still finds and ends it. Simulated on every platform (POSIX re-parents an
-    orphan; on Windows the fake's orphan names the launcher's child) by rewriting the parent
-    map psutil reads, so the orphan names the started process, as a native CLI's would."""
+def test_windows_cancel_uses_owned_handles_and_reports_incomplete_exit(monkeypatch, caplog):
+    from unittest.mock import Mock
+
+    # No taskkill or PID lookup, even if the job cannot report its member count.
     import psutil
 
+    def forbidden(*args, **kwargs):
+        pytest.fail("cancellation looked up a PID or ran a subprocess")
+
+    monkeypatch.setattr(psutil, "Process", forbidden)
+    monkeypatch.setattr(procs_mod.subprocess, "run", forbidden)
+    agent = Mock(pid=42)
+    job = agent._job
+    job.active_processes.return_value = None
+    agent.proc.poll.return_value = None
+    agent.wait.return_value = None
+    with caplog.at_level("WARNING", logger="aeroforge.ai"):
+        AgentProcess._kill_tree_windows(agent, 0.0)
+    job.terminate.assert_called_once()
+    job.close.assert_called_once()
+    agent.proc.kill.assert_called_once()
+    assert agent._job is None
+    assert "did not confirm exit" in caplog.text and "still running" in caplog.text
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object")
+def test_windows_job_retains_child_after_launcher_chain_exits(tmp_path):
+    # The fake CLI interpreter exits immediately, as does its launcher. Its
+    # child has no live parent through which a PID tree walk could find it.
     t = _tree_agent(tmp_path, then_exit=True)
     try:
-        t.p.proc.wait(60)  # the agent has exited
-        orphan = t.pids[1]
-        real = psutil._ppid_map
-
-        def as_windows():
-            m = dict(real())
-            m[orphan] = t.p.pid  # the orphan still names the exited agent as its parent
-            return m
-
-        monkeypatch.setattr(psutil, "_ppid_map", as_windows)
-        _leader_only(monkeypatch)
-        assert process_alive(orphan)
-        _windows_kill(t.p)
-        assert _still_running([orphan]) == [], "the exited agent's orphan is still running"
+        t.p.proc.wait(60)
+        assert process_alive(t.pids[1])
+        assert t.p._job.active_processes() >= 1
+        t.p.kill_tree()
+        assert _still_running(t.pids) == []
     finally:
+        t.p.kill_tree()
         t.cleanup()
-
-
-def test_the_wait_never_raises_and_reports_what_is_left(monkeypatch, caplog):
-    """kill_tree runs in a turn's cleanup and its watchdog: ``psutil.wait_procs`` raising
-    (AccessDenied from OpenProcess on Windows) must not escape, and a process still running
-    after the wait is logged with its PID, name and status."""
-    import psutil
-
-    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
-    try:
-        h = psutil.Process(p.pid)
-
-        def denied(*_a, **_k):
-            raise psutil.AccessDenied(p.pid)
-
-        monkeypatch.setattr(psutil, "wait_procs", denied)
-        monkeypatch.setattr(psutil.Process, "kill", lambda self: None)  # it survives
-        with caplog.at_level("WARNING", logger="aeroforge.ai"):
-            procs_mod._end_and_wait([h], 0.1)
-        msgs = [r.getMessage() for r in caplog.records]
-        assert any(str(p.pid) in m and "still running" in m for m in msgs), msgs
-    finally:
-        p.kill()
-        p.wait(60)
 
 
 def test_concurrent_kill_tree_calls_do_not_return_early(tmp_path, monkeypatch):
@@ -285,7 +236,7 @@ def test_the_fake_agent_is_a_descendant_not_the_started_process_on_windows(tmp_p
     t = _tree_agent(tmp_path)
     try:
         assert t.pids[0] != t.p.pid
-        assert t.pids[0] in {pr.pid for pr in procs_mod._descendants_of(t.p.pid, t.p._created)}
+        assert t.p._job.active_processes() >= 3  # launcher, interpreter and child
     finally:
         t.p.kill_tree()
         t.cleanup()
