@@ -164,7 +164,11 @@ if mode == "parse":
     threading.Thread(target=watchdog, args=(r0,), daemon=True).start()
     rep = ImportReport(ext, path)
     if ext == "obj":
-        v, t, _ = R.read_obj(data, "f", lim, rep)
+        try:
+            v, t, _ = R.read_obj(data, "f", lim, rep)
+        except aio.LimitExceededError as exc:
+            print(json.dumps({"mode": mode, "limit": str(exc), "rss_mb": rss() - r0}))
+            sys.exit(0)
     else:
         v, t, _ = R.read_gltf(Path(path), data, "f", ImportOptions(), rep, [])
     out.update(nv=len(v), nt=len(t))

@@ -8,6 +8,8 @@ cylinders (T), a revolved B-spline body and a lofted NACA 0012 wing (``ThruSecti
 
 Reference values:
 - closed forms where they exist (derived in ``EXACT`` below);
+- ellipsoid volume by scaling a sphere and area by independent angular quadrature in ``_ref``,
+  with the rational surface checked against its implicit equation before placement;
 - otherwise OCP ``GProp`` evaluated by the verifier's writer process on the in-memory shape,
   in metres, *before* it is scaled and written (not the importer's value).
 
@@ -25,6 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from aeroforge.io import import_geometry
@@ -70,7 +73,22 @@ def ellipsoid():
     s = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 0), 1.0).Shape()
     g = gp_GTrsf()
     g.SetVectorialPart(gp_Mat(0.4, 0, 0, 0, 0.25, 0, 0, 0, 0.15))
-    return placed(BRepBuilderAPI_GTransform(s, g, True).Shape())
+    shape = BRepBuilderAPI_GTransform(s, g, True).Shape()
+    # Check the writer itself. The transformed sphere is an exact rational
+    # ellipsoid. This tests its coordinates independently of either integral.
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+    surf = BRepAdaptor_Surface(TopoDS.Face(TopExp_Explorer(shape, TopAbs_FACE).Current()))
+    for i in range(31):
+        u = surf.FirstUParameter() + i / 30 * (surf.LastUParameter() - surf.FirstUParameter())
+        for j in range(21):
+            v = surf.FirstVParameter() + j / 20 * (surf.LastVParameter() - surf.FirstVParameter())
+            x, y, z = surf.Value(u, v).Coord()
+            # Unit scale and a few dozen f64 operations in the rational map.
+            assert abs((x / 0.4)**2 + (y / 0.25)**2 + (z / 0.15)**2 - 1) < 1e-13
+    return placed(shape)
 
 
 def cut():
@@ -165,9 +183,8 @@ EXACT = {
         math.pi * _H * (_R1**2 + _R1 * _R2 + _R2**2) / 3,
         math.pi * (_R1**2 + _R2**2) + math.pi * (_R1 + _R2) * math.hypot(_R1 - _R2, _H),
     ),
-    # ellipsoid semi-axes 0.4, 0.25, 0.15 made by GTransform of a sphere: OCCT converts the
-    # sphere to a B-spline approximation, whose adaptive-GProp volume is 2.1e-8 below 4πabc/3
-    # (> the 1e-9 criterion), so the written B-rep has no closed form: GProp for V and A.
+    # R3-E1 established that GProp's integral of this rational sphere is
+    # inaccurate. The writer checks the transformed coordinates instead.
     "ellipsoid": (None, None),
     # OCCT wedge (dx 0.5, dy 0.3, dz 0.4, ltx 0.2): x-y trapezoid (base dx at y = 0, top ltx
     # at y = dy, left side x = 0) extruded by dz.
@@ -245,6 +262,19 @@ def _imported(tmp_path_factory, shape: str, fmt: str):
 
 
 def _ref(shape: str, gp: dict) -> tuple[float, float]:
+    if shape == "ellipsoid":
+        # Unit sphere mapped by diag(a,b,c): V scales by abc, surface
+        # element by |diag(bc,ac,ab) n| for a radial unit vector n.
+        # Independent sine/cosine parameterization, not the CAD spline.
+        a, b, c = 0.4, 0.25, 0.15
+        x, w = np.polynomial.legendre.leggauss(96)
+        theta, phi = (x[:, None] + 1) * math.pi / 2, (x + 1) * math.pi
+        scale = np.sqrt(
+            (b * c * np.sin(theta) * np.cos(phi)) ** 2
+            + (a * c * np.sin(theta) * np.sin(phi)) ** 2
+            + (a * b * np.cos(theta)) ** 2
+        )
+        return 4 * math.pi * a * b * c / 3, float(w @ (scale * np.sin(theta)) @ w) * math.pi**2 / 2
     V, A = EXACT[shape]
     return (V if V is not None else gp["volume"]), (A if A is not None else gp["area"])
 

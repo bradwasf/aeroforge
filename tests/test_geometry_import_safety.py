@@ -457,3 +457,40 @@ def test_obj_face_heavy_parse_memory(tmp_path):
         tracemalloc.stop()
     assert len(t) == len(data) // len(line)
     assert peak <= 2 * len(data), peak
+
+
+@pytest.mark.parametrize("component", [5120, 5122, 5126])
+def test_gltf_indices_are_unsigned_integers(tmp_path, component):
+    """[GLTF2 §3.7.2.1] Signed and floating point indices have no core encoding."""
+    with pytest.raises(GeometryImportError, match="unsigned integer indices"):
+        import_geometry(
+            _box_gltf(tmp_path, lambda d: d["accessors"][1].update(componentType=component))
+        )
+
+
+def test_gltf_cached_accessor_revalidates_semantic(tmp_path):
+    """A cached VEC3 POSITION cannot also serve as SCALAR indices."""
+
+    def reuse(doc):
+        doc["meshes"][0]["primitives"][0]["indices"] = 0
+
+    with pytest.raises(GeometryImportError, match="SCALAR"):
+        import_geometry(_box_gltf(tmp_path, reuse))
+
+
+@pytest.mark.parametrize("face", [b"f 1 2 3", b"f 1\\\n2 3", b"f 1\\\r\n2 3"])
+def test_obj_logical_line_limit(tmp_path, face):
+    """All logical lines contain seven bytes, including the continuation space."""
+    path = tmp_path / "line.obj"
+    path.write_bytes(b"v 0 0 0\nv 0 1 0\nv 1 0 0\n" + face + b"\r\n")
+    import_geometry(path, units="m", limits=Limits(max_line_length=7))
+    path.write_bytes(b"v 0 0 0\nv 0 1 0\nv 1 0 0\n" + face + b" ")
+    with pytest.raises(LimitExceededError, match=":4: OBJ line longer than 7"):
+        import_geometry(path, units="m", limits=Limits(max_line_length=7))
+
+
+def test_obj_unfinished_continuation_refused(tmp_path):
+    path = tmp_path / "open.obj"
+    path.write_bytes(b"v 0 0 0\nv 0 1 0\nv 1 0 0\nf 1 2 3\nf 1 3 \\")
+    with pytest.raises(GeometryImportError, match="unfinished OBJ line"):
+        import_geometry(path, units="m")

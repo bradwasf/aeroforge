@@ -102,7 +102,7 @@ Legend: ✔ mapped exactly · ≈ approximated (reported; where the entry states
 | Units | `units=` required | `units=` required | ✔ metres (spec) | ✔ declared in the file, converted by OCP |
 | Axes | A structural (or `frame="y_up"`) | A structural (or `frame="y_up"`) | ✔ +Y up → structural | A structural |
 | Dropped or unsupported | — | `vt`/`vn`/groups/materials dropped; vertices used by no face dropped (reported); lines, curves and surfaces ✗ | materials, animations dropped; points/lines ✗; required extensions (Draco, meshopt) refused; accessors without a bufferView and sparse accessors refused; node graphs that are not disjoint trees refused | — |
-| B-rep volume and area (OCP adaptive GProp with OCP's error estimate; never claimed exact; no volume while free edges remain) | — | — | — | ≈ (`solver_hints["cad"]`) |
+| B-rep volume and area (knot quadrature or adaptive GProp, with an error estimate and no volume while free edges remain) | — | — | — | ≈ (`solver_hints["cad"]`) |
 
 ## Units and frames
 
@@ -133,8 +133,8 @@ All inputs are untrusted:
 - **Binary headers** are checked against the actual size before anything is allocated (STL triangle count, GLB chunk lengths, glTF accessor ranges and strides). Indices are range-checked.
 - **glTF** JSON is type-checked member by member against the specification before use: integers must be JSON integers, indices must be in range, and `buffers[].byteLength` is required. An accessor's byte range is checked against the bufferView and the bytes actually present before any array is created. An accessor with no bufferView (all zeros by the spec) and sparse accessors are refused, so nothing is allocated from a declared count. Strip and fan triangles are expanded with NumPy. The node hierarchy must be disjoint trees (spec §3.5.4): cycles, shared children and nodes listed twice are refused, and each node is visited at most once.
 - **glTF instancing** is also bounded by the bytes present: the triangles or vertices that node instancing produces are capped at max(`Limits.gltf_triangle_budget_floor` = 1 M, `Limits.max_gltf_triangles_per_byte` = 1.5 × bytes present), and above it a `LimitExceededError` names the field to raise. This limits amplification only; storage density varies from about 18 B per triangle (indexed float32/uint32) to 1 B (an UNSIGNED_BYTE triangle strip), so memory is bounded by `Limits.max_triangles` (each produced triangle costs about 0.3–0.5 KB end to end).
-- **glTF JSON** with more than `Limits.max_gltf_json_values` (1 M) values, counted before parsing, is refused. Any non-finite node transform, transformed vertex or derived area, volume or inertia is refused. Normalized integer POSITION (KHR_mesh_quantization, not core glTF 2.0) is refused rather than read raw.
-- **OBJ** is parsed as a stream into flat 8-byte arrays. Repeated consecutive corners count once, and faces that repeat a vertex keep each distinct triangle once (reported). End to end, the cost is about 0.3–0.5 KB per triangle. The peak is now set by `Mesh.area`, `Mesh.volume` and `mesh_inertia`, which gather (m, 3, 3) vertex coordinates; `Mesh.topology` takes about 33 B per triangle. Small files can produce many triangles (a polygon line `f 1 2 … 9` stores one triangle per 2.6 B); `Limits.max_triangles` (1.5 M) keeps any reference import under about 0.75 GB.
+- **glTF JSON** with more than `Limits.max_gltf_json_values` (1 M) values, counted before parsing, is refused. Any non-finite node transform, transformed vertex or derived area, volume or inertia is refused. Each use of an accessor, even a cached one, must match its role. POSITION requires a float VEC3. Indices require unsigned 8-, 16- or 32-bit SCALAR values [GLTF2 §3.7.2.1]. Quantized and normalized data are unsupported.
+- **OBJ** is parsed as a stream into flat 8-byte arrays. Before splitting tokens, the importer enforces `Limits.max_line_length` in bytes on each logical line, including the final piece of a continuation. Line endings are excluded. A trailing backslash joins the following line with a space and requires that line to exist. Repeated consecutive corners count once, and faces that repeat a vertex keep each distinct triangle once (reported). End to end, the cost is about 0.3–0.5 KB per triangle. The peak is now set by `Mesh.area`, `Mesh.volume` and `mesh_inertia`, which gather (m, 3, 3) vertex coordinates; `Mesh.topology` takes about 33 B per triangle. Small files can produce many triangles (a polygon line `f 1 2 … 9` stores one triangle per 2.6 B); `Limits.max_triangles` (1.5 M) keeps any reference import under about 0.75 GB.
 - **XML** with an unknown or unusable encoding in its declaration raises `GeometryImportError`.
 - Unexpected internal exceptions on hostile input are converted to `GeometryImportError`.
 
@@ -340,6 +340,37 @@ implementation would:
 3. Return candidate sections with their fit residuals and assumptions.
 4. Let the user accept them explicitly as a new draft. Nothing is ever converted automatically.
 
+## B-rep volume and area
+
+The CAD worker reports approximations in `solver_hints["cad"]`. For a closed, consistently
+oriented shell whose faces are all rational B-splines, `brep_method="knot_gauss"` requires
+each face to cover its entire natural rectangular parameter domain. Projected edge curves
+must be lines or B-splines on the four sides, with complete coverage and no overlap.
+A bounding box alone would also accept holes. Each pair of consecutive knot intervals
+defines a patch.
+
+Let **r**(u,v) be the point in metres, **N** = ∂ᵤ**r** × ∂ᵥ**r**, and σ the face orientation
+(+1 forward, −1 reversed). The area element is the length of **N**. For volume, the
+divergence of (**r** − **r**₀)/3 equals one. Applying the divergence theorem gives
+
+```
+A = Σ ∫∫ |N| du dv                             [m²]
+V = Σ ∫∫ σ (r − r₀) · N / 3 du dv              [m³]
+```
+
+The same origin **r**₀ on the first patch is used throughout to reduce cancellation
+for translated solids. Reversing an inner shell subtracts the cavity volume and still
+adds its area. Tensor Gauss–Legendre quadrature uses orders 12, 24, 48, 96 and 128
+per coordinate, stopping when the sum of absolute patch changes divided by the
+absolute total is at most 1e−12 for each property. The final order is `brep_order`.
+
+Trimmed faces, mixed surfaces, open shells, uncertain boundary coverage, failure to
+converge or a requirement above 262,144 surface derivative evaluations use
+`brep_method="gprop"` with OCP's adaptive integration at 1e−12. The relative error
+fields record OCP's estimate or the measured change between quadrature orders.
+Neither includes file precision or guarantees an error bound. GProp can underestimate
+errors on rational B-splines. See the [closed-form checks](../../validation/reports/geometry-import.md).
+
 ## Validity and known limitations
 
 - **Twist at kinks.** The canonical model twists each section about its LE in the plane normal to the panel. A format that uses another section plane is represented approximately, with a reported TE bound; the bound grows with the yaw and roll of a component.
@@ -358,6 +389,6 @@ implementation would:
 - **Reference geometry:**
   - inertia assumes uniform density;
   - STEP and IGES axes are assumed to be structural;
-  - tessellated CAD volume has a chord-sag error within δ·A/V. The B-rep volume and area are reported alongside in `solver_hints["cad"]` (report status approximated) from OCP's adaptive `BRepGProp` integration (eps 1e-12) with OCP's own relative error estimate. They are never called exact: OCP's estimate is not a bound, and on exact rational B-spline faces (a NURBS sphere, an ellipsoid) the integral can be off by far more than the estimate says. A B-rep with free edges after sewing has no B-rep volume, however small its holes. OCP's default fixed-order integration is not used (it is inaccurate on B-spline and boolean faces). Faces are sewn before meshing; if a tessellation is still open, volume and inertia are withheld with the reason;
+  - The first-order displacement estimate for tessellated volume is δ·A/V in relative terms. The separate B-rep integration is described above. Any free edge after sewing suppresses the B-rep volume. An open tessellation withholds mesh volume and inertia with a reason.
   - only the first scene, or all root nodes, of a glTF file is used.
 - Mass items take category `other` when the format has none (reported as assumed).

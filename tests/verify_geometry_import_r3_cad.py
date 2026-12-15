@@ -180,40 +180,21 @@ def test_r3_controls_fillet_closed_form(tmp_path_factory):
 
 
 # ----------------------------------------------------------------------------- R3-E1a
-# Measured on 290c43c (importer value / closed form − 1). OCP's adaptive integration converges,
-# at eps 1e-12 and at the 1e-13 cross-check alike, to a wrong value on rational B-spline faces
-# while its estimate says ~1e-16: the two runs agree, so the cross-check cannot see it.
-_RATIONAL = {
-    ("step", "nsphere"): "V −1.106e-9, A −1.106e-9",
-    ("step", "ellipsoid"): "V −1.107e-9, A +2.32e-7",
-    ("iges", "ellipsoid"): "A +2.32e-7 (V −1.85e-9 within 5e-9)",
-    ("step", "ellipsoid_long"): "V −1.11e-9, A +1.51e-4",
-    ("iges", "ellipsoid_long"): "A +1.51e-4",
-}
-_E1_REASON = (
-    "GI-R3-E1: on exact rational B-spline faces (NURBS sphere, GTransform ellipsoid) OCP's adaptive "
-    "BRepGProp converges to a wrong value at both eps 1e-12 and the 1e-13 cross-check (identical to "
-    "1e-16) while its own estimate says ~1e-16, so _cad_worker reports 'exact to 1e-09 relative' "
-    "with an estimated error of ~1e-16: {}"
-)
-
-
-def _rational_mark(fmt, shape):
-    if (fmt, shape) in _RATIONAL:
-        return [pytest.mark.xfail(strict=True, reason=_E1_REASON.format(_RATIONAL[(fmt, shape)]))]
-    return []
-
-
-@pytest.mark.parametrize(
-    ("fmt", "shape"),
-    [pytest.param(f, s, marks=_rational_mark(f, s)) for f in ("step", "iges") for s in EXACT],
-)
+# GI-R3-E1 originally missed five cases on rational B-spline faces.
+@pytest.mark.parametrize("fmt", ["step", "iges"])
+@pytest.mark.parametrize("shape", list(EXACT))
 def test_r3_e1a_brep_against_closed_form(tmp_path_factory, fmt, shape):
     cad = _imported(tmp_path_factory, shape, fmt)["cad"]
     V, A = EXACT[shape]
     rel = 1e-9 if fmt == "step" else 5e-9
     assert cad["brep_volume"] == pytest.approx(V, rel=rel), cad["brep_volume"] / V - 1
     assert cad["brep_area"] == pytest.approx(A, rel=rel), cad["brep_area"] / A - 1
+    print(fmt, shape, cad["brep_method"], cad["brep_volume"] / V - 1, cad["brep_area"] / A - 1)
+    if shape in ELL or (shape == "nsphere" and fmt == "step"):
+        assert cad["brep_method"] == "knot_gauss"
+        assert max(cad["brep_volume_error"], cad["brep_area_error"]) <= cad["brep_eps"]
+        text = _entry(_imported(tmp_path_factory, shape, fmt)["res"])[1]
+        assert "Gauss–Legendre" in text and "OCP estimate" not in text
 
 
 @pytest.mark.parametrize("shape", list(EXACT))  # GI-R3-E1 fixed: never labelled exact
@@ -360,3 +341,58 @@ def test_r3_e1d_malformed_step_typed_or_result(tmp_path_factory, variant):
         for k in ("brep_volume", "brep_area"):
             assert cad[k] is None or math.isfinite(cad[k]), (k, cad[k])
     assert time.monotonic() - t0 <= 130.0
+
+
+def test_r3_nurbs_cavity_signed_volume():
+    """Translating both shells preserves volume. The cavity subtracts volume but adds area."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_NurbsConvert
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS, TopoDS_Compound
+
+    from aeroforge.io._cad_worker import brep_properties
+
+    builder, shells = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(shells)
+    for radius in (2, 1):
+        ball = BRepPrimAPI_MakeSphere(gp_Pnt(1000, -200, 30), radius).Shape()
+        shape = BRepBuilderAPI_NurbsConvert(ball, True).Shape()
+        # OCCT's conversion refits the seam curves with small deviations.
+        # Use the spline's natural domain to exercise full rectangular faces.
+        face = TopoDS.Face(TopExp_Explorer(shape, TopAbs_FACE).Current())
+        spline = BRepAdaptor_Surface(face).BSpline()
+        full = BRepBuilderAPI_MakeFace(spline, 1e-9).Face()
+        builder.Add(shells, full if radius == 2 else full.Reversed())
+
+    cad = brep_properties(shells, False)
+    assert cad["brep_method"] == "knot_gauss"
+    # Same relative tolerance as R3 STEP spheres, without the file round trip.
+    assert cad["brep_area"] == pytest.approx(4 * math.pi * (2**2 + 1**2), rel=1e-9)
+    assert cad["brep_volume"] == pytest.approx(4 * math.pi * (2**3 - 1**3) / 3, rel=1e-9)
+
+
+def test_r3_trimmed_nurbs_domain_is_not_integrated_as_a_whole_sphere():
+    """A trimmed hemisphere covers half the spline, even when its support is a sphere."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_NurbsConvert
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeSphere
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    from aeroforge.io._cad_worker import _rational_properties, brep_properties
+
+    ball = BRepPrimAPI_MakeSphere(1.0).Shape()
+    shape = BRepBuilderAPI_NurbsConvert(ball, True).Shape()
+    face = TopoDS.Face(TopExp_Explorer(shape, TopAbs_FACE).Current())
+    spline = BRepAdaptor_Surface(face).BSpline()
+    u0, u1, v0, v1 = spline.Bounds()
+    top = BRepBuilderAPI_MakeFace(spline, u0, u1, (v0 + v1) / 2, v1, 1e-9).Face()
+    assert _rational_properties(top) is None
+    props = brep_properties(top, has_free_edges=True)
+    assert props["brep_method"] == "gprop"
+    assert props["brep_volume"] is None

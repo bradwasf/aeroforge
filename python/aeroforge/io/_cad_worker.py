@@ -18,6 +18,7 @@ import math
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -33,10 +34,9 @@ class CadLimitError(CadReadError):
 
 
 BREP_EPS = 1e-12
-"""Relative tolerance requested from OCP's adaptive Gauss integration (``BRepGProp`` with
+"""Relative tolerance for knot quadrature and OCP adaptive integration (``BRepGProp`` with
 ``Eps``). OCP's default integration has a fixed order and is wrong on B-spline and boolean
-faces (−22 % on a lofted NACA 0012 wing). The adaptive values are reported as GProp
-values with OCP's own error estimate, never as exact: OCP's estimate is not a bound. On exact
+faces (−22 % on a lofted NACA 0012 wing). Neither estimate is a bound. On exact
 rational B-spline faces (a NURBS sphere, a GTransform ellipsoid) the adaptive integral
 converges to a value off by 1e-9 (volume) and up to 1.5e-4 (area) while the estimate says
 ~1e-16. Measured against closed forms on planar, cylindrical, spherical, toroidal
@@ -95,13 +95,155 @@ def _gprop(shape: Any, volume: bool, eps: float) -> tuple[float, float]:
     return float(g.Mass()), float(est)
 
 
+def _full_rectangle(face: Any, surface: Any) -> bool:
+    """Require a rectangular UV boundary covering the natural domain once.
+
+    A face's UV bounding box alone would also admit holes and cut corners.
+    Stepped IGES seams may use several collinear B-spline pieces on a side.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Curve2d
+    from OCP.GeomAbs import GeomAbs_BSplineCurve, GeomAbs_Line
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    u0, u1, v0, v1 = surface.Bounds()
+    if not (u0 < u1 and v0 < v1):
+        return False
+    sides = {(0, u0): [], (0, u1): [], (1, v0): [], (1, v1): []}
+    edges = TopExp_Explorer(face, TopAbs_EDGE)
+    while edges.More():
+        curve = BRepAdaptor_Curve2d(TopoDS.Edge(edges.Current()), face)
+        edges.Next()
+        p = curve.Value(curve.FirstParameter()).Coord()
+        q = curve.Value(curve.LastParameter()).Coord()
+        axis = 0 if p[0] == q[0] else 1
+        key = (axis, p[axis])
+        if p == q or p[axis] != q[axis] or key not in sides:
+            return False
+        if curve.GetType() == GeomAbs_BSplineCurve:
+            # Every control point must lie on the same straight side.
+            spline = curve.BSpline()
+            if any(spline.Pole(i).Coord()[axis] != p[axis] for i in range(1, spline.NbPoles() + 1)):
+                return False
+        elif curve.GetType() != GeomAbs_Line:
+            return False
+        sides[key].append(sorted((p[1 - axis], q[1 - axis])))
+    for (axis, _), pieces in sides.items():
+        start, end = (v0, v1) if axis == 0 else (u0, u1)
+        for lo, hi in sorted(pieces):
+            if lo != start:
+                return False
+            start = hi
+        if start != end:
+            return False
+    return True
+
+
+def _rational_properties(shape: Any) -> dict[str, Any] | None:
+    """Knot-wise area and divergence-theorem volume on closed NURBS shells.
+
+    Require full rectangular parameter domains on the entire shell. Use one
+    common origin to avoid cancellation in solids far from the global datum.
+    Other shapes retain the trimmed-face GProp path.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+    from OCP.gp import gp_Pnt, gp_Vec
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    # Keep the optional Python pass bounded even for very large assemblies.
+    budget = 262_144
+    orders = (12, 24, 48, 96, 128)
+    patches = []
+    faces = TopExp_Explorer(shape, TopAbs_FACE)
+    while faces.More():
+        face = TopoDS.Face(faces.Current())
+        faces.Next()
+        adaptor = BRepAdaptor_Surface(face)
+        if (
+            adaptor.GetType() != GeomAbs_BSplineSurface
+            or not (adaptor.IsURational() or adaptor.IsVRational())
+            or face.Orientation() not in (TopAbs_FORWARD, TopAbs_REVERSED)
+        ):
+            return None
+        surface = adaptor.BSpline()
+        nu, nv = surface.NbUKnots(), surface.NbVKnots()
+        if (len(patches) + (nu - 1) * (nv - 1)) * sum(n * n for n in orders[:2]) > budget:
+            return None
+        if not _full_rectangle(face, surface):
+            return None
+        sign = -1 if face.Orientation() == TopAbs_REVERSED else 1
+        us = [
+            surface.UKnot(i) for i in range(surface.FirstUKnotIndex(), surface.LastUKnotIndex() + 1)
+        ]
+        vs = [
+            surface.VKnot(i) for i in range(surface.FirstVKnotIndex(), surface.LastVKnotIndex() + 1)
+        ]
+        for u0, u1 in pairwise(us):
+            for v0, v1 in pairwise(vs):
+                patches.append((adaptor, sign, u0, u1, v0, v1))
+    if not patches:
+        return None
+
+    first, _, u_start, _, v_start, _ = patches[0]
+    origin = first.Value(u_start, v_start).XYZ()
+    p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+    previous = None
+    for order in orders:
+        budget -= order**2 * len(patches)
+        if budget < 0:
+            return None
+        x, w = np.polynomial.legendre.leggauss(order)
+        area, volume = [], []
+        for adaptor, sign, u0, u1, v0, v1 in patches:
+            us = (x + 1) * ((u1 - u0) / 2) + u0
+            vs = (x + 1) * ((v1 - v0) / 2) + v0
+            jac = (u1 - u0) * (v1 - v0) / 4
+            da, dv3 = [], []
+            vw = list(zip(vs.tolist(), w.tolist(), strict=True))
+            for u, wu in zip(us.tolist(), w.tolist(), strict=True):
+                for v, wv in vw:
+                    adaptor.D1(u, v, p, du, dv)
+                    normal = du.Crossed(dv)
+                    da.append(normal.Magnitude() * wu * wv)
+                    dv3.append(p.XYZ().Subtracted(origin).Dot(normal.XYZ()) * wu * wv)
+            area.append(math.fsum(da) * jac)
+            volume.append(math.fsum(dv3) * sign * jac / 3)
+        a, vol = math.fsum(area), math.fsum(volume)
+        if not (math.isfinite(a) and math.isfinite(vol) and a > 0 and vol != 0):
+            return None
+        if previous is not None:
+            # Sum absolute changes per patch so opposite changes cannot cancel.
+            ea = math.fsum(abs(y - z) for y, z in zip(area, previous[0], strict=True)) / a
+            ev = math.fsum(abs(y - z) for y, z in zip(volume, previous[1], strict=True)) / abs(vol)
+            if max(ea, ev) <= BREP_EPS:
+                return {
+                    "brep_method": "knot_gauss",
+                    "brep_order": order,
+                    "brep_eps": BREP_EPS,
+                    "brep_volume": vol,
+                    "brep_area": a,
+                    "brep_volume_error": ev,
+                    "brep_area_error": ea,
+                }
+        previous = area, volume
+    return None
+
+
 def brep_properties(shape: Any, has_free_edges: bool) -> dict[str, Any]:
-    """Adaptive GProp volume and area of ``shape`` with OCP's relative error estimates.
+    """Adaptive volume and area of ``shape`` with relative integration estimates.
 
     The volume is ``None`` when the sewn shape has free edges: OCP's volume integral returns a
     number for any set of faces (πr²h for a capless tube), so an open B-rep bounds no volume,
     however small its holes."""
-    out: dict[str, Any] = {"brep_eps": BREP_EPS}
+    if not has_free_edges:
+        result = _rational_properties(shape)
+        if result is not None:
+            return result
+    out: dict[str, Any] = {"brep_eps": BREP_EPS, "brep_method": "gprop"}
     for key, vol in (("brep_volume", True), ("brep_area", False)):
         if vol and has_free_edges:
             out[key] = out[key + "_error"] = None
@@ -289,11 +431,11 @@ def tessellate(
     t = t[keep]
     # Independent check of the B-rep volume: a watertight tessellation whose points lie within
     # the deflection δ of the surface encloses a volume within δ·A of it (first order). It
-    # checks the volume only to δ·A, so it never makes the GProp values exact.
+    # checks the volume only to δ·A, so it cannot certify the B-rep integrals.
     vt = _tess_volume(v, t)
     extra = {
         **brep,
-        "brep_exact": False,  # GProp values are never claimed exact
+        "brep_exact": False,  # neither integration estimate bounds the actual error
         "brep_free_edges": n_free,
         "brep_free_edge_length": free_len,
         "tessellation_volume": vt,

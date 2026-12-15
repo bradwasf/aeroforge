@@ -161,23 +161,30 @@ def read_obj(
     tris = array.array("q")
     ignored: dict[str, int] = {}
     nv = non_simple = 0
-    pending, start, no = b"", 0, 0
+    pending, start, no = bytearray(), 0, 0
     for raw in io.BytesIO(data):
         no += 1
         if no > lim.max_lines:
             raise LimitExceededError(f"{src}: more than {lim.max_lines} lines")
-        # a backslash at the end of a line continues it on the next line [OBJ-SPEC]
+        # Limit the logical record before tokenization, including the final
+        # fragment of a continuation. Count bytes excluding the line ending.
+        raw = raw.removesuffix(b"\n").removesuffix(b"\r")
+        if len(pending) + len(raw) > lim.max_line_length:
+            raise LimitExceededError(
+                f"{src}:{start or no}: OBJ line longer than {lim.max_line_length} bytes"
+            )
+        # A backslash at the end continues the line [OBJ-SPEC].
         body = raw.rstrip()
         if body.endswith(b"\\"):
-            pending, start = pending + body[:-1] + b" ", start or no
-            if len(pending) > lim.max_line_length:
-                raise LimitExceededError(
-                    f"{src}:{start}: continued line longer than {lim.max_line_length}"
-                )
+            pending.extend(body[:-1])
+            pending.append(32)
+            start = start or no
             continue
         line_no = no
         if pending:
-            raw, line_no, pending, start = pending + raw, start, b"", 0
+            pending.extend(raw)
+            raw, line_no, start = bytes(pending), start, 0
+            pending.clear()
         line = raw.split(b"#", 1)[0]
         parts = line.split()
         if not parts:
@@ -244,6 +251,8 @@ def read_obj(
         else:
             k_ = key.decode("ascii", "replace")[:32]
             ignored[k_] = ignored.get(k_, 0) + 1
+    if pending:
+        raise GeometryImportError(f"{src}:{start}: unfinished OBJ line continuation")
     for key, n in sorted(ignored.items()):
         if key in ("vt", "vn", "s", "o", "g", "usemtl", "mtllib", "vp"):
             rep.dropped(
@@ -545,8 +554,6 @@ def _read_gltf(
         """Read accessor ``ai`` (validated). The declared count is only trusted after the
         byte range it implies has been checked against the bytes present."""
         ai = js.index(ai, len(accessors), what)
-        if ai in cache:
-            return cache[ai]
         a = js.obj(accessors[ai], f"accessors[{ai}]")
         if "sparse" in a:
             raise GeometryImportError(f"{src}: sparse accessors are not supported")
@@ -556,6 +563,22 @@ def _read_gltf(
         ct = a.get("componentType")
         if isinstance(ct, bool) or not isinstance(ct, int) or ct not in _GLTF_CT:
             raise GeometryImportError(f"{src}: accessor {ai} componentType {ct!r}")
+        normalized = a.get("normalized", False)
+        if not isinstance(normalized, bool):
+            raise GeometryImportError(f"{src}: accessors[{ai}].normalized must be a boolean")
+        if normalized:
+            raise GeometryImportError(
+                f"{src}: accessor {ai}: normalized integer vertex data (KHR_mesh_quantization) "
+                "is not supported; export POSITION as float"
+            )
+        # [GLTF2 §3.7.2.1] The two uses have different component contracts.
+        # Validate each use even if the array was cached for another primitive.
+        if typ == "VEC3" and ct != 5126:
+            raise GeometryImportError(f"{src}: {what} must use FLOAT, integer POSITION unsupported")
+        if typ == "SCALAR" and ct not in (5121, 5123, 5125):
+            raise GeometryImportError(f"{src}: {what} must use unsigned integer indices")
+        if ai in cache:
+            return cache[ai]
         dt, size = _GLTF_CT[ct]
         nc = _GLTF_NC[typ]
         count = js.int_(a.get("count"), f"accessors[{ai}].count", 1)
@@ -583,17 +606,6 @@ def _read_gltf(
         need = start + (count - 1) * stride + nc * size
         if stride < nc * size or need > vend or vend > buffer_len[bi]:
             raise GeometryImportError(f"{src}: accessor {ai} exceeds its buffer view")
-        normalized = a.get("normalized", False)
-        if not isinstance(normalized, bool):
-            raise GeometryImportError(f"{src}: accessors[{ai}].normalized must be a boolean")
-        if normalized:
-            # [GLTF2 §5.1.2] core glTF POSITION is float; normalized integer positions exist
-            # only through KHR_mesh_quantization, which is not supported. Refuse rather than
-            # read raw integers or guess a dequantization.
-            raise GeometryImportError(
-                f"{src}: accessor {ai}: normalized integer vertex data (KHR_mesh_quantization) "
-                "is not supported; export POSITION as float"
-            )
         arr = np.ndarray(
             (count, nc), dtype=np.dtype(dt), buffer=buf, offset=start, strides=(stride, size)
         )
@@ -732,7 +744,11 @@ class CadImportUnavailableError(GeometryImportError, ComponentRequiredError):
 
 
 def read_cad(
-    path: Path, fmt: str, src: str, opts: ImportOptions, rep: ImportReport,
+    path: Path,
+    fmt: str,
+    src: str,
+    opts: ImportOptions,
+    rep: ImportReport,
     data: bytes | None = None,
 ) -> tuple[np.ndarray, np.ndarray, str, dict[str, Any]]:
     """STEP/IGES via OCP in an isolated child process (see :mod:`aeroforge.io._cad_worker`):
@@ -757,8 +773,9 @@ def read_cad(
         if data is None:
             data = read_limited(path, lim.max_binary_bytes)
         given = Path(td) / f"input.{fmt}"
-        fd = os.open(given, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
-                     0o600)
+        fd = os.open(
+            given, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
+        )
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         cmd = [
@@ -1092,23 +1109,28 @@ def import_reference(
         f"/geometry/reference_geometry/{rid}",
     )
     if "brep_area" in extra:
-        # B-rep values: OCP adaptive GProp with its own error estimates, never claimed exact
-        # (OCP's estimate is not a bound on rational B-spline faces).
         bv, ba = extra["brep_volume"], extra["brep_area"]
+        if extra.get("brep_method") == "knot_gauss":
+            method = (
+                f"Gauss–Legendre integration on each spline knot span (order {extra['brep_order']})"
+            )
+            estimate = "change from previous order"
+        else:
+            method = "OCP's adaptive BRepGProp integration"
+            estimate = "OCP estimate"
         vol_txt = (
-            f"B-rep volume {bv:.9g} m³ (OCP estimate {extra['brep_volume_error']:.1e} relative)"
+            f"B-rep volume {bv:.9g} m³ ({estimate} {extra['brep_volume_error']:.1e} relative)"
             if bv is not None
             else f"no B-rep volume (after sewing, {extra['brep_free_edges']} free edges of total "
             f"length {extra['brep_free_edge_length']:.3g} m leave the B-rep open)"
         )
         brep_txt = (
-            f"{vol_txt} and area {ba:.9g} m² (OCP estimate {extra['brep_area_error']:.1e} "
-            f"relative) from OCP's adaptive BRepGProp integration (eps {extra['brep_eps']:.0e}), "
-            "in solver_hints['cad']. OCP's estimate is not a bound: these values agree with closed "
-            "forms to about 1e-12 (STEP) and 2e-9 (IGES) on analytic and polynomial B-spline "
-            "faces, but are off by up to 1e-9 in volume and 1.5e-4 in area on rational B-spline "
-            "faces"
+            f"{vol_txt} and area {ba:.9g} m² ({estimate} {extra['brep_area_error']:.1e} "
+            f"relative) from {method} (eps {extra['brep_eps']:.0e}), in solver_hints['cad']. "
+            "Integration estimates do not bound the error or account for file precision."
         )
+        if extra.get("brep_method") != "knot_gauss":
+            brep_txt += " OCP can underestimate integration error on rational B-spline faces."
         if props.volume is None:
             rep.approximated(
                 "B-rep volume and area",
