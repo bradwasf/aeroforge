@@ -436,6 +436,10 @@ def main(argv: list[str] | None = None) -> None:
         print(f"aeroforge-server: warning: no lock can be taken on the AeroForge home "
               f"({e.strerror}); serving without the one-service-per-home check",
               file=sys.stderr, flush=True)
+    except OSError as e:
+        print(f"aeroforge-server: cannot lock the AeroForge home {home}: {e}",
+              file=sys.stderr, flush=True)
+        sys.exit(1)
     for problem in home_lock.problems if home_lock is not None else ():
         print(f"aeroforge-server: note: {problem}; the other home lock is held",
               file=sys.stderr, flush=True)

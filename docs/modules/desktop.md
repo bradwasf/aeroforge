@@ -29,6 +29,25 @@ desktop/
   tests/              lifecycle test plugin (test only)
 ```
 
+## Rust dependency minimum
+
+The desktop workspace declares Rust 1.92, the highest minimum in its locked
+normal and build dependencies, including Tauri 2.13.0 and wry 0.58.2.
+The repository toolchain remains pinned separately in `rust-toolchain.toml`.
+The main Rust workspace has its own dependency graph and minimum.
+
+## Home lock errors
+
+On POSIX, the service first locks the file beside the home and then the home
+directory itself. If the directory lock raises `EBADF` or `EIO`, startup may
+continue with a note only when the file is already locked, its directory entry
+still identifies the locked file and the directory has shown no contention.
+Otherwise startup exits with status 1 before serving. When only the file lock
+is available, replacing it later can defeat exclusion. Keep that file in place.
+Filesystems that explicitly report no locking support retain the documented
+[unsupported filesystem behaviour](../api.md). See the
+[desktop checks](../../validation/reports/desktop.md).
+
 ## How it runs
 
 1. Desktop settings are loaded (migrated with a backup, or protected by the downgrade guard).

@@ -167,3 +167,32 @@ def test_dv28_the_reaper_is_not_a_service_process():
 
     assert "aeroforge.server.cli" not in parent_watch._REAPER
     assert cli.REAPER_BOUND_S == cli.SHUTDOWN_GRACE_S + 1.5
+
+
+@posix
+@pytest.mark.parametrize("prior", ["contended", "replaced"])
+def test_directory_error_cannot_bypass_a_contender_or_replaced_file(tmp_path, monkeypatch, prior):
+    """A fallback requires an uncontested home and the original locked file."""
+    home = tmp_path / "home"
+    real = home_lock._try_lock
+    attempts = 0
+
+    def delayed_error(fd):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:  # lock file
+            return real(fd)
+        if prior == "contended" and attempts == 2:
+            return False
+        if prior == "replaced":
+            lock_path(home).unlink()
+            lock_path(home).touch()
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(home_lock, "_try_lock", delayed_error)
+        with pytest.raises(OSError) as error:
+            HomeLock.acquire(home, wait_s=10, poll_s=0)
+        assert error.value.errno == errno.EIO
+    # The failed operation also has to release its own file lock.
+    HomeLock.acquire(home).release()
