@@ -135,6 +135,7 @@ def main() -> None:
                         "shivers_aileron(); print('PASS: installed runtime', aeroforge.__version__); "
                         "import sys; from aeroforge.service import AeroForgeService; "
                         "app = aeroforge.server.app.create_app(AeroForgeService('.')); "
+                        "assert app.state.service.health()['solvers'] > 0; "
                         "assert app.state.service.list_node_types() and 'scipy' not in sys.modules; "
                         "from aeroforge.analyses.propulsion.propeller import actuator_disk_thrust_from_power; "
                         "actuator_disk_thrust_from_power(100000., 30., 1.2, 2.5, 0.8); "

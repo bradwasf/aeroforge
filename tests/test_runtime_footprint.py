@@ -28,8 +28,10 @@ from aeroforge.server.app import create_app
 from aeroforge.service import AeroForgeService
 
 app = create_app(AeroForgeService("."))
+health = app.state.service.health()
 ids = {n["type_id"] for n in app.state.service.list_node_types()}
 assert {"sizing.constraints", "performance.envelope", "performance.mission"} <= ids
+assert health["solvers"] > 0
 assert "scipy" not in sys.modules
 from aeroforge.analyses.propulsion.propeller import actuator_disk_thrust_from_power
 actuator_disk_thrust_from_power(100000., 30., 1.2, 2.5, 0.8)
@@ -118,3 +120,25 @@ def test_footprint_counts_only_application_files(tmp_path: Path, windows: bool) 
     (site / "aeroforge_extra.py").write_bytes(b"other package")
     (scripts / "aeroforge-extra").write_bytes(b"other launcher")
     assert measure() == before
+
+
+def test_health_count_avoids_detection_and_tracks_registry() -> None:
+    from aeroforge.service.plugins import AdapterRegistryCatalog, Plugins
+    from aeroforge.solvers.registry import Registry
+
+    registry = Registry()
+    constructed = []
+
+    def unavailable():
+        constructed.append(True)
+        raise RuntimeError("missing solver")
+
+    plugins = Plugins(solvers=AdapterRegistryCatalog(registry))
+    assert plugins.solver_count() == 0
+    registry.register(SimpleNamespace(id="example"), unavailable)
+    assert plugins.solver_count() == 1
+    assert not constructed
+    # The full catalog must still probe availability and retain unavailable entries.
+    entries = plugins.solvers.list()
+    assert len(entries) == plugins.solver_count()
+    assert constructed == [True] and not entries[0].available

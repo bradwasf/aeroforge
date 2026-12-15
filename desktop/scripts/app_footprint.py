@@ -86,6 +86,7 @@ def service(trace: bool) -> dict[str, int | float | str]:
     from aeroforge.server.app import create_app
 
     app = create_app()
+    health = app.state.service.health()  # Desktop checks this before opening the IDE.
     ready = time.perf_counter()
     gc.collect()
     if trace:
@@ -118,7 +119,8 @@ def service(trace: bool) -> dict[str, int | float | str]:
         "loaded_rss": loaded,
         "warm_ms": 1000 * (end - warm),
         "sha": hashlib.sha256(repr(outputs).encode()).hexdigest(),
-        "nodes": len(app.state.service.list_node_types()),
+        "nodes": health["node_types"],
+        "solvers": health["solvers"],
     }
 
 
