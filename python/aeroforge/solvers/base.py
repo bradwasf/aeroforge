@@ -13,7 +13,7 @@ Units are SI and angles radians everywhere in this module (docs/conventions.md).
 from __future__ import annotations
 
 import enum
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -37,6 +37,23 @@ class SolverUnavailableError(SolverError):
 
 class SolverInputError(SolverError, ValueError):
     """The requested analysis cannot be expressed for this solver (bad or unsupported input)."""
+
+
+def check_settings_keys(
+    solver: str,
+    settings: Mapping[str, Any],
+    accepted: Collection[str],
+    *,
+    options: Collection[str] = (),
+) -> None:
+    """Reject unrecognised top-level keys before a solver can silently use defaults."""
+    unknown = sorted(str(k) for k in settings if k not in accepted)
+    if unknown:
+        misplaced = sorted(set(unknown).intersection(options))
+        hint = f"; pass solver options {misplaced} in settings['options']" if misplaced else ""
+        raise SolverInputError(
+            f"{solver}: unknown setting(s) {unknown}; accepted: {sorted(accepted)}{hint}"
+        )
 
 
 class SolverTimeoutError(SolverError):

@@ -87,6 +87,7 @@ from aeroforge.solvers.base import (
     SolverTimeoutError,
     ValidationStatus,
     check_domain,
+    check_settings_keys,
 )
 from aeroforge.solvers.execution import (
     ExecutionContext,
@@ -2469,6 +2470,10 @@ class AvlAdapter:
         surface id: δ [rad]}), ``derivatives`` (bool), ``derivative_vars``, ``strips`` (bool,
         default True), ``hinge_moments`` (bool, default True), ``options`` (lattice).
         """
+        check_settings_keys(self.manifest.id, settings, (
+            "conditions", "mach", "controls", "derivatives", "derivative_vars",
+            "strips", "hinge_moments", "convergence", "options",
+        ), options=DEFAULT_OPTIONS)
         from aeroforge.model import Aircraft
         from aeroforge.solvers.aero.asb3d import _conditions
 
