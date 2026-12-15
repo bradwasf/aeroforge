@@ -99,7 +99,7 @@ def _rows():
 
 #: Root cause of the control-derivative failures since the asb.vlm default became
 #: camber_normals='collocation' (adapter v7, #118; regenerated results).
-_KINK = "camber_normals='collocation' (the asb.vlm default since adapter v7, #118) takes each panel normal from the camber slope at its 3/4-chord point; the harness emulates the control as a camber kink at the hinge, and a pointwise slope samples that jump, so the panel containing the hinge gets all or none of the deflection (first order, sign set by where the hinge falls). panel_mean averages it over the panel"
+_KINK = "camber_normals='collocation' (the asb.vlm default since adapter v7, #118) takes each panel normal from the camber slope at its 3/4-chord point; the harness emulates the control as a camber kink at the hinge, and a pointwise slope samples that jump, so the panel containing the hinge gets all or none of the deflection (first order, sign set by where the hinge falls). panel_mean averages it over the panel (#265)"
 
 #: Comparisons that fail the pre-registered rule. They stay failures; each reason gives the
 #: root cause.

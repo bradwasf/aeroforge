@@ -59,10 +59,10 @@ D5 = ("defect D5: cross-validation claim overstated — ")
 STRICT_XFAIL: dict[tuple[str, str], str] = {
     k: D5 + "asb.vlm default camber_normals='collocation' (adapter v7): " + r
     for k, r in {
-        ("rectangular", "Cl_delta_aileron"): "pointwise camber slope at the hinge kink",
-        ("tapered_swept", "CL_delta_flap"): "pointwise camber slope at the hinge kink",
-        ("tapered_swept", "Cm_delta_flap"): "pointwise camber slope at the hinge kink",
-        ("wing_tail", "Cl_delta_aileron"): "pointwise camber slope at the hinge kink",
+        ("rectangular", "Cl_delta_aileron"): "pointwise camber slope at the hinge kink (#265)",
+        ("tapered_swept", "CL_delta_flap"): "pointwise camber slope at the hinge kink (#265)",
+        ("tapered_swept", "Cm_delta_flap"): "pointwise camber slope at the hinge kink (#265)",
+        ("wing_tail", "Cl_delta_aileron"): "pointwise camber slope at the hinge kink (#265)",
         ("wing_tail", "Cl_p"): "|E| 0.01481 > tol 0.01475, ASB roll damping unconverged",
     }.items()
 }

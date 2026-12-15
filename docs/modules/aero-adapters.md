@@ -679,7 +679,8 @@ control deflection as such a kink at the hinge. Four control derivatives that pa
 Wing + tail Cl_p moves by 1e-4 across its tolerance. These are strict xfails in
 tests/test_cross_avl_asb.py with every level's value. The asb.vlm adapter itself rejects
 control deflections, so the kink arises only from airfoil coordinates that carry one. For such
-a section, `camber_normals = "panel_mean"` is the better rule.
+a section, `camber_normals = "panel_mean"` is the better rule. A slope rule for a kinked camber
+line is #265.
 
 
 ## Low-aspect-ratio, V-surface, junction and near-plane flags
