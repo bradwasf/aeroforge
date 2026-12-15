@@ -140,6 +140,11 @@ no Python port of a `.sh` file is needed.
 `scripts/windows/run_tests.ps1` on `windows-latest`. GitHub Actions is used for this workflow
 only; it is read-only (`permissions: contents: read`), uses no secrets,
 pins every action to a commit SHA and uploads only the test logs and JUnit XML (kept 14 days).
+For a Python crash in a suite job, the Windows debugger reads the minidump on the
+temporary runner. The job log can show the exception code, fault location and native
+call sites. Dumps and full debugger output can contain process memory and stay out of
+the uploads. A missing module or symbol leaves the diagnosis open (#263).
+
 It runs when a branch named `windows-ci/**` is pushed (the workflow file of that commit runs,
 no merge needed), or by hand once the file is on `main`:
 
