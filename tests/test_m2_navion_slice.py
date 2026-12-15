@@ -621,7 +621,7 @@ def test_navion_corrections_vs_same_run_baseline(
 @pytest.mark.slow
 @pytest.mark.oracle
 def test_yaw_derivatives_from_surface_forces(
-    slice_run: dict[str, Any], navion: dict[str, Any], tmp_path: Path,
+    slice_mod: Any, navion: dict[str, Any], tmp_path: Path,
 ) -> None:
     """Independently difference AVL FN surface moments at the slice trim.
 
@@ -635,7 +635,9 @@ def test_yaw_derivatives_from_surface_forces(
     from aeroforge.model import load_aircraft
     from aeroforge.solvers.aero.avl import aircraft_to_avl
 
-    summary = slice_run["summary"]
+    # The previous configuration uses AVL for both yaw derivatives.
+    # Compare pure AVL surface forces with that configuration only.
+    summary = slice_mod.run_slice(tmp_path / "previous", previous=True)["summary"]
     steps = summary["steps"]
     d = steps["4_aerodynamics"]["derivatives"]
     alpha = d["alpha_trim"]
@@ -673,3 +675,28 @@ def test_yaw_derivatives_from_surface_forces(
         print(key, parts, "sum", sum(parts.values()))
         # O(h²) central difference allowance for order-one trigonometric terms.
         assert sum(parts.values()) == pytest.approx(by_name[key], abs=h**2)
+
+
+@needs_avl
+@pytest.mark.slow
+@pytest.mark.oracle
+def test_matched_loading_against_unassisted_yaw(
+    slice_mod: Any, slice_run: dict[str, Any], tmp_path: Path,
+) -> None:
+    """Pair with and without measured yaw, preserving each original band."""
+    raw = slice_mod.run_slice(tmp_path, unassisted=True)["summary"]["validation"]
+    measured = slice_run["summary"]["validation"]
+    assert raw["roll_yaw"] and raw["aileron_yaw"] is None
+    assert raw["corrections"] == measured["corrections"]
+    assert "Shivers" in measured["aileron_yaw"]["source"]
+    assert "Data-assisted" in slice_mod.validation_markdown(measured)
+    for a, b in zip(raw["rows"], measured["rows"], strict=True):
+        for key in ("quantity", "kind", "teper", "suit", "band", "teper_band", "rule"):
+            assert a.get(key) == b.get(key)
+        if a["kind"] == "derivative" and a["quantity"] != "Cn_δa":
+            # The round trip rotates both moments. Allow binary64 roundoff.
+            assert a["slice"] == pytest.approx(b["slice"], abs=1e-13, rel=0)
+        if a["quantity"] == "Cn_p":
+            assert a["status"] == "agree"
+        if b["quantity"] == "Cn_δa" or a["status"] == "agree":
+            assert b["status"] == "agree"

@@ -1,5 +1,7 @@
 # Navion lateral stability at the Teper flight condition
 
+This report covers `--previous`. See the [current paired yaw results](yaw-transfer.md).
+
 **24 of 26** comparisons meet the original bands. Adding wing-body interference
 and a fin response to sideslip and yaw rate brings side force in sideslip and
 spiral stability into band while retaining the previous 22 agreements.
@@ -17,7 +19,7 @@ Suit derivative is a solver input.
 | Unmodified template, `--baseline` | 16/26 | 15/26 |
 | Previous corrections, `--lattice-only` | 22/26 | 19/26 |
 | Previous corrections with trailing-leg forces, `--trailing-leg-forces` | 22/26 | 19/26 |
-| Trailing-leg forces and lateral buildup, current example | 24/26 | 21/26 |
+| Trailing-leg forces and lateral buildup, `--previous` | 24/26 | 21/26 |
 
 The denominator is 17 derivatives, eight mode quantities and one trim
 angle. Cm_q, CL_δe and Cm_δe still require the Suit allowance. The
@@ -166,7 +168,7 @@ use fresh output directories.
 uv run --no-sync python examples/navion_slice.py --baseline --out runs/base
 uv run --no-sync python examples/navion_slice.py --lattice-only --out runs/previous
 uv run --no-sync python examples/navion_slice.py --trailing-leg-forces --out runs/legs
-uv run --no-sync python examples/navion_slice.py --out runs/combined
+uv run --no-sync python examples/navion_slice.py --previous --out runs/combined
 uv run --no-sync python validation/scripts/navion_refinement.py runs/combined/summary.json
 uv run --no-sync python validation/scripts/navion_comparison.py runs/base/summary.json runs/combined/summary.json runs/legs/summary.json --out runs/comparison.html
 uv run --no-sync pytest -s tests/test_navion_lateral.py tests/test_m2_navion_slice.py tests/test_navion_invalidation.py

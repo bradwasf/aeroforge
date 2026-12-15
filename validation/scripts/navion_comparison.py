@@ -1,7 +1,8 @@
 """Build an offline Navion and Neely comparison.
 
-Pass the baseline, corrected and trailing-leg sensitivity summary JSON files
-from examples/navion_slice.py in that order. Every Navion verdict comes from
+Pass the baseline, data-assisted and --unassisted summary JSON files
+from examples/navion_slice.py in that order. Older triples with trailing-leg
+sensitivity as the third run remain supported. Every Navion verdict comes from
 the slice, including the separate diagnostic with a 25% derivative band.
 The wing tab uses the archived AVL benchmark and the isolated slope model.
 """
@@ -59,7 +60,20 @@ def comparison(baseline: Path, corrected: Path, sensitivity: Path) -> str:
     data = [r["validation"] for r in runs]
     a, b, c = [v["corrections"] for v in data]
     hybrid = data[1].get("lateral_buildup", False)
-    if (
+    assisted = bool(data[1].get("aileron_yaw"))
+    if assisted:
+        if (
+            a
+            or not hybrid
+            or not data[1].get("roll_yaw")
+            or not b.get("trailing_leg_forces")
+            or data[2].get("aileron_yaw")
+            or not data[2].get("roll_yaw")
+            or not data[2].get("lateral_buildup")
+            or c != b
+        ):
+            raise ValueError("Expected baseline, measured aileron transfer, then unassisted")
+    elif (
         a
         or not b
         or data[2].get("lateral_buildup")
@@ -72,9 +86,13 @@ def comparison(baseline: Path, corrected: Path, sensitivity: Path) -> str:
         if len({d[key] for d in derivatives}) != 1:
             raise ValueError(f"Runs differ in {key}")
     solver = derivatives[0]["solver"]
-    if derivatives[2]["solver"] != solver or derivatives[1]["solver"] != (
-        solver + " + experimental DATCOM lateral buildup" if hybrid else solver
-    ):
+    expected = solver + " + experimental DATCOM lateral buildup" if hybrid else solver
+    if assisted:
+        expected += " + DATCOM wing yaw due to roll"
+    third = expected if assisted else solver
+    if assisted:
+        expected += " + measured aileron yaw"
+    if derivatives[2]["solver"] != third or derivatives[1]["solver"] != expected:
         raise ValueError("Runs differ in solver")
     rows = []
     for triple in zip(*(v["rows"] for v in data), strict=True):
@@ -99,6 +117,7 @@ def comparison(baseline: Path, corrected: Path, sensitivity: Path) -> str:
         raise ValueError("Expected Teper's 17 derivatives, eight mode quantities and trim angle")
     payload: dict[str, Any] = {
         "hybrid": hybrid,
+        "assisted": assisted,
         "rows": rows,
         "wings": _wing_series(),
         "speed": derivatives[0]["airspeed"],

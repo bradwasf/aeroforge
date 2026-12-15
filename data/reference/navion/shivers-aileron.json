@@ -1,0 +1,23 @@
+{
+  "source": "Shivers et al., NASA TN D-5857, Figs. 12(a) and 26, clean, low power",
+  "area_ft2": 180,
+  "moment_z_ft": -1.0,
+  "moment_fraction": 0.25,
+  "alpha_deg": [0, 4, 8],
+  "thrust_coefficient": 0.03,
+  "fig12a": {
+    "calibration": "PDF p.34, 2.25 pixels/pt, crop (390,750,650,1200) enlarged 3x, y down from crop top",
+    "zero_y": 1272,
+    "pixels_per_cl": 1205,
+    "thrust_upper": 0.095,
+    "zero_thrust_y": [970, 623, 298],
+    "upper_thrust_y": [950, 580, 231]
+  },
+  "fig26": {
+    "calibration": "PDF p.64, 2.25 pixels/pt, solid curve signed vertical offsets above each zero grid line",
+    "pixels_per_milli_per_degree": 162,
+    "yaw_px": [0, 10, 22],
+    "roll_px": [-210, -219.5, -225],
+    "reading_error_px": 2
+  }
+}

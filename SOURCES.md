@@ -1701,3 +1701,10 @@ None of these is a project dependency or imported by the library; the scripts ru
   486–550 and 1166–1178. Verified same-component vortex core and velocity
   kernel in `src/aic.f` lines 94–103 (VVOR) and 532–605 (VORVELC).
   Used for the [discrete section correction](validation/reports/avl-lattice-flap.md).
+- [SHIVERS-TND5857] For [aileron yaw](validation/reports/yaw-transfer.md), checked
+  printed pp. 2–7, the reference geometry and 1 ft vertical moment arm in Fig. 2
+  (PDF p. 14), the clean-wing lift curves in Figs. 6(a) and 12(a) (PDF pp. 20
+  and 34), aileron secants in Fig. 18(a) (PDF p. 49) and the solid control
+  curves in Fig. 26 (PDF p. 64). [Chart coordinates](data/reference/navion/shivers-aileron.json)
+  record the primary reading. An independent 300 dpi reading appears in the report.
+  These data inform one experimental model. They are not blind validation targets.

@@ -4,7 +4,10 @@
 enables `lateral_buildup` on `aero.derivatives` and `trailing_leg_forces` in
 AVL. The general fixed-wing template leaves both off. The calculation runs
 locally with the standard AVL installation. Digital DATCOM is needed only to
-regenerate the independent component check.
+regenerate the independent component check. This page describes the
+`--previous` configuration. The current example additionally applies
+[wing yaw due to roll](roll-yaw.md) and [measured aileron yaw](yaw-transfer.md)
+after this calculation.
 
 The original lattice omits the fuselage in sideslip. A closed slender body
 alone would give a destabilizing yawing couple without the fuselage-induced

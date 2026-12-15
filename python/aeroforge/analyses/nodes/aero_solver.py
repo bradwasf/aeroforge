@@ -29,6 +29,8 @@ from aeroforge.graph import AnalysisNode, NodeContext
 from aeroforge.model import pointer as jp
 from aeroforge.model.quantity import Q
 
+from ._yaw import AileronYawData
+
 PER_RAD = Annotated[float, Q("1/rad")]
 
 #: Model slices every aero view reads (``{condition}`` is filled from the node settings).
@@ -218,12 +220,13 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
+    #: 8: AVL translation v6, optional discrete control gains.
     #: 7: AVL translation v4, isolated fuselage pitch slope in the output.
     #: 6: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
     #: 4: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 3 was #238, 2 #234
-    version = "7"
+    version = "8"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -277,6 +280,10 @@ class AeroSweepNode(AnalysisNode):
 
 # ------------------------------------------------------------------------ aero.derivatives
 class DerivativeSettings(Frozen):
+    roll_yaw: bool = False
+    """Replace isolated-wing yaw due to roll with the low-speed DATCOM approximation."""
+    aileron_yaw: AileronYawData | None = None
+    """Optional measured aileron yaw/roll relationship as a function of wing loading."""
     lateral_buildup: bool = False
     """Experimental DATCOM wing-body and fin response to sideslip and yaw.
     Requires AVL with trailing-leg forces and a conventional low-wing layout."""
@@ -424,13 +431,14 @@ class AeroDerivativesNode(AnalysisNode):
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
+    #: 8: optional wing yaw models and matched-load transfer.
     #: 7: optional low-speed lateral buildup.
     #: 6: AVL translation v4, experimental section, flap and fuselage corrections.
     #: 5: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
     #: 3: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 2 was #238
-    version = "7"
+    version = "8"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput
@@ -450,6 +458,8 @@ class AeroDerivativesNode(AnalysisNode):
         from aeroforge.solvers.aero._asb import FlightCondition
 
         st = DerivativeSettings.model_validate(ctx.settings)
+        if (st.roll_yaw or st.aileron_yaw is not None) and not st.lateral_buildup:
+            raise ValueError("wing yaw corrections require lateral_buildup")
         model = aero_view(ctx)
         cond = flight_condition(ctx, st.condition)
         area, span_, chord, _mref = _reference(ctx, model)
@@ -571,8 +581,32 @@ class AeroDerivativesNode(AnalysisNode):
             vals.update(lat.apply({k: float(v[k][0]) for _, k in DERIVATIVE_KEYS}, reduced, a_t))
             solver += " + experimental DATCOM lateral buildup"
             ctx.warn("Experimental wing-body and fin sideslip and yaw-rate buildup. "
-                     "Fin-off AVL uses the same trim. Roll rate and controls retain full AVL. "
-                     "Lattice flags cover both solves, not the empirical terms.")
+                     "Fin-off AVL uses the same trim. Lattice flags cover the AVL solves only.")
+            if st.roll_yaw or st.aileron_yaw is not None:
+                from ._yaw import yaw_updates
+
+                wing, wing_options = fin_off(model, st.options, wing_only=True)
+                isolated = run_adapter(
+                    ctx, {**view, "aircraft": wing},
+                    {"conditions": [fc(a_t)], "derivatives": True, "convergence": st.convergence,
+                     "options": wing_options},
+                ).values
+                if st.convergence:
+                    wing_ok = bool(np.all(isolated.get("lattice_converged", False)))
+                    if not wing_ok:
+                        ctx.warn("Isolated wing AVL discretisation study did not converge")
+                    conv = bool(conv and wing_ok)
+                wing_vals = {k: float(isolated[k][0]) for k in ("CL", "Cl_p", "Cn_p", "Cl_r", "Cn_r")}
+                vals.update(yaw_updates(model, cg[0], cg[2], a_t, cond.mach, vals, wing_vals,
+                                        roll_yaw_enabled=st.roll_yaw, aileron=st.aileron_yaw))
+                if st.roll_yaw:
+                    solver += " + DATCOM wing yaw due to roll"
+                    ctx.warn("Isolated wing yaw due to roll uses the DATCOM induced-polar approximation")
+                if st.aileron_yaw is not None:
+                    solver += " + measured aileron yaw"
+                    ctx.warn(f"Experimental transfer at matched wing loading from {st.aileron_yaw.source}. "
+                             "Digitization and configuration differences affect the prediction.")
+
         return DerivativesOutput(
             condition=cond.name,
             airspeed=cond.velocity,
