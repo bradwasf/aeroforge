@@ -1011,10 +1011,21 @@ def _jsbsim_licence(text: str) -> str | None:
     return next((lic for lic, rx in _JSBSIM_RULES if re.search(rx, flat, re.I | re.S)), None)
 
 
-#: the first bytes of a native binary: PE (Windows ``MZ``), ELF, Mach-O (32/64-bit, both byte
+#: the first bytes of a native binary other than PE: ELF, Mach-O (32/64-bit, both byte
 #: orders) and a universal (fat) Mach-O
-_NATIVE_MAGIC = (b"MZ", b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
+_NATIVE_MAGIC = (b"\x7fELF", b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
                  b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def _is_native(data: bytes) -> bool:
+    """A native binary: a PE image (the ``MZ`` DOS header, whose ``e_lfanew`` at 0x3C points
+    to the ``PE\\0\\0`` signature; Microsoft PE format, "MS-DOS Stub" and "Signature"), or
+    an ELF or Mach-O file. A text file that merely starts with "MZ" is not one."""
+    if data.startswith(b"MZ") and len(data) >= 0x40:
+        at = int.from_bytes(data[0x3C:0x40], "little")
+        if data[at:at + 4] == b"PE\0\0":
+            return True
+    return data.startswith(_NATIVE_MAGIC)
 
 
 def _jsbsim_wording(files: list[tuple[str, Path]], skip: set[str]) -> dict[str, str | None]:
@@ -1028,7 +1039,7 @@ def _jsbsim_wording(files: list[tuple[str, Path]], skip: set[str]) -> dict[str, 
         if ".dist-info/" in rel or rel.endswith(".pyc") or rel in skip:
             continue
         data = path.read_bytes()
-        if data.startswith(_NATIVE_MAGIC):
+        if _is_native(data):
             continue
         text = data.decode("utf-8", errors="replace")
         if _ANY_LICENCE.search(text):
@@ -1039,16 +1050,23 @@ def _jsbsim_wording(files: list[tuple[str, Path]], skip: set[str]) -> dict[str, 
 def test_jsbsim_scan_reads_no_native_binary_as_text(tmp_path: Path) -> None:
     """A Windows DLL whose machine code holds the bytes "GPL" (as msvcp140.dll does: ``H\x8bGPL``)
     is not licence wording; a text file with the same name pattern still is."""
-    dll = tmp_path / "msvcp140.dll"
-    dll.write_bytes(b"MZ\x90\x00" + b"\x00" * 60 + b"H\x8bGPL\x03\xc6H+" + b"\x00" * 16)
+    dll = tmp_path / "msvcp140.dll"  # a DOS header pointing at the PE header at 0x40
+    dll.write_bytes(b"MZ\x90\x00" + b"\x00" * 56 + (0x40).to_bytes(4, "little")
+                    + b"PE\x00\x00" + b"H\x8bGPL\x03\xc6H+" + b"\x00" * 16)
     elf = tmp_path / "libx.so.1"
     elf.write_bytes(b"\x7fELF\x02\x01\x01" + b"GPL" + b"\x00" * 8)
     note = tmp_path / "notes.dll.txt"
     note.write_text("<fileheader><licenseName>GPL (General Public License)</licenseName>",
                     encoding="utf-8")
+    # text that starts with "MZ" but has no PE header is still read (its wording, which no
+    # rule classifies, is reported as None)
+    mz = tmp_path / "MZ-notes.txt"
+    mz.write_text("MZ notes " + "x" * 64 + "\nlicensed under the MIT licence", encoding="utf-8")
     found = _jsbsim_wording([("jsbsim/msvcp140.dll", dll), ("jsbsim.libs/libx.so.1", elf),
-                             ("jsbsim/notes.dll.txt", note)], set())
-    assert found == {"notes.dll.txt": "(GPL-1.0-only OR GPL-2.0-or-later)"}
+                             ("jsbsim/notes.dll.txt", note), ("jsbsim/MZ-notes.txt", mz)],
+                            set())
+    assert found == {"notes.dll.txt": "(GPL-1.0-only OR GPL-2.0-or-later)",
+                     "MZ-notes.txt": None}
 
 
 def test_jsbsim_expression_covers_its_licensed_files() -> None:
