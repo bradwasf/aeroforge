@@ -217,7 +217,11 @@ so opposite signs cannot cancel. Separately, sum the absolute changes to two
 finer grids held out of that estimate. Each sum must meet the adapter's
 max(1% of the fitted slope, 1e−4 rad⁻¹) threshold.
 
-For both raw AVL and the isolated estimate, **5 of 7** wings passed both checks.
+The [follow-up study](neely-refinement.md) resolves both directional failures.
+All seven fitted slopes pass for both methods using a common 20 × 120 grid,
+nested uniform chord panels and additional independent refinements.
+
+On the original grid (`--grid original`), **5 of 7** wings passed both checks.
 All seven met the finer-grid change criterion. The table gives the isolated
 estimate and signed changes relative to its 24 × 48 value.
 
@@ -233,7 +237,7 @@ estimate and signed changes relative to its 24 × 48 value.
 
 The observed spanwise order for 2.5-12-44.24 was 0.08904 and the chordwise
 order for 3.5-8-44.14.7 was 0.29197. Both fall below the existing minimum
-of 0.5 for monotone sequences. The script therefore exits with status 1.
+of 0.5 for monotone sequences. The original-grid replay therefore exits with status 1.
 The full-sweep warnings stand. The individual refinements use 4608 vortices
 each. A combined 48 × 96 grid would exceed the 5000-vortex limit.
 

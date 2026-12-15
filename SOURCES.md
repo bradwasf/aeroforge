@@ -697,6 +697,10 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   vs finite-difference derivatives, sign physics, mirror symmetry, strip sums). One avl_doc
   inconsistency found: the mass-file paragraph lists `Ixz Ixy`, `amass.f` reads `Ixy Ixz`
   (the code is followed).
+  Also verified for the Neely directional study (2026-12-15), `avl_doc-AVL350-04242025.txt`
+  lines 292–323 and 501 on iYsym=+1 with half geometry and total reference dimensions,
+  `src/aero.f` lines 90–102 on doubling symmetric forces, and `src/sgutil.f` CSPACER
+  lines 298–367 on uniform versus cosine panel edges.
   Also (2026-12-10): strip normal x̂ × ŝ from the section order (`src/amake.f`
   ENSY/ENSZ, lines 1021-1022; avl_doc "SECTION": the section order sets the positive-incidence
   sense) for the section order; finite vortex core RCORE = max(VRCOREC·chord,
