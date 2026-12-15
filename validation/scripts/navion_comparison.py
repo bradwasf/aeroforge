@@ -58,12 +58,24 @@ def comparison(baseline: Path, corrected: Path, sensitivity: Path) -> str:
     runs = [json.loads(p.read_text()) for p in (baseline, corrected, sensitivity)]
     data = [r["validation"] for r in runs]
     a, b, c = [v["corrections"] for v in data]
-    if a or not b or "trailing_leg_forces" in b or c != {**b, "trailing_leg_forces": True}:
+    hybrid = data[1].get("lateral_buildup", False)
+    if (
+        a
+        or not b
+        or data[2].get("lateral_buildup")
+        or bool(b.get("trailing_leg_forces")) != hybrid
+        or c != {**b, "trailing_leg_forces": True}
+    ):
         raise ValueError("Expected baseline, corrected, then trailing-leg forces on")
     derivatives = [r["steps"]["4_aerodynamics"]["derivatives"] for r in runs]
-    for key in ("airspeed", "altitude", "mach", "mass", "cg_x", "cg_y", "cg_z", "solver"):
+    for key in ("airspeed", "altitude", "mach", "mass", "cg_x", "cg_y", "cg_z"):
         if len({d[key] for d in derivatives}) != 1:
             raise ValueError(f"Runs differ in {key}")
+    solver = derivatives[0]["solver"]
+    if derivatives[2]["solver"] != solver or derivatives[1]["solver"] != (
+        solver + " + experimental DATCOM lateral buildup" if hybrid else solver
+    ):
+        raise ValueError("Runs differ in solver")
     rows = []
     for triple in zip(*(v["rows"] for v in data), strict=True):
         first = triple[0]
@@ -86,6 +98,7 @@ def comparison(baseline: Path, corrected: Path, sensitivity: Path) -> str:
     if len(rows) != 26:
         raise ValueError("Expected Teper's 17 derivatives, eight mode quantities and trim angle")
     payload: dict[str, Any] = {
+        "hybrid": hybrid,
         "rows": rows,
         "wings": _wing_series(),
         "speed": derivatives[0]["airspeed"],

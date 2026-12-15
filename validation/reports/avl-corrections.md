@@ -1,5 +1,10 @@
 # Navion and Neely comparisons with experimental AVL corrections
 
+This report records the earlier `--lattice-only` configuration. The
+[current example](navion-lateral.md) also includes wing-body interference
+and an empirical fin response. See the [seven-wing refinement](neely-refinement.md)
+for the subsequent slope convergence checks.
+
 Local runs on 2026-12-14 used the reference build of AVL 3.52 on AeroForge 9ae2b3b0.
 A later [accelerated build comparison](avl-speed.md) checks numerical agreement. See the
 [method, sources and applicability](../../docs/modules/avl-corrections.md).
@@ -296,7 +301,7 @@ output directories. The example replaces its own project home in each directory.
 
 ```sh
 uv run --no-sync python examples/navion_slice.py --baseline --out runs/navion-base
-uv run --no-sync python examples/navion_slice.py --out runs/navion-corrected
+uv run --no-sync python examples/navion_slice.py --lattice-only --out runs/navion-corrected
 uv run --no-sync python examples/navion_slice.py --trailing-leg-forces --out runs/navion-legs
 uv run --no-sync python validation/scripts/navion_comparison.py runs/navion-base/summary.json runs/navion-corrected/summary.json runs/navion-legs/summary.json --out runs/navion.html
 uv run --no-sync python validation/scripts/navion_refinement.py runs/navion-corrected/summary.json

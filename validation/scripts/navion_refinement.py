@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from aeroforge.analyses._atmosphere import dynamic_viscosity, isa
+from aeroforge.analyses.nodes._lateral import buildup, fin_off
 from aeroforge.model import load_aircraft
 from aeroforge.solvers import execute
 from aeroforge.solvers.aero.avl import AvlAdapter
@@ -53,34 +55,55 @@ def _run(summary: dict[str, Any], chord: int, span: int) -> dict[str, Any]:
     condition = model["operating_conditions"][d["condition"]]
     grid = f"{chord}x{span}"
     options = {**steps["2_configuration"]["avl_corrections"], "nchord": chord, "nspan": span}
-    out = execute(
-        AvlAdapter(),
-        {
-            "aircraft": load_aircraft(model),
-            "moment_ref_struct": [d["cg_x"], d["cg_y"], d["cg_z"]],
-        },
-        {
-            "conditions": [
-                {
-                    "alpha": d["alpha_trim"],
-                    "velocity": d["airspeed"],
-                    "altitude": d["altitude"],
-                    "delta_isa": condition.get("delta_isa", 0.0),
-                }
-            ],
-            "controls": {"elevator": d["elevator_trim"]},
-            "options": options,
-            "derivatives": True,
-            "convergence": True,
-        },
-    )
+    aircraft = load_aircraft(model)
+    cg = [d["cg_x"], d["cg_y"], d["cg_z"]]
+    dt = condition.get("delta_isa", 0.0)
+    settings = {
+        "conditions": [
+            {
+                "alpha": d["alpha_trim"],
+                "velocity": d["airspeed"],
+                "altitude": d["altitude"],
+                "delta_isa": dt,
+            }
+        ],
+        "controls": {"elevator": d["elevator_trim"]},
+        "options": options,
+        "derivatives": True,
+        "convergence": True,
+    }
+    view = {"aircraft": aircraft, "moment_ref_struct": cg}
+    out = execute(AvlAdapter(), view, settings)
     study = out.settings["lattice_study"]
     if not study["enabled"] or study["lattices"][-1] != grid:
         raise RuntimeError(f"AVL did not complete the requested {grid} study: {study}")
     raw = {k: float(out[k][0]) for _, k, _, _ in navion._DERIVS}
+    bad = set(study["unconverged"])
+    converged = bool(out["lattice_converged"][0])
+    hybrid = steps["2_configuration"].get("lateral_buildup")
+    if hybrid:
+        at = isa(d["altitude"], dt)
+        re_m = at.density * d["airspeed"] / dynamic_viscosity(at.temperature)
+        lat = buildup(aircraft, cg, d["alpha_trim"], d["mach"], re_m)
+        bare, bare_options = fin_off(aircraft, options)
+        reduced = execute(
+            AvlAdapter(), {**view, "aircraft": bare}, {**settings, "options": bare_options}
+        )
+        aux = reduced.settings["lattice_study"]
+        if not aux["enabled"] or aux["lattices"][-1] != grid:
+            raise RuntimeError(f"Fin-off lattice study failed for {grid}")
+        bare_bad = set(aux["unconverged"])
+        converged = converged and bool(reduced["lattice_converged"][0])
+        keys = [f"{k}_{v}" for k in ("CY", "Cl", "Cn") for v in ("beta", "p", "r")]
+        raw.update(
+            lat.apply(
+                {k: float(out[k][0]) for k in keys},
+                {k: float(reduced[k][0]) for k in keys},
+                d["alpha_trim"],
+            )
+        )
     stability = {**raw, **navion._stability_axes(raw, d["alpha_trim"])}
     saved = {r["quantity"]: r for r in summary["validation"]["rows"]}
-    bad = set(study["unconverged"])
     values = {}
     for label, key, _, _ in navion._DERIVS:
         row = saved[label]
@@ -88,16 +111,22 @@ def _run(summary: dict[str, Any], chord: int, span: int) -> dict[str, Any]:
         if not math.isfinite(x):
             raise ValueError(f"{grid}: nonfinite {label}")
         ok = math.copysign(1, x) == math.copysign(1, ref) and abs(x - ref) <= band
+        flagged = sorted(bad.intersection(_inputs(key)))
+        if hybrid:
+            if key in {"CY_beta", "Cn_beta"}:
+                flagged = []  # Empirical only at fixed trim.
+            elif key in {"Cl_beta", "Cl_r", "Cn_r"}:
+                flagged = ["fin-off:" + k for k in sorted(bare_bad.intersection(_inputs(key)))]
         values[label] = {
             "value": x,
             "units": "1" if key.endswith(("_p", "_q", "_r")) else "1/rad",
             "in_band": ok,
-            "flagged_inputs": sorted(bad.intersection(_inputs(key))),
+            "flagged_inputs": flagged,
         }
     return {
         "grid": grid,
         "vortices": out.settings["n_vortex"],
-        "converged": bool(out["lattice_converged"][0]),
+        "converged": converged,
         "CL": float(out["CL"][0]),
         "Cm": float(out["Cm"][0]),
         "values": values,

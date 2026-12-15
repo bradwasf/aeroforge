@@ -31,6 +31,10 @@ bound on the integration error nor a guarantee about the final percentage.
 
 ## Fresh cross-build check
 
+These measurements use the earlier lattice-only example. The current
+[combined example](navion-lateral.md#cross-build-verification) was also
+checked against a fresh pair after updating the dynamics linearization.
+
 The rules above were chosen after observing the original misses and before
 the following fresh solves. A new reference/accelerated pair on the same
 Mac used the exact executable hashes listed in [the speed report](avl-speed.md).

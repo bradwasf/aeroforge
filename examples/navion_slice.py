@@ -20,7 +20,9 @@ and the web IDE make):
 It then compares the derivatives, trim and modes with the published Navion data using the
 tolerances in ``validation()`` below. The example configures experimental section slopes,
 a sealed flap response, joined tail and a fuselage pitch correction on both AVL nodes.
-It also iterates the derivative trim. Use ``--baseline``
+It also iterates the derivative trim, enables trailing-leg forces and combines full
+and fin-off AVL with an experimental DATCOM lateral buildup. See docs/modules/navion-lateral.md.
+Use ``--lattice-only`` for the previous corrected example and ``--baseline``
 for the unmodified fixed-wing template. See docs/modules/avl-corrections.md.
 
 Usage (from a clean checkout)::
@@ -69,10 +71,12 @@ def _out(res: dict[str, dict[str, Any]], node: str) -> dict[str, Any]:
 
 def run_slice(
     out_dir: Path, *, baseline: bool = False, trailing_leg_forces: bool = False,
+    lattice_only: bool = False,
 ) -> dict[str, Any]:
     """Run the twelve steps; return the summary (deterministic) and the timings."""
-    if baseline and trailing_leg_forces:
-        raise ValueError("the baseline uses the AVL 3.52 default trailing-leg setting")
+    hybrid = not (baseline or trailing_leg_forces or lattice_only)
+    if sum((baseline, trailing_leg_forces, lattice_only)) > 1:
+        raise ValueError("baseline, trailing-leg sensitivity and lattice-only are mutually exclusive")
     from aeroforge.service import AeroForgeService
 
     sys.path.insert(0, str(NAVION))
@@ -110,19 +114,21 @@ def run_slice(
             "slender_body_pitch": True,
             "join_partial_tails": True,
         }
-        if trailing_leg_forces:
+        if trailing_leg_forces or hybrid:
             options["trailing_leg_forces"] = True
         for node in graph["definition"]["nodes"]:
             if node["solver"] == "avl":
                 node["settings"]["options"].update(options)
                 if node["type"] == "aero.derivatives":
                     node["settings"]["refine_trim"] = True
+                    node["settings"]["lateral_buildup"] = hybrid
         graph = svc.set_graph_definition(pid, graph["definition"], by=me)
     prov.update(project=pid, revision_a=rev_a)
     s["steps"]["2_configuration"] = {
         "template": svc.open_project(pid)["graph"]["template"],
         "nodes": graph["order"],
         "avl_corrections": options,
+        "lateral_buildup": hybrid,
         "unavailable": graph["unavailable"],
     }
 
@@ -375,6 +381,7 @@ def validation(s: dict[str, Any], res: dict[str, dict[str, Any]]) -> dict[str, A
             "suit_dependent": suit_dependent,
             "teper_only_agreements": counts.get("agree", 0) - len(suit_dependent),
             "trim_residuals": {"CL": d["CL_trim"] - d["cl_required"], "Cm": d["Cm_trim"]},
+            "lateral_buildup": s["steps"]["2_configuration"]["lateral_buildup"],
             "corrections": s["steps"]["2_configuration"]["avl_corrections"],
             "lattice_converged": d["lattice_converged"],
             "axes_note": "slice lateral derivatives rotated from AVL body axes to stability "
@@ -389,7 +396,9 @@ def validation_markdown(v: dict[str, Any]) -> str:
 
     model = ("Experimental AVL with NACA R824 section slopes, R721 sealed plain flaps "
              "with measured section response, R184 fuselage pitch and joined tail" if v["corrections"] else "Baseline AVL")
-    if v["corrections"].get("trailing_leg_forces"):
+    if v.get("lateral_buildup"):
+        model += " with trailing-leg forces and experimental DATCOM lateral buildup"
+    elif v["corrections"].get("trailing_leg_forces"):
         model += " (trailing-leg force sensitivity enabled)"
     counts = v["counts"]
     good = counts.get("agree", 0)
@@ -420,11 +429,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=Path("navion-slice-out"))
     selection = ap.add_mutually_exclusive_group()
     selection.add_argument("--baseline", action="store_true", help="use the unmodified AVL template")
+    selection.add_argument("--lattice-only", action="store_true",
+                           help="previous corrected example without the lateral buildup")
     selection.add_argument("--trailing-leg-forces", action="store_true",
                            help="sensitivity run with AVL 3.52 trailing-leg forces enabled")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
-    r = run_slice(a.out.resolve(), baseline=a.baseline, trailing_leg_forces=a.trailing_leg_forces)
+    r = run_slice(a.out.resolve(), baseline=a.baseline, trailing_leg_forces=a.trailing_leg_forces,
+                  lattice_only=a.lattice_only)
     s = r["summary"]
     (a.out / "summary.json").write_text(json.dumps(s, indent=1, sort_keys=True) + "\n")
     (a.out / "provenance.json").write_text(json.dumps(r["provenance"], indent=1, sort_keys=True) + "\n")

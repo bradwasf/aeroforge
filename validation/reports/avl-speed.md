@@ -1,5 +1,9 @@
 # AVL 3.52 wall time and numerical agreement
 
+The timings below predate the second, fin-off lattice calculation.
+The same command now runs the [combined example](navion-lateral.md#cross-build-verification).
+The three historical pairs remain here for comparison.
+
 Local measurement on 2026-12-15 with Apple M5 Pro, macOS 27.2.1, GNU Fortran
 16.2.0, Python 3.13.7, `OMP_NUM_THREADS=8` and `OPENBLAS_NUM_THREADS=1`.
 The [adapter notes](../../docs/modules/avl-xfoil.md#avl-numerical-backends)

@@ -372,7 +372,7 @@ point. The CG Monte Carlo spread, when sampled, is quoted in the notes as σ(SM)
 | `stability.static` | 7 | /geometry/wings/*, /geometry/bodies/*, /geometry/reference | `aero_sweep`, `mass` | neutral point, static margin per case, CG envelope |
 | `aero.sweep` | 7 | /meta, /geometry/reference, /geometry/wings/*, /geometry/bodies/*, /airfoils/*, /operating_conditions/{condition} | — | α-sweep in the `aero_sweep` contract, from the resolved `aero_coefficients` adapter (AeroBuildup for the template's `aero`, AVL for its `aero_lattice`); `options` passed through to the adapter (AVL lattice); the adapter's warnings and flags in `solver_warnings` |
 | `aero.span_load` | 4 | /meta, /geometry/reference, /geometry/wings, /geometry/bodies, /airfoils | — | positive-y strip locations and sectional lift coefficient × chord for one wing, aircraft CL and dynamic pressure at each α (`asb.vlm`) |
-| `aero.derivatives` | 6 | as `aero.sweep` | `mass` | trim (α, δe) for L = W and Cm = 0 about the case CG, then body-axis stability and control derivatives at the trim from the resolved `aero_derivatives` adapter (AVL in the template), with `lattice_converged` from the adapter's discretisation study; numerical error left unquantified, because AVL's per-quantity values are indicators, not bounds (R3-3) |
+| `aero.derivatives` | 7 | as `aero.sweep` | `mass` | trim (α, δe) for L = W and Cm = 0 about the case CG, then body-axis stability and control derivatives at the trim from the resolved `aero_derivatives` adapter (AVL in the template), with `lattice_converged` from the adapter's discretisation study; numerical error left unquantified, because AVL's per-quantity values are indicators, not bounds (R3-3) |
 | `stability.dynamic` | 2 | /geometry/wings/*/control_surfaces/* | `derivatives`, `polar`, `propulsion`, `mass` | 6-DOF trim, linearisation and modes through `aeroforge.dynamics` (Rust core) |
 | `simulation.six_dof` | 1 | as `stability.dynamic` | as `stability.dynamic` | RK4 time history from the trim with one doublet input, and summaries |
 
@@ -385,7 +385,9 @@ The optional `body_cm_alpha` records the zero-incidence pitch slope contribution
 when the [experimental AVL fuselage correction](avl-corrections.md) is enabled.
 `stability.static` then identifies it in the uncertainty basis.
 
-**Solver nodes (M2).** `aero.sweep` and `aero.derivatives` contain no aerodynamics:
+**Solver nodes (M2).** Both nodes use the selected adapter. The derivatives node
+also supports an experimental [lateral buildup](navion-lateral.md).
+
 - They build a reduced model view: reference, wings, bodies without engines, airfoils, and the
   operating condition.
 - They call `aeroforge.solvers.registry.execute` with the node's deadline and cancellation.
@@ -393,6 +395,10 @@ when the [experimental AVL fuselage correction](avl-corrections.md) is enabled.
 - `refine_trim` on the derivative node optionally iterates the adapter Jacobian
   to satisfy both equilibrium equations to 1e−8 on the final mesh. See the
   [trim algorithm](avl-corrections.md#trim-and-reporting). It requires elevator derivatives.
+- `lateral_buildup` defaults to false and requires AVL with trailing-leg forces.
+  It recomputes the lattice without the fin at the same trim and replaces the
+  stability-axis sideslip and yaw-rate columns. Both studies contribute to the
+  convergence flag. The solver description identifies the combined result.
 - Each generated template owns its editable lists, options and input bindings.
   Editing a graph cannot mutate another template through shared configuration.
 
