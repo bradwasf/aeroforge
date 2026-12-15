@@ -22,4 +22,4 @@ serde_json = "1.0.157"
 thiserror = "2.0.21"
 
 [dev-dependencies]
-approx = "0.5.1"
+approx = "0.7.0"

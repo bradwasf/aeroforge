@@ -42,7 +42,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 semver = "1"
 sha2 = "0.11"
-base64 = "0.22"
+base64 = "0.23"
 thiserror = "2"
 log = "0.4"
 url = "2"
@@ -61,7 +61,7 @@ tempfile = "3"
 
 [build-dependencies]
 tauri-build = { version = "=2.8.0", features = [] }
-base64 = "0.22"
+base64 = "0.23"
 
 [lints.rust]
 unsafe_code = "forbid"
