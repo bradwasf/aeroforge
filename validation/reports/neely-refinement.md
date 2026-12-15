@@ -3,8 +3,9 @@
 **Seven of seven** TN 1270 smooth wings passed the directional checks for both
 the raw AVL slope and the isolated section correction on a common 20 × 120
 grid. The largest summed indicator was **0.00894%** against a 1% tolerance.
-The original 24 × 48 cosine grid still passes five of seven. The new checks
-concern only the slope fitted over −4° through +6°. They leave the production
+The original 24 × 48 cosine grid still passes five of seven. These results
+concern the slope fitted over −4° through +6°. A [separate check](#static-lift-and-pitching-moment)
+covers lift and pitching moment at all 29 incidences. Both leave the production
 lattice, individual angle warnings and [tunnel comparison](avl-corrections.md)
 unchanged.
 
@@ -86,6 +87,29 @@ These trials show that satisfying the observed-order test depends on the
 mesh family. They do not identify a unique cause for the low orders or
 bound the error of other quantities.
 
+## Static lift and pitching moment
+
+On 2026-12-15 the [static study](../scripts/neely_static_holdouts.py) checked
+the raw AVL coefficients from −6° through 22° in 1° steps. For each wing,
+incidence and coefficient, the limit was max(1% of its absolute 20 × 120
+value, 10⁻⁴). At each refinement factor we added the absolute changes from
+refining chord and span separately. Opposite signs cannot cancel. Each of
+the 406 coefficient values met this limit at both factors.
+
+| Coefficient | Factor | Largest fraction of limit | Wing | Incidence |
+|---|---:|---:|---|---:|
+| CL | 1.5× | 0.46027 | 3.5-8-44.14.7 | −3° |
+| CL | 2× | 0.65549 | 3.5-8-44.14.7 | −3° |
+| Cm | 1.5× | 0.21730 | 3.5-8-44.14.7 | 22° |
+| Cm | 2× | 0.28993 | 3.5-8-44.14.7 | 22° |
+
+The largest scaled difference between image and explicit solves at
+20 × 120 was 2.82 × 10⁻¹⁵ against the same 10⁻⁹ limit. The script exits
+with an error on missing or nonfinite data, image mismatch or an excessive
+change. These direct comparisons do not test observed order, resolve the
+adapter's other convergence flags or demonstrate that AVL models separated
+flow at high incidence.
+
 ## Reproduction
 
 Use the project-local AVL 3.52 and the aero dependencies. Select an earlier
@@ -93,6 +117,7 @@ sequence with `--grid` as listed above.
 
 ```sh
 OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 uv run --no-sync python validation/scripts/neely_refinement.py
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 uv run --no-sync python validation/scripts/neely_static_holdouts.py
 uv run --no-sync pytest -q tests/test_neely_refinement.py
 ```
 

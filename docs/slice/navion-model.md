@@ -75,10 +75,16 @@ The [Navion example](../../examples/navion_slice.py) enables experimental AVL se
 slopes, sealed control response, a joined tail and an isolated fuselage pitching
 moment. It also refines the aerodynamic trim on the selected lattice and
 combines trailing-leg forces with an experimental
-[wing-body and fin calculation](../modules/navion-lateral.md).
-These settings use the same geometry and mass case. Run with `--baseline` for the
-unmodified template. See the [assumptions](../modules/avl-corrections.md) and
-[paired comparison](../../validation/reports/navion-lateral.md).
+[wing-body and fin calculation](../modules/navion-lateral.md). The example
+estimates [wing yaw due to roll](../modules/roll-yaw.md) separately. It uses
+[Shivers' wind-tunnel measurements](../modules/yaw-transfer.md) to estimate
+aileron yaw at matched wing loading. Chart-reading uncertainty can change
+whether that estimate meets its band.
+
+Use `--unassisted` to omit the measured aileron response, `--previous` for the
+earlier lateral model or `--baseline` for the unmodified template. All four
+runs use the same geometry and mass case. See the [section and body assumptions](../modules/avl-corrections.md)
+and [comparison with Teper and Suit](../../validation/reports/yaw-transfer.md).
 
 ## What the model is not
 

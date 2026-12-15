@@ -2,10 +2,9 @@
 
 The Rust 6-DOF worker will return a linearisation as ``A, B, C, D`` plus state, input and
 output names. :class:`LinearModel` holds exactly that and converts to a named
-:class:`control.StateSpace`. Every numerical operation (transfer functions, responses,
-margins, LQR, pole placement, discretisation) is delegated to python-control / SciPy;
-this module adds names, aircraft subsystem extraction, and result
-containers with units.
+:class:`control.StateSpace`. The main numerical solvers come from python-control and SciPy.
+This module also handles named subsystems, frequency-domain checks,
+Riccati refinement and result containers with units.
 
 Units follow docs/conventions.md: SI, angles in rad, rates in rad/s, time in s, frequency in
 rad/s. Phase margins are reported in degrees (an I/O boundary, suffixed ``_deg``).
@@ -891,6 +890,60 @@ def _residual_rounding(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarra
     return float(gamma * nrm(M + w_scale @ np.abs(K) + np.abs(Q)) + nrm(W) * gain_error)
 
 
+def _exact_care_defect(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray,
+                       P: np.ndarray, N: np.ndarray) -> np.ndarray:
+    """Exact residual for binary inputs and diagonal R. Caller bounds the dimensions."""
+    exact = np.vectorize(lambda x: Fraction(float(x)), otypes=[object])
+    a, b, q, r, p, n = (exact(v) for v in (A, B, Q, np.diag(R), P, N))
+    w = p @ b + n
+    return a.T @ p + p @ a + q - (w / r) @ w.T
+
+
+def _care_polish(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray,
+                 P: np.ndarray, N: np.ndarray, initial: float) -> np.ndarray:
+    """Try one defect correction at the binary64 noise floor of a small CARE."""
+    import scipy.linalg as sla
+
+    # Bound cubic rational work. Diagonal positive penalties allow exact
+    # division column by column without an ill-conditioned matrix inverse.
+    if (not 0 < initial < math.inf or max(B.shape) > 8 or not np.array_equal(P, P.T)
+            or not np.array_equal(R, np.diag(np.diag(R))) or np.any(np.diag(R) <= 0)):
+        return P
+    try:
+        _, gain = _are_terms(A, B, Q, R, P, N, False)
+        ac = A - B @ gain
+        # For a slow pole lambda the Lyapunov operator has an eigenvalue
+        # 2 Re(lambda). Spend the extra work when this separation relative
+        # to the system scale risks losing at least a third of the bits.
+        damping = -np.max(np.linalg.eigvals(ac).real)
+        if not 0 < damping <= np.cbrt(np.finfo(float).eps) * np.linalg.norm(ac):
+            return P
+        defect = _exact_care_defect(A, B, Q, R, P, N)
+        norm2 = np.sum(defect * defect)
+        if not norm2:
+            return P
+        step = sla.solve_continuous_lyapunov(ac.T, -np.asarray(defect, float))
+        step = (step + step.T) * 0.5
+        # A full step may lower the exact residual while increasing the
+        # reported one. Backtrack once and otherwise retain the input.
+        for fraction in (1.0, 0.5):
+            candidate = P + fraction * step
+            if not np.isfinite(candidate).all() or np.array_equal(candidate, P):
+                continue
+            terms, k = _are_terms(A, B, Q, R, candidate, N, False)
+            scale = max(sum(float(np.linalg.norm(t)) for t in terms), np.finfo(float).tiny)
+            if not np.linalg.norm(sum(terms)) / scale < initial:
+                continue
+            if not np.all(np.linalg.eigvals(A - B @ k).real < 0):
+                continue
+            after = _exact_care_defect(A, B, Q, R, candidate, N)
+            if np.sum(after * after) < norm2:
+                return candidate
+    except (ArithmeticError, ValueError, np.linalg.LinAlgError):
+        return P
+    return P
+
+
 def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
                 N: np.ndarray, discrete: bool, max_steps: int = 4) -> tuple[np.ndarray, int]:
     """Newton refinement in defect-correction form (Kleinman 1968 / Hewer 1971).
@@ -900,12 +953,14 @@ def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: n
     (discrete), where ``res`` is the Riccati residual at ``P``; this is one Newton step on
     the Riccati map, whose Frechet derivative is that Lyapunov/Stein operator.
 
-    A step is accepted only if it lowers the scaled residual by more than the estimated rounding error
+    A binary64 step must lower the scaled residual by more than the estimated rounding error
     of the two computed residuals (:func:`_residual_rounding`): ``e(P + Delta) +
     tau(P + Delta) < e(P) - tau(P)``, otherwise iteration stops. Near this scale a
     decrease could be rounding noise. Accepting it can move ``P`` away from the solution by the rounding noise
     divided by the smallest singular value of the Lyapunov operator (CAREX 2.4 with
     eps = 1e-7: the forward error grew from 5.4e-11 to 1.0e-9, issue #181).
+    At this floor a small CARE can instead use one exact residual step
+    if both the exact defect norm and reported scaled residual decrease.
     """
     import scipy.linalg as sla
 
@@ -919,7 +974,11 @@ def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: n
     best_be, best_tau = be(P)
     for _ in range(max_steps):
         if not best_be > best_tau:
-            break  # residual at its rounding level: no decrease can be certain
+            if not discrete:
+                candidate = _care_polish(A, B, Q, R, best, N, best_be)
+                if candidate is not best:
+                    return candidate, steps + 1
+            break
         terms, K = _are_terms(A, B, Q, R, best, N, discrete)
         res = sum(terms)
         Ac = A - B @ K
@@ -945,7 +1004,9 @@ def lqr(model: LinearModel, Q: np.ndarray, R: np.ndarray,
 
     python-control's Schur-method solution is refined by Newton steps in defect-correction
     form (:func:`_refine_are`) while the scaled residual (:func:`are_residual`) decreases by
-    more than its estimated rounding error.
+    more than its estimated rounding error. At that floor, small continuous
+    systems with diagonal positive R and a slow pole can receive a final
+    correction verified by rational arithmetic (see docs/modules/control.md).
     ``K`` and the closed-loop poles are recomputed from the refined ``P``. On the
     ill-conditioned altitude-weighted CARE (cond P ~ 1e8) this lowers
     the scaled residual from 1.7e-7 to ~1e-12 and the forward error from 1.05e-7 to 5.5e-15

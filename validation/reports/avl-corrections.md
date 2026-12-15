@@ -1,8 +1,9 @@
 # Navion and Neely comparisons with experimental AVL corrections
 
 This report records the earlier `--lattice-only` configuration. The
-[current example](navion-lateral.md) also includes wing-body interference
-and an empirical fin response. See the [seven-wing refinement](neely-refinement.md)
+[later hybrid](navion-lateral.md) also includes wing-body interference
+and an empirical fin response. The [current example](yaw-transfer.md) adds
+two experimental yaw methods. See the [seven-wing refinement](neely-refinement.md)
 for the subsequent slope convergence checks.
 
 Local runs on 2026-12-14 used the reference build of AVL 3.52 on AeroForge 9ae2b3b0.

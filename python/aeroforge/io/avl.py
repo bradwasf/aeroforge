@@ -1431,7 +1431,7 @@ _AVL_CAMBER_NOTE = (
     "AVL derives the camber line of coordinates with GETCAM (50 points), which differs from its analytic "
     "NACA camber line: measured with AVL 3.52 (NACA 4412, alpha 3 deg) on four wings, CL changes by "
     "+0.0050 to +0.0064 (+0.77 % to +1.09 %) and Cm by -0.0002 to +0.0007 (the sign of the Cm change "
-    "depends on the wing)"
+    "depends on the wing). These examples do not bound the error for another planform or incidence."
 )
 
 

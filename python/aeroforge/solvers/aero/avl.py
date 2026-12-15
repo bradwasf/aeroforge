@@ -124,7 +124,8 @@ SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 #: ``AFILE`` per airfoil key even when keys shorten to the same file name (#208).
 #: Version 4 adds optional section slopes, plain flap effectiveness and fuselage pitch.
 #: Version 5 marks observed orders below the existing round-off floor undefined.
-TRANSLATION_VERSION = "5"
+#: Version 6 adds optional finite-lattice normalisation for sealed control gains.
+TRANSLATION_VERSION = "6"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -1497,8 +1498,9 @@ def aircraft_to_avl(
         Lattice: ``nchord``, ``cspace``, ``nspan`` (strips per surface half), ``sspace``,
         ``nspan_by_surface`` ({wing id: nspan}). Experimental corrections:
         ``claf_by_airfoil`` (id → slope / 2π or "smooth_naca"), ``sealed_plain_flaps``
-        (R721 control gains), ``slender_body_pitch`` (R184 fuselage moment)
-        and ``join_partial_tails`` (common edges of orthogonal tails).
+        (R721 control gains: True for incidence, "section_force" for the continuum
+        force response or "lattice_section_force" for the discrete response),
+        ``slender_body_pitch`` (R184 fuselage moment) and ``join_partial_tails`` (common edges of orthogonal tails).
     mach : float
         Mach written to the file header (run cases set it again).
     xfoil_naca5 : callable, optional
@@ -1520,6 +1522,7 @@ def aircraft_to_avl(
     from aeroforge.solvers.aero.avl_corrections import (
         flap_force_ratio,
         fuselage_pitch_slope,
+        lattice_flap_gain,
         plain_flap_gain,
         section_factors,
     )
@@ -1527,9 +1530,10 @@ def aircraft_to_avl(
     opts = _resolved_options(options)
     flap_model = opts["sealed_plain_flaps"]
     if not isinstance(flap_model, bool) and not (
-        isinstance(flap_model, str) and flap_model == "section_force"
+        isinstance(flap_model, str) and flap_model in ("section_force", "lattice_section_force")
     ):
-        raise SolverInputError("sealed_plain_flaps must be a boolean or 'section_force'")
+        raise SolverInputError("sealed_plain_flaps must be a boolean, 'section_force' "
+                               "or 'lattice_section_force'")
     for name in ("slender_body_pitch", "join_partial_tails", "trailing_leg_forces"):
         if not isinstance(opts[name], bool):
             raise SolverInputError(f"{name} must be a boolean")
@@ -1539,7 +1543,7 @@ def aircraft_to_avl(
     flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
-    if factors:
+    if factors or flap_model == "lattice_section_force":
         # Check the factors after deck rounding, at the configured panel spacing.
         # The spanwise interpolation is a convex combination, so its extrema
         # are bounded by the supplied values and AVL's default of one.
@@ -1550,6 +1554,7 @@ def aircraft_to_avl(
             raise SolverInputError("CLAF requires a valid nchord and finite cspace") from exc
         if not 1 <= nvc <= AVL_LIMITS["NVMAX"] or not math.isfinite(cspace):
             raise SolverInputError("CLAF requires a valid nchord and finite cspace")
+    if factors:
         for factor in sorted({min(factors.values()), max(factors.values())}):
             claf = _as_written(factor)
             xpt, xvr, xcp = _avl_cspacer(nvc, cspace, claf)
@@ -1562,7 +1567,10 @@ def aircraft_to_avl(
     if opts["trailing_leg_forces"]:
         warnings.append("AVL trailing-leg forces enabled for sensitivity analysis, "
                         "affecting roll due to sideslip and potentially spiral stability")
-    if flap_model == "section_force":
+    if flap_model == "lattice_section_force":
+        warnings.append("experimental control gain normalised on the finite chord lattice "
+                        "of a flat section with area-mean CLAF")
+    if flap_model in ("section_force", "lattice_section_force"):
         warnings.append("R721 NACA 0009 control normal-force response applied to all "
                         "sealed controls, an approximation for other airfoils")
     if flap_model:
@@ -1806,9 +1814,13 @@ def aircraft_to_avl(
             if len(idx) < 2:  # pragma: no cover - cuts include both ends by construction
                 raise SolverInputError(f"{wid}.{cid}: control spans fewer than two sections")
             xh = 1.0 - float(cs.chord_fraction)
-            scale = plain_flap_gain(cs.chord_fraction) if flap_model else 1.0
-            if flap_model == "section_force":
-                scale *= flap_force_ratio([avl_secs[i] for i in idx if not avl_secs[i].inserted])
+            if flap_model == "lattice_section_force":
+                physical = [avl_secs[i] for i in idx if not avl_secs[i].inserted]
+                scale = lattice_flap_gain(physical, cs.chord_fraction, nvc, cspace)
+            else:
+                scale = plain_flap_gain(cs.chord_fraction) if flap_model else 1.0
+                if flap_model == "section_force":
+                    scale *= flap_force_ratio([avl_secs[i] for i in idx if not avl_secs[i].inserted])
             for ch in channels:
                 sgn_dup = _channel_parity(wid, cid, cs, ch, len(channels), mir, warnings)
                 signs = []
@@ -2554,6 +2566,23 @@ def _check_array_limits(geom: AvlGeometry) -> None:
                                    "(src/ADIMEN.INC). Reduce nchord/nspan.")
 
 
+def _check_control_core(geom: AvlGeometry) -> None:
+    """Reject a finite-lattice gain if the component core envelops a collocation point."""
+    for surface in geom.surfaces:
+        if not any(sec.controls for sec in surface.sections):
+            continue
+        # AVL 3.52 aic.f VVOR: even CORE 0 0 leaves this core on the same component.
+        # At that radius VORVELC changes the bound-leg denominator by a factor √2.
+        lattice = avl_lattice(surface)
+        bound = lattice.rv2 - lattice.rv1
+        cross = np.cross(lattice.rc - lattice.rv1, bound)
+        radius = 1e-4 * lattice.w
+        if np.any(np.linalg.norm(cross, axis=1) <= radius * np.linalg.norm(bound, axis=1)):
+            raise SolverInputError(
+                f"{surface.name}: collocation point inside its bound vortex core; "
+                "increase nspan or reduce nchord for lattice_section_force")
+
+
 class AvlAdapter:
     """AVL 3.52 vortex-lattice adapter (subprocess, project-local binary)."""
 
@@ -2711,6 +2740,9 @@ class AvlAdapter:
         _check_array_limits(geom)
         for g in study:
             _check_array_limits(g)
+        if options["sealed_plain_flaps"] == "lattice_section_force":
+            for g in (geom, *study):
+                _check_control_core(g)
 
         # Mach and dynamic pressure per condition
         mach_in = settings.get("mach")

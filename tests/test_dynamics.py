@@ -130,3 +130,52 @@ def test_flag_bits():
 def test_json_roundtrip_of_trim_raw():
     r = dyn.trim(GA, {"airspeed": 50.0, "altitude": 1000.0})
     assert json.loads(json.dumps(r.raw))["iterations"] == r.iterations
+
+
+def test_transverse_velocity_increment_resolves_flow_angle():
+    # At zero sideslip, beta(v) = atan(v/sqrt(u²+w²)). With h = step*V,
+    # the centred slope is atan(step)/(step*V), including truncation.
+    # Deliberately non-infinitesimal step distinguishes the velocity scales.
+    # Allow 100 ulps on the unit-scaled ratio for the trim and trigonometry.
+    step = 0.001
+    lm = dyn.linearize(
+        GA, {"airspeed": 50.0, "altitude": 1000.0}, options={"step": step, "step_study": False}
+    ).full
+    v = np.linalg.norm(lm.x0[3:6])
+    assert lm.x0[4] == pytest.approx(0.0, abs=1e-12)
+    slope = lm.C[lm.output_names.index("beta"), lm.state_names.index("v")]
+    assert slope * v == pytest.approx(math.atan(step) / step, rel=100 * np.finfo(float).eps)
+
+
+@pytest.mark.parametrize("velocity", ["body", "wind"])
+@pytest.mark.parametrize("down", [0.0, 2.0])
+def test_heading_is_cyclic_in_vertical_fields(velocity, down):
+    heading = 0.73
+    lin = dyn.linearize(
+        GA,
+        {"airspeed": 50.0, "altitude": 1000.0, "heading": heading},
+        options={"velocity": velocity},
+        environment={"wind": {"type": "constant", "wind_ned": [0.0, 0.0, down]}},
+    ).full
+    j = lin.state_names.index("psi")
+    # NED velocity rotates rigidly in the horizontal plane. Allow roundoff
+    # from reconstructing 50 m/s via quaternion and Euler angles.
+    np.testing.assert_allclose(
+        lin.A[:2, j], [-50 * math.sin(heading), 50 * math.cos(heading)], rtol=0, atol=1e-12
+    )
+    assert not lin.A[2:, j].any()
+    np.testing.assert_array_equal(lin.C[:, j], np.array(lin.output_names) == "psi")
+
+
+def test_crosswind_preserves_heading_dependence():
+    # Northward air velocity at trim. At fixed body velocity, yaw rotates
+    # the eastward ground-velocity component into -north. dVair/dψ = -W_E.
+    lin = dyn.linearize(
+        GA,
+        {"airspeed": 50.0, "altitude": 1000.0},
+        environment={"wind": {"type": "constant", "wind_ned": [0.0, 8.0, 0.0]}},
+    ).full
+    # Central-difference roundoff ~ 50 eps / eps^(1/3), allow ten times that.
+    assert lin.C[lin.output_names.index("V"), lin.state_names.index("psi")] == pytest.approx(
+        -8, rel=0, abs=2e-8
+    )

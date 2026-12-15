@@ -168,12 +168,16 @@ class Lateral:
         }
 
 
-def fin_off(model: Aircraft, options: Mapping[str, Any]) -> tuple[Aircraft, dict[str, Any]]:
-    """Copy the full aircraft and retain only options for its horizontal surfaces."""
+def fin_off(
+    model: Aircraft, options: Mapping[str, Any], *, wing_only: bool = False
+) -> tuple[Aircraft, dict[str, Any]]:
+    """Remove the fin and optionally the tailplane, preserving applicable options."""
     bare = model.model_copy(deep=True)
     wings = bare.geometry.wings
     for key in list(wings):
-        if wings[key].role == "vertical_tail":
+        if wings[key].role == "vertical_tail" or (
+            wing_only and wings[key].role == "horizontal_tail"
+        ):
             del wings[key]
     trimmed = dict(options)
     foils = {s.airfoil for w in wings.values() for s in w.sections}

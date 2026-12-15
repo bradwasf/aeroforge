@@ -134,7 +134,11 @@ const data = /*PAYLOAD*/;
 const el = id => document.getElementById(id);
 const number = v => v === null ? '—' : String(Number(v.toPrecision(4))).replace('-','−');
 let filter='miss';
-if(data.hybrid){
+if(data.assisted){
+  filter='gain';
+  el('model').options[0].textContent='With Shivers aileron data';
+  el('model').options[1].textContent='Without Shivers aileron data';
+}else if(data.hybrid){
   el('model').options[0].textContent='AVL + DATCOM lateral buildup';
   el('model').options[1].textContent='AVL with trailing-leg forces only';
 }
@@ -147,8 +151,9 @@ function draw(){
     : 'Each derivative needs the correct sign. The band spans ±25% of Teper or the difference from Suit, whichever is larger.';
   el('allowance').style.display=strict?'none':'flex';
   el('scores').replaceChildren();
-  ['Baseline',model===1?'Corrected':'Leg forces on'].forEach((name,i)=>{
-    const m=i?model:0;
+  const variant=model===1?'Corrected':'Leg forces on';
+  const series=data.assisted?[[0,'Baseline'],[2,'Unassisted'],[1,'Data-assisted']]:[[0,'Baseline'],[model,variant]];
+  series.forEach(([m,name])=>{
     const track=document.createElement('div'),ticks=document.createElement('div');
     track.className='track'; ticks.className='ticks';
     const label=document.createElement('span'),score=document.createElement('strong');
@@ -164,6 +169,11 @@ function draw(){
   });
   el('values').replaceChildren();
   const visible=data.rows.filter(r=>filter==='all'||(filter==='miss'?!ok(r,model):ok(r,model)&&!ok(r,0)));
+  if(!visible.length){
+    const cell=el('values').insertRow().insertCell();
+    cell.colSpan=5;
+    cell.textContent=filter==='miss'?'All comparisons fall within the selected bands.':'No additional agreements under this rule.';
+  }
   for(const r of visible){
     const tr=el('values').insertRow(),band=strict?r.strict:r.band;
     [r.name,number(r.values[0]),number(r.values[model]),number(r.ref),
@@ -175,7 +185,9 @@ function draw(){
   }
   el('grid').scrollTop=0;
   for(const b of el('filters').children)b.setAttribute('aria-pressed',String(filter===b.dataset.filter));
-  el('note').textContent=data.hybrid
+  el('note').textContent=data.assisted
+    ? 'Both variants use DATCOM wing yaw due to roll. The assisted variant transfers aileron yaw from Shivers at matched wing loading. Chart-reading uncertainty can change that verdict.'
+    : data.hybrid
     ? 'Spiral 1/T is positive for decay. Both variants include trailing-leg forces. Only the combined model includes wing-body interference and the empirical fin response.'
     : 'Spiral 1/T is the negative of the root. A negative value means divergence. The two trailing-leg settings give different roll and spiral predictions.';
   el('notice').textContent=(data.convergence[model]?'Lattice study passed. ':'Lattice convergence unconfirmed. ')+'The model omits α̇ damping. Frequencies in rad/s, inverse times in s⁻¹ and angles in radians.';

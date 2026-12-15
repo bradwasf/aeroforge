@@ -22,7 +22,9 @@ tolerances in ``validation()`` below. The example configures experimental sectio
 a sealed flap response, joined tail and a fuselage pitch correction on both AVL nodes.
 It also iterates the derivative trim, enables trailing-leg forces and combines full
 and fin-off AVL with an experimental DATCOM lateral buildup. See docs/modules/navion-lateral.md.
-Use ``--lattice-only`` for the previous corrected example and ``--baseline``
+The current example uses DATCOM wing yaw due to roll and Shivers' measured
+aileron response. Use ``--unassisted`` to omit the tunnel transfer, ``--previous``
+to reproduce the earlier hybrid or ``--lattice-only`` for the previous corrected example and ``--baseline``
 for the unmodified fixed-wing template. See docs/modules/avl-corrections.md.
 
 Usage (from a clean checkout)::
@@ -69,14 +71,39 @@ def _out(res: dict[str, dict[str, Any]], node: str) -> dict[str, Any]:
     return r["outputs"]
 
 
+def shivers_aileron() -> dict[str, Any]:
+    """Convert Shivers' clean-wing chart readings to L/q [m²] and slopes [/rad]."""
+    from aeroforge.analyses.nodes._yaw import AileronYawData, wing_identity
+    from aeroforge.model import load_aircraft
+
+    data = json.loads((NAVION / "shivers-aileron.json").read_text())
+    lift, controls = data["fig12a"], data["fig26"]
+    w = data["thrust_coefficient"] / lift["thrust_upper"]
+    area = data["area_ft2"] * 0.3048**2
+    scale = math.degrees(0.001 / controls["pixels_per_milli_per_degree"])
+    loading = [
+        area * (lift["zero_y"] - ((1 - w) * low + w * high)) / lift["pixels_per_cl"]
+        for low, high in zip(lift["zero_thrust_y"], lift["upper_thrust_y"], strict=True)
+    ]
+    return AileronYawData(
+        wing_sha256=wing_identity(load_aircraft(json.loads((NAVION / "navion.aircraft.json").read_text()))),
+        moment_z=data["moment_z_ft"] * 0.3048,
+        source=data["source"], moment_fraction=data["moment_fraction"], lift_area=tuple(loading),
+        roll=tuple(scale * p for p in controls["roll_px"]),
+        yaw=tuple(scale * p for p in controls["yaw_px"]),
+    ).model_dump(mode="json")
+
+
 def run_slice(
     out_dir: Path, *, baseline: bool = False, trailing_leg_forces: bool = False,
-    lattice_only: bool = False,
+    lattice_only: bool = False, previous: bool = False, unassisted: bool = False,
 ) -> dict[str, Any]:
     """Run the twelve steps; return the summary (deterministic) and the timings."""
     hybrid = not (baseline or trailing_leg_forces or lattice_only)
-    if sum((baseline, trailing_leg_forces, lattice_only)) > 1:
-        raise ValueError("baseline, trailing-leg sensitivity and lattice-only are mutually exclusive")
+    roll_yaw = hybrid and not previous
+    aileron = shivers_aileron() if roll_yaw and not unassisted else None
+    if sum((baseline, trailing_leg_forces, lattice_only, previous, unassisted)) > 1:
+        raise ValueError("Navion variants are mutually exclusive")
     from aeroforge.service import AeroForgeService
 
     sys.path.insert(0, str(NAVION))
@@ -116,12 +143,21 @@ def run_slice(
         }
         if trailing_leg_forces or hybrid:
             options["trailing_leg_forces"] = True
+        if roll_yaw:
+            options.update(
+                sealed_plain_flaps="lattice_section_force",
+                nchord=16, nspan=44, nspan_by_surface={"htail": 20, "fin": 20},
+                cspace=0.0, sspace=-2.0, vortex_core=[0.0, 0.0001],
+            )
         for node in graph["definition"]["nodes"]:
             if node["solver"] == "avl":
                 node["settings"]["options"].update(options)
                 if node["type"] == "aero.derivatives":
                     node["settings"]["refine_trim"] = True
                     node["settings"]["lateral_buildup"] = hybrid
+                    if roll_yaw:
+                        node["settings"]["roll_yaw"] = True
+                        node["settings"]["aileron_yaw"] = aileron
         graph = svc.set_graph_definition(pid, graph["definition"], by=me)
     prov.update(project=pid, revision_a=rev_a)
     s["steps"]["2_configuration"] = {
@@ -129,6 +165,8 @@ def run_slice(
         "nodes": graph["order"],
         "avl_corrections": options,
         "lateral_buildup": hybrid,
+        "roll_yaw": roll_yaw,
+        "aileron_yaw": aileron,
         "unavailable": graph["unavailable"],
     }
 
@@ -382,6 +420,8 @@ def validation(s: dict[str, Any], res: dict[str, dict[str, Any]]) -> dict[str, A
             "teper_only_agreements": counts.get("agree", 0) - len(suit_dependent),
             "trim_residuals": {"CL": d["CL_trim"] - d["cl_required"], "Cm": d["Cm_trim"]},
             "lateral_buildup": s["steps"]["2_configuration"]["lateral_buildup"],
+            "roll_yaw": s["steps"]["2_configuration"]["roll_yaw"],
+            "aileron_yaw": s["steps"]["2_configuration"]["aileron_yaw"],
             "corrections": s["steps"]["2_configuration"]["avl_corrections"],
             "lattice_converged": d["lattice_converged"],
             "axes_note": "slice lateral derivatives rotated from AVL body axes to stability "
@@ -400,6 +440,11 @@ def validation_markdown(v: dict[str, Any]) -> str:
         model += " with trailing-leg forces and experimental DATCOM lateral buildup"
     elif v["corrections"].get("trailing_leg_forces"):
         model += " (trailing-leg force sensitivity enabled)"
+    if v.get("roll_yaw"):
+        model += " and DATCOM wing yaw due to roll"
+    if v.get("aileron_yaw"):
+        model += (". Data-assisted aileron yaw from Shivers TN D-5857 at matched wing loading. "
+                  "Chart-reading uncertainty can change the verdict. Run --unassisted to omit it")
     counts = v["counts"]
     good = counts.get("agree", 0)
     total = good + counts.get("disagree", 0)
@@ -433,10 +478,14 @@ def main(argv: list[str] | None = None) -> int:
                            help="previous corrected example without the lateral buildup")
     selection.add_argument("--trailing-leg-forces", action="store_true",
                            help="sensitivity run with AVL 3.52 trailing-leg forces enabled")
+    selection.add_argument("--previous", action="store_true",
+                           help="earlier hybrid using AVL roll rate and control derivatives")
+    selection.add_argument("--unassisted", action="store_true",
+                           help="omit the Shivers measured aileron yaw transfer")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     r = run_slice(a.out.resolve(), baseline=a.baseline, trailing_leg_forces=a.trailing_leg_forces,
-                  lattice_only=a.lattice_only)
+                  lattice_only=a.lattice_only, previous=a.previous, unassisted=a.unassisted)
     s = r["summary"]
     (a.out / "summary.json").write_text(json.dumps(s, indent=1, sort_keys=True) + "\n")
     (a.out / "provenance.json").write_text(json.dumps(r["provenance"], indent=1, sort_keys=True) + "\n")

@@ -70,12 +70,6 @@ def test_r3_b2_normalized_position_refused(tmp_path, name):
         import_geometry(p, mass=1.0)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "GI-R3-B2 (minor): a non-normalized integer POSITION (SHORT; also UNSIGNED_INT, which no "
-    "glTF spec or extension allows for POSITION) is read as raw integers and reported "
-    "'mapped' with no entry, without KHR_mesh_quantization in extensionsUsed (core glTF 2.0 "
-    "§3.7.2.1: POSITION is float VEC3). The normalized case is refused; this one is not. "
-    "pos_short_raw: V = 10.667 m³ (2× octahedron), no report entry."))  # fmt: skip
 @pytest.mark.parametrize("name", ["pos_short_raw", "pos_uint"])
 def test_r3_b2_integer_position_without_quantization_refused_or_reported(tmp_path, name):
     p = tmp_path / "r.glb"
@@ -219,16 +213,11 @@ def test_r3_b5_non_simple_polygon_keeps_distinct_triangles_and_reports():
     assert e.status == "approximated" and "(1)" in e.item
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "GI-R3-B5 (minor): read_obj enforces Limits.max_line_length (1 M) only on continued lines; "
-    "one face line of the whole file is split into a list of bytes objects and a list of ints "
-    "(~40 B per 2-byte index). Parse peak: 4 MB 'f 1 2 … 9 1 2 …' → 61 MB (15.3×), 16 MB → "
-    "226 MB (14.1×); 36 MB of distinct indices → 493 MB (13.6×). Criterion ≤ 10× (E16/R3-B5). "
-    "Round 2's repeated-vertex lines are fixed (0.1 MB)."))  # fmt: skip
 def test_r3_b5_giant_line_parse_within_10x(tmp_path):
     p = tmp_path / "g.obj"
     obj_r3.write(p, "giant_rep", 4)
     r = OM.run("parse", p, "obj", 200.0)
+    assert "OBJ line longer" in r["limit"], r
     assert not r.get("killed") and r["rss_mb"] <= 10 * p.stat().st_size / MB, r
 
 

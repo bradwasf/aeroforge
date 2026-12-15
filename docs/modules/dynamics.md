@@ -545,7 +545,11 @@ This is singular at θ = ±90°, where an error is returned.
 **Wind-axis form.** Uses `V̇ = v_r·v̇_r/V`, `α̇` as in §3, and `β̇ = (V v̇_r,y − v_r,y V̇)/(V² cos β)`.
 
 **Jacobians.** Central differences with step `h_j = ε_rel·max(|x_j|, scale_j)`.
-The scale is one in each coordinate's units except for NED down position.
+Body velocity components share a scale of max(1 m/s, airspeed). A small
+transverse increment h changes the flow angle by about h/V in axial flight.
+Using the same speed for all three components keeps the angular perturbation
+comparable to the one in wind coordinates as v or w approach zero. The scale
+for other states is one in each coordinate's units except for NED down position.
 For the US 1976 atmosphere this uses the sea-level hydrostatic pressure scale
 height `p₀/(ρ₀g₀) = R* T₀/(M₀ g₀)` in metres. At sea level the default
 perturbation is about 5 cm. A micrometre perturbation loses significant digits
@@ -555,6 +559,13 @@ override `Environment::altitude_scale`. At a layer or table breakpoint the
 central derivative may average different slopes on either side. The default
 ε_rel = ε^{1/3} follows the core numdiff rationale (docs/modules/core.md §7). Inputs are control
 positions (actuators bypassed), or commands when `include_actuators` is set.
+
+**Heading symmetry.** When both gravity and wind have zero horizontal
+components at the point of linearisation, heading ψ rotates the NED velocity
+about down. Thus ∂(ṗN, ṗE, ṗD)/∂ψ = (−ṗE, ṗN, 0), all other state rates
+are invariant and the only output that changes is ψ itself. Use that
+column analytically. Any nonzero horizontal wind or gravity component
+retains the central difference, even for a very weak field.
 
 **Outputs.** `[V, α, β, φ, θ, ψ, p, q, r, h, γ, nx, ny, nz]`.
 
@@ -834,7 +845,7 @@ vehicles; they are labelled as such and have no source.**
 - `simulate(model, scenario) → Telemetry` (a dict of NumPy channels, plus units, flags and meta);
 - `flag_bits()`;
 - `PHYSICS_REVISION`, the core's physics/numerics revision (`aeroforge_dynamics::PHYSICS_REVISION`,
-  currently 2). It is bumped whenever an unchanged model and input give different outputs, and
+  currently 4). It is bumped whenever an unchanged model and input give different outputs, and
   belongs in cache keys of derived results.
 
 Inputs can be JSON strings, paths or dicts. Errors raise `ValueError`. The GIL is released during

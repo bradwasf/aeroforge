@@ -1683,3 +1683,28 @@ None of these is a project dependency or imported by the library; the scripts ru
   Independent manual readings and calibration for Fig. 15(a) are documented in
   [the lateral report](validation/reports/navion-lateral.md). The secants have
   different endpoint thrusts. They are contextual data only.
+
+### Wing yaw due to roll
+
+- [DIGITAL-DATCOM] Additional use of the Fortran source registered above,
+  SHA-256 `03eb47b94bdcb3aa0865b34fd496c67d4b65bec4ee6e4635ae3cb2c3de8d1a88`.
+  Verified the exposed taper and total aspect ratio definitions (49304–49336),
+  SUBRYW variable layout (29444–29516), Fig. 7.1.2.3-12 axes (29585–29588)
+  and packed data (29761–29765), span and area normalization, sweep,
+  compressibility, drag gradient and twist terms (29773–29879), and YUP
+  decoding (51032–51103). Executed the source on the [manufactured
+  polar](validation/reference/roll-yaw-datcom.inp), read the wing-alone
+  CNP and DYN(95), and checked all 48 chart entries against YUP.
+  [Verification and limits](validation/reports/roll-yaw.md).
+- [AVL-3.52] Verified chord spacing and the finite chord flap response in
+  `src/sgutil.f` lines 298–367 (CSPACER) and `src/amake.f` lines 415–425,
+  486–550 and 1166–1178. Verified same-component vortex core and velocity
+  kernel in `src/aic.f` lines 94–103 (VVOR) and 532–605 (VORVELC).
+  Used for the [discrete section correction](validation/reports/avl-lattice-flap.md).
+- [SHIVERS-TND5857] For [aileron yaw](validation/reports/yaw-transfer.md), checked
+  printed pp. 2–7, the reference geometry and 1 ft vertical moment arm in Fig. 2
+  (PDF p. 14), the clean-wing lift curves in Figs. 6(a) and 12(a) (PDF pp. 20
+  and 34), aileron secants in Fig. 18(a) (PDF p. 49) and the solid control
+  curves in Fig. 26 (PDF p. 64). [Chart coordinates](data/reference/navion/shivers-aileron.json)
+  record the primary reading. An independent 300 dpi reading appears in the report.
+  These data inform one experimental model. They are not blind validation targets.

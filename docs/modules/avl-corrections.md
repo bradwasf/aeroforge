@@ -85,7 +85,7 @@ Thin-airfoil theory weights an incidence change by (1 − cos θ)/π. Integratin
 deflected part gives τ_ideal = (π − θ + sin θ)/π. Use the ratio τ/τ_ideal because AVL
 already models ideal flap response. The sign and mirror parity stay unchanged.
 
-The Navion example uses `"section_force"` in place of `True`. This transfers the
+The `"section_force"` option in the original Navion comparison transfers the
 measured section response to deflection directly. R721 Eq. (1) gives
 ∂cₙ/∂δ = a₇₂₁ τ at fixed incidence. Its NACA 0009 tests give a₇₂₁ = 0.095/degree
 (p. 6). Apply the extra ratio a₇₂₁ / (2π f̄) with both slopes converted to rad⁻¹.
@@ -102,6 +102,41 @@ The solid curve is read at fractions 0.10–0.80 and interpolated linearly. Appl
 of NACA 0009 data to other sections and 3-D moments is approximate. The Navion example
 assumes sealed plain controls. Use only at small deflections. Hinge outputs are generalized
 loads conjugate to the scaled commands and cannot size an actuator from this model.
+
+### Finite chord lattice
+
+Set `options["sealed_plain_flaps"] = "lattice_section_force"` to normalise the
+control's force response on each study deck. A finite lattice does not generally
+produce the continuum slope 2π f̄ τ_ideal. In AVL 3.52, `sgutil.f` CSPACER gives the
+panel edges eᵢ, bound vortices vᵢ and collocation points pᵢ on a unit chord at
+CLAF = f̄. In `amake.f`, the local control input is proportional to the fraction
+of the panel aft of the hinge h = 1 − r.
+
+    dᵢ = clip((eᵢ₊₁ − h)/(eᵢ₊₁ − eᵢ), 0, 1)
+
+On an incompressible flat section at unit speed, each infinite bound vortex
+induces a downwash of Γⱼ/[2π(pᵢ − vⱼ)]. Thus Aᵢⱼ = 1/(pᵢ − vⱼ), A Γ = 2π d
+per radian of deflection. The lift slope is 2∑Γⱼ by Kutta–Joukowski. To avoid a
+dense solve, choose weights such that Aᵀ w = 1. The rational function
+
+    ∑ᵢ wᵢ/(pᵢ − z) = 1 − ∏ⱼ (z − vⱼ)/(z − pⱼ)
+
+takes value one at every vⱼ. Matching the residues at pᵢ gives
+
+    wᵢ = (pᵢ − vᵢ) ∏ⱼ≠ᵢ (pᵢ − vⱼ)/(pᵢ − pⱼ)
+    a_δ = 4π ∑ᵢ wᵢ dᵢ
+    gain magnitude = a₇₂₁ τ / a_δ
+
+The gain is dimensionless. The sign, mirror parity and hinge stay unchanged.
+The representative section uses one area-mean f̄ per control. Spanwise loading,
+sweep, camber, finite-core effects and compressibility remain in AVL's solution.
+This approximation does not transfer a measured hinge moment or yaw derivative.
+Keep the lattice study enabled to check residual sensitivity. For a controlled
+surface the adapter rejects a grid if a collocation point lies within its own
+bound-vortex core. AVL 3.52 uses 0.0001 times the strip width on a component
+even when the inter-component core is disabled (`aic.f`, VVOR and VORVELC).
+
+See the [independent numerical checks](../../validation/reports/avl-lattice-flap.md).
 
 ## Isolated fuselage pitching moment
 

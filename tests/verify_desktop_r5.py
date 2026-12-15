@@ -249,33 +249,49 @@ def test_r5_26_simulated_no_lock_support_two_servers_serve_one_home_by_design(tm
             b.close()
 
 
-FU_ERRNO = (
-    "follow-up (Low, simulated): an flock error other than the five 'unsupported' errnos on "
-    "the second (directory) lock, after the file lock was taken, is re-raised: the server "
-    "exits 1 with a traceback instead of serving with a note (the file lock already keeps a "
-    "second service out). Where a real filesystem returns such an errno for a directory flock "
-    "(e.g. EBADF for an exclusive lock on a read-only descriptor, as NFSv4 does for files) "
-    "this would be the DV-26 traceback again"
-)
-
-
-@posix
-@pytest.mark.xfail(strict=True, reason=FU_ERRNO)
-@pytest.mark.parametrize("err", ["EBADF", "EIO"])
-def test_r5_26_an_unexpected_errno_on_the_directory_lock_still_serves(tmp_path, err):
-    """SIMULATED: ``fcntl.flock`` fails with ``err`` on directory descriptors only."""
-    pre = ("import errno, fcntl, os, stat\n"
+def _directory_error(err: str) -> str:
+    """Simulate a flock failure on directory descriptors only."""
+    return ("import errno, fcntl, os, stat\n"
            "_real = fcntl.flock\n"
            "def _flock(fd, op):\n"
            "    if stat.S_ISDIR(os.fstat(fd).st_mode):\n"
            f"        raise OSError(errno.{err}, os.strerror(errno.{err}))\n"
            "    return _real(fd, op)\n"
            "fcntl.flock = _flock\n")
-    a = Server(tmp_path, "a", tmp_path / "home", pre=pre)
+
+
+@posix
+@pytest.mark.parametrize("err", ["EBADF", "EIO"])
+def test_r5_26_an_unexpected_errno_on_the_directory_lock_still_serves(tmp_path, err):
+    """The file lock must remain held and exclude another server (docs/api.md)."""
+    pre = _directory_error(err)
+    home = tmp_path / "home"
+    a = Server(tmp_path, "a", home, pre=pre)
+    b = None
     try:
         rc = a.up_or_rc()
         print(f"\nR5 simulated {err} on the directory lock: rc {rc}; {a.text().strip()[-300:]}")
         assert rc is None and "Traceback" not in a.text()
+        notes = _lines(a.text(), "note")
+        assert len(notes) == 1 and err in notes[0] and "other home lock is held" in notes[0]
+        b = Server(tmp_path, "b", home, pre=pre, skip=(a.port,))
+        assert b.up_or_rc() == EXIT_HOME_IN_USE and O._token(b.state, b.port) is None
+    finally:
+        a.close()
+        if b is not None:
+            b.close()
+
+
+@posix
+@pytest.mark.parametrize("err", ["EBADF", "EIO"])
+def test_r5_26_directory_lock_error_without_file_lock_stops_startup(tmp_path, err):
+    """A symlink prevents taking the file lock, so no fallback is safe."""
+    (tmp_path / "home.lock").symlink_to(tmp_path / "elsewhere")
+    a = Server(tmp_path, "a", tmp_path / "home", pre=_directory_error(err))
+    try:
+        assert a.up_or_rc() == 1 and O._token(a.state, a.port) is None
+        assert "cannot lock" in a.text() and "Traceback" not in a.text()
+        assert not _lines(a.text(), "warning")
     finally:
         a.close()
 
@@ -431,15 +447,6 @@ def test_r5_28_stubborn_node_exit_is_still_status_1_with_the_reaper(tmp_path, ru
 # ======================================================================================
 # F. The declared toolchain minimum vs the dependency floor
 # ======================================================================================
-FU_MSRV = (
-    "follow-up (Nit, pre-existing): desktop/src-tauri/Cargo.toml declares rust-version 1.89, "
-    "but the locked dependencies need 1.92 (tauri-runtime 2.13.0, tauri-runtime-wry 2.13.0, "
-    "tauri-utils 2.11.0, wry 0.58.2, tray-icon 0.27.0 declare rust-version 1.92), so the stated "
-    "minimum is not the dependency floor; no test checks it (builds use the pinned 1.100.1)"
-)
-
-
-@pytest.mark.xfail(strict=True, reason=FU_MSRV)
 def test_r5_msrv_is_at_least_every_locked_dependencys_rust_version():
     import json
     import tomllib

@@ -176,3 +176,41 @@ def test_lateral_buildup_invalidates_derivatives_and_consumers_only() -> None:
         "dynamics",
         "simulation",
     }
+
+
+def test_yaw_settings_and_measurement_changes_invalidate_consumers() -> None:
+    model = json.loads(NAVION.read_text())
+    nodes = _nodes(model)
+    settings = nodes["derivatives"]["settings"]
+    settings["options"]["trailing_leg_forces"] = True
+    settings["lateral_buildup"] = True
+    before, unavailable = _engine(nodes).compute_inputs(model)
+    assert not unavailable
+    # Two synthetic tables differ only in the last measured yaw coefficient.
+    for key, value in [
+        ("roll_yaw", True),
+        *(
+            (
+                "aileron_yaw",
+                dict(
+                    source="test",
+                    moment_z=0.0,
+                    wing_sha256="a" * 64,
+                    moment_fraction=0.25,
+                    lift_area=[1, 10],
+                    roll=[-1, -1],
+                    yaw=[0, slope],
+                ),
+            )
+            for slope in [0.1, 0.2]
+        ),
+    ]:
+        settings[key] = value
+        after, unavailable = _engine(nodes).compute_inputs(model)
+        assert not unavailable
+        assert {k for k in before if before[k].key != after[k].key} == {
+            "derivatives",
+            "dynamics",
+            "simulation",
+        }
+        before = after

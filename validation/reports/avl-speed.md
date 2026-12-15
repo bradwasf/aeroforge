@@ -1,8 +1,9 @@
 # AVL 3.52 wall time and numerical agreement
 
-The timings below predate the second, fin-off lattice calculation.
-The same command now runs the [combined example](navion-lateral.md#cross-build-verification).
-The three historical pairs remain here for comparison.
+The three historical pairs below predate the fin-off and isolated-wing
+calculations. The same command now runs the [data-assisted Navion example](yaw-transfer.md).
+See the [current timings and numerical comparison](dynamics-heading.md#paired-build-check)
+and the [earlier lateral model](navion-lateral.md#cross-build-verification).
 
 Local measurement on 2026-12-15 with Apple M5 Pro, macOS 27.2.1, GNU Fortran
 16.2.0, Python 3.13.7, `OMP_NUM_THREADS=8` and `OPENBLAS_NUM_THREADS=1`.

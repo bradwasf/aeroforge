@@ -386,10 +386,19 @@ class HomeLock:
             for kind, fd in list(opened):  # file first, then directory: never a deadlock
                 if os.name != "nt":
                     os.set_inheritable(fd, False)
+                contended = False
                 while True:
                     try:
                         ok = _try_lock(fd)
                     except OSError as e:
+                        # Some filesystems reject flock on read-only directory
+                        # descriptors. Never mistake contention for lack of
+                        # support or let an I/O error authorize an unlocked home.
+                        if (kind == "dir" and not contended and e.errno in (errno.EBADF, errno.EIO)
+                                and held and held[0][0] == "file"
+                                and os.path.samestat(os.fstat(held[0][1]), path.lstat())):
+                            problems.append(f"cannot lock the home directory {home}: {_reason(e)}")
+                            break
                         if e.errno not in _UNSUPPORTED:
                             raise
                         problems.append(f"the filesystem of {path if kind == 'file' else home} "
@@ -398,6 +407,7 @@ class HomeLock:
                     if ok:
                         held.append((kind, fd))
                         break
+                    contended = True
                     now = time.monotonic()
                     if wait_s > 0:
                         watch.poll(now)

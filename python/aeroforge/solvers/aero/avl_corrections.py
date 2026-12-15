@@ -35,14 +35,7 @@ def smooth_naca_claf(thickness: float) -> float:
     return math.degrees(float(slope)) / math.tau
 
 
-def plain_flap_gain(fraction: float) -> float:
-    """Return measured / ideal incidence effectiveness for a sealed plain flap.
-
-    Parameters
-    ----------
-    fraction
-        Flap chord / section chord, 0.10–0.80. Small deflections, low speed.
-    """
+def _plain_flap_effectiveness(fraction: float) -> float:
     if not 0.10 <= fraction <= 0.80:
         raise SolverInputError("R721 plain flap chord fraction must be in [0.10, 0.80]")
     # NACA Report 721, Fig. 1(b), solid curve: minus dα/dδ at fixed normal force.
@@ -51,9 +44,33 @@ def plain_flap_gain(fraction: float) -> float:
         [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.60, 0.70, 0.80],
         [0.30, 0.38, 0.45, 0.51, 0.575, 0.63, 0.68, 0.725, 0.77, 0.845, 0.91, 0.96],
     )
+    return float(measured)
+
+
+def plain_flap_gain(fraction: float) -> float:
+    """Return measured / ideal incidence effectiveness for a sealed plain flap.
+
+    Parameters
+    ----------
+    fraction
+        Flap chord / section chord, 0.10–0.80. Small deflections, low speed.
+    """
+    measured = _plain_flap_effectiveness(fraction)
     # Thin-airfoil lift response: integrate (1 - cos θ)/π from hinge to TE.
     theta = math.acos(2 * fraction - 1)
-    return float(measured) * math.pi / (math.pi - theta + math.sin(theta))
+    return measured * math.pi / (math.pi - theta + math.sin(theta))
+
+
+def _mean_claf(sections: list[AvlSection]) -> float:
+    area = weighted = 0.0
+    for a, b in pairwise(sections):
+        # Exact integrals of c and c*CLAF, both factors linear in span.
+        span = math.dist(a.le[1:], b.le[1:])
+        area += span * (a.chord + b.chord) / 2
+        weighted += span * (a.chord * (2 * a.claf + b.claf) + b.chord * (a.claf + 2 * b.claf)) / 6
+    if not (0 < area < math.inf and 0 < weighted < math.inf):
+        raise SolverInputError("R721 requires positive finite control area and section slope")
+    return weighted / area
 
 
 def flap_force_ratio(sections: list[AvlSection]) -> float:
@@ -66,17 +83,56 @@ def flap_force_ratio(sections: list[AvlSection]) -> float:
         order. Structural coordinates and chord in m, CLAF dimensionless.
         Applies to a constant flap fraction in attached low-speed flow.
     """
-    area = weighted = 0.0
-    for a, b in pairwise(sections):
-        # Exact integrals of c and c*CLAF, both factors linear in span.
-        span = math.dist(a.le[1:], b.le[1:])
-        area += span * (a.chord + b.chord) / 2
-        weighted += span * (a.chord * (2 * a.claf + b.claf) + b.chord * (a.claf + 2 * b.claf)) / 6
-    if not (0 < area < math.inf and 0 < weighted < math.inf):
-        raise SolverInputError("R721 requires positive finite control area and section slope")
     # R721 p. 6 gives 0.095 per degree for NACA 0009. Eq. (1) gives
     # dcn/dδ = (dcn/dα) τ. AVL already supplies its own section slope.
-    return math.degrees(0.095) / (math.tau * (weighted / area))
+    return math.degrees(0.095) / (math.tau * _mean_claf(sections))
+
+
+def lattice_flap_gain(
+    sections: list[AvlSection], fraction: float, nchord: int, cspace: float
+) -> float:
+    """Return the R721 section normal-force slope divided by its finite-lattice counterpart.
+
+    Parameters
+    ----------
+    sections
+        Physical sections bounding and inside the control, ordered along the span.
+        Structural coordinates and chords in m. One area-mean CLAF represents
+        the control on a flat, incompressible two-dimensional section.
+    fraction
+        Sealed plain flap chord / section chord, constant in [0.10, 0.80].
+        Small deflections, attached flow.
+    nchord, cspace
+        Number and spacing of chord panels in the AVL deck.
+    """
+    from aeroforge.solvers.aero.avl import AVL_LIMITS, _avl_cspacer
+
+    measured = _plain_flap_effectiveness(fraction)
+    if not 1 <= nchord <= AVL_LIMITS["NVMAX"] or not -3 <= cspace <= 3:
+        raise SolverInputError("R721 requires a valid nchord and cspace in [-3, 3]")
+    # Deck precision for SURFACE spacing and CONTROL hinge position.
+    edge, vortex, point = _avl_cspacer(nchord, float(f"{cspace:.6g}"), _mean_claf(sections))
+    if not np.all((edge[:-1] < vortex) & (vortex < point) & (point < edge[1:])):
+        raise SolverInputError("R721 requires distinct, ordered chordwise lattice points")
+    hinge = float(f"{1 - fraction:.12g}")
+    # AVL 3.52 amake.f weights each panel by the fraction aft of the hinge.
+    coverage = np.clip((edge[1:] - hinge) / np.diff(edge), 0, 1)
+
+    # For unit chord and speed, A_ij = 1/(point_i - vortex_j) and A Γ = 2π coverage.
+    # Lift slope = 2 sum Γ = 4π w·coverage. Obtain Aᵀ w = 1 by taking residues of
+    # sum_i w_i/(point_i - z) = 1 - prod_j (z - vortex_j)/(z - point_j).
+    # O(nchord) space, with no dense inverse or linear solve per control.
+    def contribution(i: int) -> float:
+        denominator = point[i] - point
+        denominator[i] = 1.0
+        weight = np.prod((point[i] - vortex) / denominator)
+        return float(weight * coverage[i])
+
+    slope = 4 * math.pi * math.fsum(contribution(int(i)) for i in np.flatnonzero(coverage))
+    if not 0 < slope < math.inf:
+        raise SolverInputError("R721 requires a positive finite lattice control response")
+    # R721 Eq. (1), Fig. 1(b) and p. 6. Both slopes per radian.
+    return measured * math.degrees(0.095) / slope
 
 
 def section_factors(aircraft: Aircraft, factors: object) -> dict[str, float]:
