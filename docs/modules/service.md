@@ -62,6 +62,32 @@ Every number the service returns carries:
 A validity-domain flag of severity warning or error forces `unvalidated`. Results that are not
 `fresh` have no values: stale values are never returned.
 
+### Relative changes between revisions
+
+For scalar results, `compare_revisions` retains both values and the signed change
+`delta = B − A`. It reports `rel_delta = delta / |A|` where the ratio is meaningful.
+An exact zero baseline or a ratio exceeding binary64 range yields `null`, with
+`rel_delta_reason` set to `zero_baseline` or `overflow`.
+
+A node can declare a reporting threshold for a specific diagnostic through
+`AnalysisNode.relative_change_floors(settings)`. The keys are scalar output
+pointers. Each positive threshold travels with its row as `rel_delta_floor`
+in that output's SI unit. When `|A| ≤ rel_delta_floor`, including zero, the
+reason is `within_resolution` and the comparison displays “Unresolved” in
+the percentage column. The baseline determines this decision even if B is
+large. The signed change remains visible. Outputs without a declared scale
+have no near-zero cutoff.
+
+The iterated aerodynamic trim and dynamic trim use their own stopping
+tolerances. The quaternion diagnostic measures a defect from unit norm, so
+its threshold is √ulp(1). This requires that a one-ulp perturbation near
+unit norm affect the baseline defect by less than one part in 2²⁶. These
+rules determine whether to display a percentage. They leave raw numerical
+results, uncertainty estimates and convergence tests intact. See the
+[derivation and cross-build checks](../../validation/reports/relative-change.md).
+
+### Constraint compliance
+
 Constraint compliance (`check_constraints`) evaluates every constraint expression in SI, with
 these rules (`aeroforge.service.constraint_math`, `service.evaluate_constraint`):
 - **Range bound.** Each input `x_i ± u_i` (total half-width) spans the interval `[x_i − u_i, x_i + u_i]`. The expression is evaluated with interval arithmetic over that box: Moore, R. E., Kearfott, R. B. & Cloud, M. J., *Introduction to Interval Analysis*, SIAM, 2009 (ch. 2–4; inclusion property, Thm 5.1). The enclosure contains every value the expression takes over the box; it can be wider than the true range (dependency problem: `x*x` over `[−1, 1]` gives `[−1, 1]`), never narrower.

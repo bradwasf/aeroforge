@@ -134,6 +134,10 @@ const data = /*PAYLOAD*/;
 const el = id => document.getElementById(id);
 const number = v => v === null ? '—' : String(Number(v.toPrecision(4))).replace('-','−');
 let filter='miss';
+if(data.hybrid){
+  el('model').options[0].textContent='AVL + DATCOM lateral buildup';
+  el('model').options[1].textContent='AVL with trailing-leg forces only';
+}
 el('conditions').textContent='NASA CR-96008  ·  '+number(data.speed)+' m/s  ·  Experimental AVL';
 function draw(){
   const strict=el('rule').value==='strict', model=Number(el('model').value);
@@ -171,7 +175,9 @@ function draw(){
   }
   el('grid').scrollTop=0;
   for(const b of el('filters').children)b.setAttribute('aria-pressed',String(filter===b.dataset.filter));
-  el('note').textContent='Spiral 1/T is the negative of the root. A negative value means divergence. The two trailing-leg settings give different roll and spiral predictions.';
+  el('note').textContent=data.hybrid
+    ? 'Spiral 1/T is positive for decay. Both variants include trailing-leg forces. Only the combined model includes wing-body interference and the empirical fin response.'
+    : 'Spiral 1/T is the negative of the root. A negative value means divergence. The two trailing-leg settings give different roll and spiral predictions.';
   el('notice').textContent=(data.convergence[model]?'Lattice study passed. ':'Lattice convergence unconfirmed. ')+'The model omits α̇ damping. Frequencies in rad/s, inverse times in s⁻¹ and angles in radians.';
 }
 el('filters').onclick=e=>{if(e.target.dataset.filter){filter=e.target.dataset.filter;draw()}};

@@ -159,3 +159,20 @@ def test_correction_changes_only_the_selected_branch(
     fresh, unavailable = _engine(_nodes(model)).compute_inputs(model)
     assert not unavailable
     assert all(fresh[n].key == baseline[n].key for n in baseline)
+
+
+def test_lateral_buildup_invalidates_derivatives_and_consumers_only() -> None:
+    model = json.loads(NAVION.read_text())
+    nodes = _nodes(model)
+    settings = nodes["derivatives"]["settings"]
+    settings["options"]["trailing_leg_forces"] = True
+    before, unavailable = _engine(nodes).compute_inputs(model)
+    assert not unavailable
+    settings["lateral_buildup"] = True
+    after, unavailable = _engine(nodes).compute_inputs(model)
+    assert not unavailable
+    assert {k for k in before if before[k].key != after[k].key} == {
+        "derivatives",
+        "dynamics",
+        "simulation",
+    }

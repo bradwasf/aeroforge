@@ -14,7 +14,9 @@
 //! relative, plus wind), and `V̇ = v_r·v̇_r/V`, `α̇ = (u_r ẇ_r − w_r u̇_r)/(u_r² + w_r²)`,
 //! `β̇ = (V v̇_r − v_r V̇)/(V² cos β)` with `v̇_r` from the model evaluation (constant wind).
 //!
-//! Jacobians by central differences with step `h_j = ε_rel·max(|x_j|, 1)`; default
+//! Jacobians by central differences with step `h_j = ε_rel·max(|x_j|, scale_j)`.
+//! Scale is one except for pD, which uses the environment's altitude scale (m).
+//! Default
 //! `ε_rel = ε^{1/3}` (core numdiff rationale). Inputs are the control *positions* (actuators
 //! bypassed) unless `include_actuators`, in which case inputs are commands and the lagged
 //! actuator states are appended.
@@ -409,7 +411,14 @@ fn jacobians(lin: &Lin<'_>, xe: &[f64], u0: &[f64], step: f64) -> Result<Mats> {
     let (mut yp, mut ym) = (vec![0.0; ny], vec![0.0; ny]);
     let mut xw = xe.to_vec();
     for j in 0..n {
-        let h = (xe[j] + step * xe[j].abs().max(1.0)) - xe[j];
+        // Pressure and density change over kilometres. At sea level,
+        // differencing over micrometres loses precision in the slow modes.
+        let scale = if j == 2 {
+            lin.env.altitude_scale()
+        } else {
+            1.0
+        };
+        let h = (xe[j] + step * xe[j].abs().max(scale)) - xe[j];
         xw[j] = xe[j] + h;
         lin.f(&xw, u0, &mut fp, &mut yp)?;
         xw[j] = xe[j] - h;

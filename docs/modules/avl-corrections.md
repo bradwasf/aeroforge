@@ -4,7 +4,10 @@ These options are **experimental**. The standard fixed-wing template keeps the o
 AVL settings. The [Navion example](../../examples/navion_slice.py) sets the four corrections
 on both AVL nodes so that the stability sweep, trim, derivatives and subsequent simulation
 use the same assumptions. Run it with `--baseline` for an unmodified template.
-The [comparison](../../validation/reports/avl-corrections.md) includes the remaining misses.
+The [original comparison](../../validation/reports/avl-corrections.md) covers the
+four corrections in isolation. See [lateral stability](navion-lateral.md) for
+the additional settings in the current example and the
+[latest comparison](../../validation/reports/navion-lateral.md).
 
 ## Two ways to use section lift data
 
@@ -136,7 +139,9 @@ AVL 3.52 defaults to excluding forces on the portions of the trailing vortex leg
 on the lifting surface. `trailing_leg_forces = True` sends OPER → O → T once per
 solver process, including each study lattice. It changes forces and moments and
 can reverse the spiral verdict. Use the example's `--trailing-leg-forces` option
-for sensitivity. The default comparison retains AVL's 3.52 convention.
+to isolate that effect and `--lattice-only` for the earlier corrections with
+the AVL 3.52 default. The current example enables trailing-leg forces on both
+AVL nodes and combines them with the lateral buildup on the derivatives node.
 
 ## Trim and reporting
 

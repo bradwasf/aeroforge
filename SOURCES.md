@@ -697,6 +697,10 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   vs finite-difference derivatives, sign physics, mirror symmetry, strip sums). One avl_doc
   inconsistency found: the mass-file paragraph lists `Ixz Ixy`, `amass.f` reads `Ixy Ixz`
   (the code is followed).
+  Also verified for the Neely directional study (2026-12-15), `avl_doc-AVL350-04242025.txt`
+  lines 292–323 and 501 on iYsym=+1 with half geometry and total reference dimensions,
+  `src/aero.f` lines 90–102 on doubling symmetric forces, and `src/sgutil.f` CSPACER
+  lines 298–367 on uniform versus cosine panel edges.
   Also (2026-12-10): strip normal x̂ × ŝ from the section order (`src/amake.f`
   ENSY/ENSZ, lines 1021-1022; avl_doc "SECTION": the section order sets the positive-incidence
   sense) for the section order; finite vortex core RCORE = max(VRCOREC·chord,
@@ -1654,3 +1658,28 @@ None of these is a project dependency or imported by the library; the scripts ru
   (printed pp. 6–7, PDF pp. 8–9), Mach 0.15 and Re 3.94, 5.97 and 8.86 million.
   Verified the selected angle and lift cells against the registered PDF for the
   R824 section comparison. Same source and digest as the benchmark entry above.
+
+### Navion lateral buildup and tunnel sensitivity
+
+- [DIGITAL-DATCOM] USAF Digital DATCOM, April 1976 methods, Fortran distribution
+  from Public Domain Aeronautical Software, https://www.pdas.com/packages/datcom.zip
+  (retrieved 2026-12-15). ZIP SHA-256
+  `32c4a87fe5b1311b8136cccca33d17f692878503b1f42be116389cb3912a7042`,
+  `datcom.f` SHA-256 `03eb47b94bdcb3aa0865b34fd496c67d4b65bec4ee6e4635ae3cb2c3de8d1a88`.
+  Used for the low-speed wing-body and fin correlations. Verified in the
+  source listing, including the BA-1 body table and normalization in BODOPT
+  (1864–1870, 2000–2019, 2154), M29O35 (20130–20190), SUBLAT tables
+  (28723–28800) and evaluation (29020–29142, Figs. 5.2.3.1-8 and 5.3.1.1-22),
+  yaw-rate moments (4440–4459, SUBWBT 29958–29970), TLINEX (40816 onward)
+  and STB layout (49310–49423). Compiled and executed this source twice on
+  [the archived input](validation/reference/navion-datcom.inp). Read BUILD
+  wing-body, vertical-tail, damping and combined output and DUMP STB values.
+  See [comparison and deviations](validation/reports/navion-lateral.md).
+- [SHIVERS-TND5857] Additional use of the NASA report registered above,
+  PDF SHA-256 `cd00f966da4e01b7a89e93184b90ca0662702ec9b976978a29c84505fbddeec6`.
+  Verified the reference definitions and tunnel conditions on printed pp. 2–5
+  and read the α = 0°, β = ±10° points from Fig. 15(a), p. 39 (PDF p. 43).
+  Read the clean-wing control trends in Fig. 26, p. 60 (PDF p. 64).
+  Independent manual readings and calibration for Fig. 15(a) are documented in
+  [the lateral report](validation/reports/navion-lateral.md). The secants have
+  different endpoint thrusts. They are contextual data only.

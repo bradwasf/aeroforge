@@ -544,7 +544,15 @@ This is singular at θ = ±90°, where an error is returned.
 
 **Wind-axis form.** Uses `V̇ = v_r·v̇_r/V`, `α̇` as in §3, and `β̇ = (V v̇_r,y − v_r,y V̇)/(V² cos β)`.
 
-**Jacobians.** Central differences with step `h_j = ε_rel·max(|x_j|, 1)`. The default
+**Jacobians.** Central differences with step `h_j = ε_rel·max(|x_j|, scale_j)`.
+The scale is one in each coordinate's units except for NED down position.
+For the US 1976 atmosphere this uses the sea-level hydrostatic pressure scale
+height `p₀/(ρ₀g₀) = R* T₀/(M₀ g₀)` in metres. At sea level the default
+perturbation is about 5 cm. A micrometre perturbation loses significant digits
+when differencing the almost equal aerodynamic forces. Constant atmospheres
+and custom environments default to a 1 m scale. Custom environments can
+override `Environment::altitude_scale`. At a layer or table breakpoint the
+central derivative may average different slopes on either side. The default
 ε_rel = ε^{1/3} follows the core numdiff rationale (docs/modules/core.md §7). Inputs are control
 positions (actuators bypassed), or commands when `include_actuators` is set.
 

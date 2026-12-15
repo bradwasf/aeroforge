@@ -2,8 +2,8 @@
 
 Both nodes run a solver adapter from :mod:`aeroforge.solvers` (resolved by the graph's solver
 resolver from the node's ``solver`` capability; ``NodeDefinition.solver`` picks the adapter)
-on an aerodynamic view of the canonical model. They add no physics of their own: every
-coefficient is the adapter's output. The derivative node solves for lift equal
+on an aerodynamic view of the canonical model. The optional lateral buildup combines two AVL
+configurations with low-speed DATCOM estimates for sideslip and yaw rate. The derivative node solves for lift equal
 to weight and zero pitching moment about the CG using the adapter's Jacobian. It can
 iterate to remove the nonlinear residual before the final discretisation study.
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -276,6 +277,9 @@ class AeroSweepNode(AnalysisNode):
 
 # ------------------------------------------------------------------------ aero.derivatives
 class DerivativeSettings(Frozen):
+    lateral_buildup: bool = False
+    """Experimental DATCOM wing-body and fin response to sideslip and yaw.
+    Requires AVL with trailing-leg forces and a conventional low-wing layout."""
     refine_trim: bool = False
     """Iterate the local two-equation solve until both coefficient residuals are ≤1e-8.
     Requires elevator derivatives. The default remains the single linear step."""
@@ -420,12 +424,13 @@ class AeroDerivativesNode(AnalysisNode):
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
+    #: 7: optional low-speed lateral buildup.
     #: 6: AVL translation v4, experimental section, flap and fuselage corrections.
     #: 5: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
     #: 3: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 2 was #238
-    version = "6"
+    version = "7"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput
@@ -434,6 +439,11 @@ class AeroDerivativesNode(AnalysisNode):
     provenance = "solver_output"
     settings_model = DerivativeSettings
     timeout_s = 900.0
+
+    @classmethod
+    def relative_change_floors(cls, settings: Mapping[str, Any]) -> dict[str, float]:
+        """Only iterated trim solves for zero moment to a specified tolerance."""
+        return {"/Cm_trim": _TRIM_TOL} if settings.get("refine_trim") else {}
 
     def run(self, ctx: NodeContext) -> DerivativesOutput:
         from aeroforge.analyses._atmosphere import G0
@@ -537,6 +547,32 @@ class AeroDerivativesNode(AnalysisNode):
                 f"{out.adapter_id} discretisation study did not converge at the trim point "
                 "(lattice_converged = false); numerical error of the derivatives is unquantified"
             )
+        solver = f"{out.adapter_id} {out.solver_version or ''}".strip()
+        if st.lateral_buildup:
+            import numpy as np
+
+            from ._lateral import buildup, fin_off
+
+            if out.adapter_id != "avl" or st.options.get("trailing_leg_forces") is not True:
+                raise ValueError("lateral buildup requires AVL with trailing_leg_forces enabled")
+            lat = buildup(model, cg, a_t, cond.mach, cond.reynolds_per_m)
+            bare, bare_options = fin_off(model, st.options)
+            no_fin = run_adapter(
+                ctx, {**view, "aircraft": bare},
+                {"conditions": [fc(a_t)], "controls": controls, "derivatives": True,
+                 "convergence": st.convergence, "options": bare_options},
+            ).values
+            if st.convergence:
+                bare_ok = bool(np.all(no_fin.get("lattice_converged", False)))
+                if not bare_ok:
+                    ctx.warn("Fin-off AVL discretisation study did not converge at the trim point")
+                conv = bool(conv and bare_ok)
+            reduced = {k: float(no_fin[k][0]) for _, k in DERIVATIVE_KEYS}
+            vals.update(lat.apply({k: float(v[k][0]) for _, k in DERIVATIVE_KEYS}, reduced, a_t))
+            solver += " + experimental DATCOM lateral buildup"
+            ctx.warn("Experimental wing-body and fin sideslip and yaw-rate buildup. "
+                     "Fin-off AVL uses the same trim. Roll rate and controls retain full AVL. "
+                     "Lattice flags cover both solves, not the empirical terms.")
         return DerivativesOutput(
             condition=cond.name,
             airspeed=cond.velocity,
@@ -561,6 +597,6 @@ class AeroDerivativesNode(AnalysisNode):
             neutral_point_x=x_np,
             static_margin=None if x_np is None else (x_np - cg[0]) / chord,
             lattice_converged=conv,
-            solver=f"{out.adapter_id} {out.solver_version or ''}".strip(),
+            solver=solver,
             **vals,  # type: ignore[arg-type]
         )

@@ -1,5 +1,10 @@
 # Navion and Neely comparisons with experimental AVL corrections
 
+This report records the earlier `--lattice-only` configuration. The
+[current example](navion-lateral.md) also includes wing-body interference
+and an empirical fin response. See the [seven-wing refinement](neely-refinement.md)
+for the subsequent slope convergence checks.
+
 Local runs on 2026-12-14 used the reference build of AVL 3.52 on AeroForge 9ae2b3b0.
 A later [accelerated build comparison](avl-speed.md) checks numerical agreement. See the
 [method, sources and applicability](../../docs/modules/avl-corrections.md).
@@ -217,7 +222,11 @@ so opposite signs cannot cancel. Separately, sum the absolute changes to two
 finer grids held out of that estimate. Each sum must meet the adapter's
 max(1% of the fitted slope, 1e−4 rad⁻¹) threshold.
 
-For both raw AVL and the isolated estimate, **5 of 7** wings passed both checks.
+The [follow-up study](neely-refinement.md) resolves both directional failures.
+All seven fitted slopes pass for both methods using a common 20 × 120 grid,
+nested uniform chord panels and additional independent refinements.
+
+On the original grid (`--grid original`), **5 of 7** wings passed both checks.
 All seven met the finer-grid change criterion. The table gives the isolated
 estimate and signed changes relative to its 24 × 48 value.
 
@@ -233,7 +242,7 @@ estimate and signed changes relative to its 24 × 48 value.
 
 The observed spanwise order for 2.5-12-44.24 was 0.08904 and the chordwise
 order for 3.5-8-44.14.7 was 0.29197. Both fall below the existing minimum
-of 0.5 for monotone sequences. The script therefore exits with status 1.
+of 0.5 for monotone sequences. The original-grid replay therefore exits with status 1.
 The full-sweep warnings stand. The individual refinements use 4608 vortices
 each. A combined 48 × 96 grid would exceed the 5000-vortex limit.
 
@@ -292,7 +301,7 @@ output directories. The example replaces its own project home in each directory.
 
 ```sh
 uv run --no-sync python examples/navion_slice.py --baseline --out runs/navion-base
-uv run --no-sync python examples/navion_slice.py --out runs/navion-corrected
+uv run --no-sync python examples/navion_slice.py --lattice-only --out runs/navion-corrected
 uv run --no-sync python examples/navion_slice.py --trailing-leg-forces --out runs/navion-legs
 uv run --no-sync python validation/scripts/navion_comparison.py runs/navion-base/summary.json runs/navion-corrected/summary.json runs/navion-legs/summary.json --out runs/navion.html
 uv run --no-sync python validation/scripts/navion_refinement.py runs/navion-corrected/summary.json

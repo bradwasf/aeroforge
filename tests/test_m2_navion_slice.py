@@ -193,6 +193,28 @@ def test_n3_incremental_recompute_after_the_tail_chord_edit(slice_run: dict[str,
 
 
 @needs_avl
+def test_trim_and_simulation_deltas_retain_raw_values(slice_run: dict[str, Any]) -> None:
+    """Use the same residual limits as the trim contracts and half of 52 norm fraction bits."""
+    steps = slice_run["summary"]["steps"]
+    rows = {
+        (n["node"], o["path"]): o
+        for n in steps["11_compare"]["result_deltas"]
+        for o in n["outputs"]
+    }
+    for node, key, floor in [
+        ("derivatives", "Cm_trim", 1e-8),
+        ("dynamics", "trim_residual", 1e-10),
+        ("simulation", "max_quaternion_norm_error", 2.0**-26),
+    ]:
+        row = rows[node, "/" + key]
+        assert row["unit"] == "1"
+        assert row["a"] == slice_run["results"][node]["outputs"][key]
+        assert row["delta"] == row["b"] - row["a"]
+        assert abs(row["a"]) <= row["rel_delta_floor"] == floor
+        assert row["rel_delta"] is None and row["rel_delta_reason"] == "within_resolution"
+
+
+@needs_avl
 @pytest.mark.slow
 def test_n3_edited_outputs_match_empty_cache(slice_run: dict[str, Any], tmp_path: Path) -> None:
     """Compare every output with an independent project containing only revision B."""
@@ -509,6 +531,10 @@ def test_slice_through_the_http_api(navion: dict[str, Any], tmp_path: Path) -> N
     assert sorted(done["result"]["cached"]) == ["mass", "propulsion"]
     cmp_ = client.get(f"/api/projects/{pid}/compare", params={"a": rev_a, "b": rev_b}).json()
     assert "dynamics" in cmp_["invalidated"]
+    rows = {(n["node"], o["path"]): o for n in cmp_["result_deltas"] for o in n["outputs"]}
+    assert rows["dynamics", "/trim_residual"]["rel_delta_reason"] == "within_resolution"
+    # This HTTP run uses the unmodified template and a single linear step.
+    assert rows["derivatives", "/Cm_trim"].get("rel_delta_floor") is None
     rep = client.post(f"/api/projects/{pid}/reports", json={"revision": rev_b,
                                                             "compare_to": rev_a})
     assert rep.status_code == 202, rep.text
@@ -570,9 +596,16 @@ def test_navion_corrections_vs_same_run_baseline(
         elif new["status"] == "agree":
             gains.append(new["quantity"])
     print("Additional agreements:", gains)
-    # Guard all six observed improvements under the existing reference bands.
+    # Compare both lattice configurations under the same published reference bands.
     assert {"Cm_α", "CL_δe", "Cm_δe", "Cl_δa", "Cn_r", "short-period ζ"} <= set(gains)
-    for run in (base, slice_run):
+    previous = slice_mod.run_slice(tmp_path / "previous", lattice_only=True)
+    old_rows = previous["summary"]["validation"]["rows"]
+    for old, new in zip(old_rows, adjusted, strict=True):
+        for key in ("quantity", "kind", "teper", "suit", "rule", "band"):
+            assert new.get(key) == old.get(key)
+        if old["status"] == "agree" or new["quantity"] in {"CY_β", "spiral 1/T (−root)"}:
+            assert new["status"] == "agree", new
+    for run in (base, previous, slice_run):
         v = run["summary"]["validation"]
         passes = [r for r in v["rows"] if r["status"] == "agree"]
         # Teper-only diagnostic removes Suit's extra allowance, retaining
@@ -582,3 +615,61 @@ def test_navion_corrections_vs_same_run_baseline(
         assert v["suit_dependent"] == dependent
         assert v["teper_only_agreements"] == len(passes) - len(dependent)
         assert "At ±25%" in slice_mod.validation_markdown(v)
+
+
+@needs_avl
+@pytest.mark.slow
+@pytest.mark.oracle
+def test_yaw_derivatives_from_surface_forces(
+    slice_run: dict[str, Any], navion: dict[str, Any], tmp_path: Path,
+) -> None:
+    """Independently difference AVL FN surface moments at the slice trim.
+
+    FN gives body moments in the global normalization. The AVL R constraint
+    uses stability-axis pb/2V. Positive command is right trailing edge down.
+    See [AVL-3.52], FN header and validation/reports/navion-lateral.md.
+    """
+    import re
+    import subprocess
+
+    from aeroforge.model import load_aircraft
+    from aeroforge.solvers.aero.avl import aircraft_to_avl
+
+    summary = slice_run["summary"]
+    steps = summary["steps"]
+    d = steps["4_aerodynamics"]["derivatives"]
+    alpha = d["alpha_trim"]
+    options = dict(steps["2_configuration"]["avl_corrections"], nchord=16, nspan=32)
+    assert options["trailing_leg_forces"]
+    geom = aircraft_to_avl(load_aircraft(navion), [d["cg_x"], d["cg_y"], d["cg_z"]],
+                           options, mach=d["mach"])
+    geom.write(tmp_path)
+    deck = (tmp_path / "model.avl").read_text()
+    controls = list(dict.fromkeys(re.findall(r"(?m)^CONTROL\n(\S+)", deck)))
+    a, e = controls.index("aileron") + 1, controls.index("elevator") + 1
+    commands = ["LOAD model.avl", "OPER", "MRF", "O", "T", "",
+                f"A A {math.degrees(alpha)}", f"D{e} D{e} {math.degrees(d['elevator_trim'])}"]
+    h = 0.001
+    for i, (rate, delta) in enumerate(((h, 0), (-h, 0), (0, h), (0, -h))):
+        commands.extend([f"R R {rate}", f"D{a} D{a} {math.degrees(delta)}", "X", f"FN fn{i}"])
+    subprocess.run([str(avl_binary())], cwd=tmp_path, check=True, text=True, timeout=120,
+                   input="\n".join([*commands, "", "QUIT", ""]), capture_output=True)
+
+    def moments(i: int) -> dict[str, float]:
+        sums: dict[str, float] = {}
+        lines = (tmp_path / f"fn{i}").read_text().splitlines()
+        for j, line in enumerate(lines):
+            if "Sref,Cref,Bref," in line:
+                name = lines[j - 1].split()[0]
+                cn, cl = map(float, line.split()[6:8])
+                sums[name] = sums.get(name, 0.0) + cn * math.cos(alpha) - cl * math.sin(alpha)
+        assert set(sums) == {"wing", "htail", "fin"}
+        return sums
+
+    by_name = {r["quantity"]: r["slice"] for r in summary["validation"]["rows"]}
+    for i, key in [(0, "Cn_p"), (2, "Cn_δa")]:
+        plus, minus = moments(i), moments(i + 1)
+        parts = {k: (plus[k] - minus[k]) / (2 * h) for k in plus}
+        print(key, parts, "sum", sum(parts.values()))
+        # O(h²) central difference allowance for order-one trigonometric terms.
+        assert sum(parts.values()) == pytest.approx(by_name[key], abs=h**2)

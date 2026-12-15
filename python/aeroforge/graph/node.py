@@ -3645,6 +3645,17 @@ class AnalysisNode:
         raise NotImplementedError
 
     @classmethod
+    def relative_change_floors(cls, settings: Mapping[str, Any]) -> dict[str, float]:
+        """Minimum baseline magnitudes for reporting relative changes.
+
+        Keys are scalar output pointers. Values are positive thresholds in the
+        output SI unit, inclusive of the unresolved region. Use only for
+        diagnostics with a known numerical scale. These reporting thresholds
+        do not change output values, error bars or convergence decisions.
+        """
+        return {}
+
+    @classmethod
     def read_patterns(cls, settings: Mapping[str, Any]) -> tuple[str, ...]:
         """``reads`` with ``{setting}`` placeholders filled."""
         out = []

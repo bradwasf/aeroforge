@@ -34,7 +34,27 @@ function fmtVal(v: unknown, unit: string | null) {
   return <span className="mono">{JSON.stringify(v)}</span>;
 }
 
-function DeltaRow({ node, o }: { node: string; o: OutputDelta }) {
+function RelativeChange({ o }: { o: OutputDelta }) {
+  switch (o.rel_delta_reason) {
+    case 'within_resolution':
+      return (
+        <span className="dim">
+          Unresolved
+          {o.rel_delta_floor != null && o.unit && (
+            <> (|A| ≤ <QuantityText valueSi={o.rel_delta_floor} unit={o.unit} />)</>
+          )}
+        </span>
+      );
+    case 'zero_baseline':
+      return <span className="dim">Undefined (A = 0)</span>;
+    case 'overflow':
+      return <span className="dim">Ratio overflow</span>;
+    default:
+      return formatPercent(o.rel_delta ?? null);
+  }
+}
+
+export function DeltaRow({ node, o }: { node: string; o: OutputDelta }) {
   const scalar = typeof o.a === 'number' && typeof o.b === 'number';
   return (
     <tr>
@@ -45,7 +65,7 @@ function DeltaRow({ node, o }: { node: string; o: OutputDelta }) {
       <td className="num">
         {typeof o.delta === 'number' && o.unit ? <QuantityText valueSi={o.delta} unit={o.unit} /> : o.max_abs_delta != null && o.unit ? <>max |Δ| <QuantityText valueSi={o.max_abs_delta} unit={o.unit} /></> : <span className="faint">—</span>}
       </td>
-      <td className="num">{formatPercent(o.rel_delta ?? null)}</td>
+      <td className="num"><RelativeChange o={o} /></td>
       <td>
         <Provenance value={o.provenance_b ?? o.provenance_a} />
       </td>
