@@ -107,18 +107,33 @@ def _naca4_generator_coordinates(name: str) -> np.ndarray | None:
         return None
 
 
+#: Name suffix of a section mirrored about its chord line by the translation
+#: (``translate``: ``Airfoil.scale(1, −1)`` for a surface built toward −y).
+FLIPPED_SUFFIX = "~flipped"
+
+
 def _naca4_params(af: Any) -> tuple[float, float] | None:
     """(m, p) when ``af`` holds exactly AeroSandbox's generated 4-digit coordinates for its
-    name; ``None`` otherwise (renamed, repanelled, blended or user coordinates)."""
+    name; ``None`` otherwise (renamed, repanelled, blended or user coordinates). A section the
+    translation mirrored about its chord line (name ``<name>~flipped``, coordinates exactly the
+    generator's with y negated and the order reversed, as ``Airfoil.scale(1, −1)`` makes them)
+    is the mirror image of that NACA section, whose mean line is the negated one: (−m, p)."""
     name = str(getattr(af, "name", "") or "").lower().strip()
+    sign = 1.0
+    if name.endswith(FLIPPED_SUFFIX):
+        name, sign = name[: -len(FLIPPED_SUFFIX)], -1.0
     mt = _NACA4.match(name)
     if mt is None:
         return None
     ref = _naca4_generator_coordinates(name)
-    coords = np.asarray(af.coordinates, dtype=float)
-    if ref is None or ref.shape != coords.shape or not np.array_equal(ref, coords):
+    if ref is None:
         return None
-    return int(mt.group(1)) / 100.0, int(mt.group(2)) / 10.0
+    if sign < 0.0:
+        ref = (ref * np.array([1.0, -1.0]))[::-1]
+    coords = np.asarray(af.coordinates, dtype=float)
+    if ref.shape != coords.shape or not np.array_equal(ref, coords):
+        return None
+    return sign * int(mt.group(1)) / 100.0, int(mt.group(2)) / 10.0
 
 
 def _surface(xy: np.ndarray, which: str, label: str) -> np.ndarray:
