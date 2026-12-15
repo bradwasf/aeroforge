@@ -47,6 +47,11 @@ For an offline install, use the existing full package, including the offline Web
 variant on Windows. Both paths install the same application. No setup code runs at app
 startup or during analysis.
 
+The [Windows setup test](../../validation/reports/desktop.md#windows-x64-online-setup-2026-12-15)
+checks the Internet zone marker and runs the NSIS installer silently. Windows treats
+`lib` and `Lib` as the same directory, so cleanup matches Tcl's versioned `thread`
+package to preserve the standard library's `threading.py`.
+
 ## Rust dependency minimum
 
 The desktop workspace declares Rust 1.92, the highest minimum in its locked

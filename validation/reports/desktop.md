@@ -71,3 +71,38 @@ and Linux asset selection with fixtures. These measurements cover neither native
 Windows and Linux builds nor a published release. The live test stopped before opening
 the installer. Identical installer bytes establish that setup delivers the same runtime.
 No runtime timing comparison was made.
+
+## Windows x64 online setup, 2026-12-15
+
+[GitHub Actions run 49653021950](https://github.com/bradwasf/aeroforge/actions/runs/49653021950)
+passed at `a75eb135`. The [installer job](https://github.com/bradwasf/aeroforge/actions/runs/49653021950/job/152930868536)
+built AeroForge 0.1.0 on a disposable Windows x64 runner. The initial download had to
+satisfy the same exact requirement as macOS, `50 × ZIP bytes ≤ NSIS bytes`.
+
+| Download | Measured bytes |
+|---|---:|
+| Online setup ZIP including notices | 1,880,209 |
+| Full NSIS installer fetched during setup | 151,443,963 |
+| Total before transport overhead | 153,324,172 |
+
+The initial download was 80.55× smaller. The [smoke test](../../tests/windows_online_setup_smoke.py)
+served the installer over loopback HTTPS. Declining sent no request. An untrusted CA,
+a missing file (404) and a one-bit change at constant length all failed. No partial file
+remained. Python independently verified the original and downloaded NSIS files had the same
+SHA-256, `b693133121c1d5a99b17b41b376906e73b54412f64e74729ca1b49c0cfb5393b`.
+The downloaded file retained the Windows Internet zone marker (`ZoneId=3`).
+The client ran in download-only mode, then the test ran the verified NSIS installer
+silently. The desktop executable and web entry point were present. The installed
+interpreter imported the server and native core and loaded the Navion measurements.
+
+The [first run](https://github.com/bradwasf/aeroforge/actions/runs/49652379575)
+failed when Tcl cleanup deleted Python's `Lib/threading.py`. The regression test
+failed before the fix and passed with the versioned Tcl directory pattern.
+
+The regular Windows gates passed on x64 (343 passed, 23 skipped) and ARM64
+(332 passed, 34 skipped), including 29 Windows-only passes on each. The full optional
+suite, ARM64 installer, interactive Explorer launch, update lifecycle and performance
+timings were outside this run. This test used a throwaway key and no signed component
+bundle. No installer was published. The installer audit reported outstanding Windows
+licence reviews for CasADi and pywin32 and incomplete copyleft records for CasADi,
+Matplotlib, NumPy, Pillow, pywin32 and SciPy. Distribution remains blocked.
