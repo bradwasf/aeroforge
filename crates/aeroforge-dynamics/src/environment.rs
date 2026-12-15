@@ -30,6 +30,11 @@ pub struct AtmosphereSample {
 /// Environment model consumed by the equations of motion. Implementations must be cheap and
 /// allocation-free (called several times per integrator step).
 pub trait Environment: Send + Sync {
+    /// Characteristic vertical length (m) for central differences in NED down.
+    /// Custom environments retain a one-metre minimum scale by default.
+    fn altitude_scale(&self) -> f64 {
+        1.0
+    }
     /// Atmosphere at geometric altitude `h` (m).
     fn atmosphere(&self, h: f64) -> AtmosphereSample;
     /// Gravitational acceleration in NED (m/s²) at NED position `p` (m).
@@ -176,6 +181,15 @@ impl StandardEnvironment {
 }
 
 impl Environment for StandardEnvironment {
+    fn altitude_scale(&self) -> f64 {
+        use aeroforge_atmos::isa::{M0, R_STAR, T0};
+        match self.atmosphere {
+            // Hydrostatic pressure scale height at MSL: p/(rho g) = R T / g.
+            AtmosphereModel::Us1976 { .. } => R_STAR * T0 / (M0 * G0),
+            AtmosphereModel::Constant { .. } => 1.0,
+        }
+    }
+
     fn atmosphere(&self, h: f64) -> AtmosphereSample {
         match self.atmosphere {
             AtmosphereModel::Us1976 { delta_t } => us1976_sample(h, delta_t),

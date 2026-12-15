@@ -210,7 +210,7 @@ class DynamicStabilityNode(AnalysisNode):
     """Trim (core Newton solver, all forces incl. drag and thrust) and linear modes."""
 
     type_id = "stability.dynamic"
-    version = "1"
+    version = "2"  # Pressure-height scale for the vertical Jacobian column.
     reads = DYNAMICS_READS
     needs = DYNAMICS_NEEDS
     produces = DynamicStabilityOutput

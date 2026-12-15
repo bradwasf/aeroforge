@@ -312,3 +312,33 @@ fn step_study_reported() {
     println!("step study: {st:?}");
     assert!(st.a_max_rel < 1e-6 && st.b_max_rel < 1e-6 && st.eigenvalue_max_abs < 1e-5);
 }
+
+#[test]
+fn sea_level_altitude_column_matches_hydrostatics() {
+    use aeroforge_atmos::isa::{LAYER_LAPSE, M0, R_STAR, T0};
+    use aeroforge_dynamics::AircraftDynamicsModel;
+
+    // With acceleration derivatives disabled, the fixed-state aerodynamic
+    // force scales with density. Thrust is axial and g is constant. At level
+    // trim, F_aero,z/m = -g cos(theta). At sea level dH/dh = 1 and pD = -h,
+    // so hydrostatics and rho = p/(RT) give d ln rho / d pD = (g/R + L)/T.
+    let mut spec = ga_spec();
+    let ElementSpec::Derivatives { derivatives: d, .. } = &mut spec.elements[0] else {
+        panic!("expected the academic GA derivative element")
+    };
+    d.CL_alphadot = 0.0;
+    d.Cm_alphadot = 0.0;
+    let m = AircraftDynamicsModel::from_spec(spec).unwrap();
+    let env = std_env();
+    let tr = trim(&m, &env, &TrimSpec::straight_level(50.0, 0.0)).unwrap();
+    let lm = linearize(&m, &env, &tr, &LinearizeOptions::default()).unwrap();
+    let exact = -G0 * lm.x0[7].cos() * (G0 * M0 / R_STAR + LAYER_LAPSE[0]) / T0;
+    let error = (lm.a[(5, 2)] / exact - 1.0).abs();
+    println!(
+        "sea-level d(w_dot)/d(pD): {:.12e}, analytic {exact:.12e}, relative error {error:.3e}",
+        lm.a[(5, 2)]
+    );
+    // Leading relative error O(eps^(2/3)) ~ 4e-11 with a pressure-height
+    // scale. Allow 2e-9 for atmosphere evaluation, force sums and trim residual.
+    assert!(error < 2e-9);
+}
