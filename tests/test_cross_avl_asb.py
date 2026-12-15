@@ -185,3 +185,49 @@ def test_tapered_cl_p_failure_is_aerosandbox_discretisation():
     assert abs(asb[2] - avl) <= tol, (asb, avl, tol)
     r = ca.richardson(*asb)
     assert 0.5 <= r["p"] <= 4.0 and abs(r["extrapolated"] - avl) <= tol, (r, avl, tol)
+
+
+def test_vlm_default_on_coordinate_defined_flap_and_elevator():
+    """#265: a hinge encoded in the coordinates is a jump in the camber slope.
+
+    Compare centered differences at the default VLM lattice with explicit AVL
+    controls on the same wing and tail. Use the existing primary-derivative
+    tolerance (cross_aero.CTRL_TOL), without a discretisation allowance.
+    """
+    import aerosandbox as asb
+    from aero_canonical import _doc
+
+    from aeroforge.model import load_aircraft
+    from aeroforge.solvers import default_registry, execute
+    from aeroforge.solvers.aero._asb import FlightCondition
+
+    def model(moving=None, degrees=0.0):
+        sections = {"base": {"naca": "0012"}}
+        if moving:
+            af = asb.Airfoil("naca0012").add_control_surface(deflection=degrees, hinge_point_x=0.75)
+            sections["bent"] = {"coordinates": af.coordinates.tolist()}
+        wings = {}
+        for name, role, control, x, z, span, chord in (
+            ("wing", "main_wing", "flap", 0., 0., 8., 1.),
+            ("tail", "horizontal_tail", "elevator", 4., 0.3, 3., 0.6),
+        ):
+            foil = "bent" if moving == control else "base"
+            wings[name] = {"role": role, "symmetric": True, "sections": [
+                {"leading_edge": [x, y, z], "chord": chord, "airfoil": foil}
+                for y in (0., span / 2)]}
+            if moving is None:
+                wings[name]["control_surfaces"] = {control: {
+                    "kind": control, "chord_fraction": 0.25, "eta_start": 0., "eta_end": 1.,
+                    "deflection_min": 0. if control == "flap" else -0.4, "deflection_max": 0.4}}
+        ref = {"area": 8., "span": 8., "chord": 1., "moment_reference": [0.25, 0., 0.]}
+        return load_aircraft(_doc("coordinate hinges", wings, sections, ref))
+
+    conditions = [FlightCondition(velocity=30., alpha=math.radians(2.))]
+    avl = execute(AvlAdapter(), model(), {
+        "conditions": conditions, "mach": 0., "derivatives": True, "convergence": False,
+        "strips": False, "hinge_moments": False, "options": {"nchord": 32, "nspan": 24}})
+    vlm = default_registry().get("asb.vlm")
+    for control, coefficient in (("flap", "CL"), ("elevator", "Cm")):
+        plus, minus = [execute(vlm, model(control, d), {"conditions": conditions}) for d in (2., -2.)]
+        slope = (plus[coefficient][0] - minus[coefficient][0]) / math.radians(4.)
+        assert slope == pytest.approx(avl[f"{coefficient}_delta_{control}"][0], rel=ca.CTRL_TOL)
