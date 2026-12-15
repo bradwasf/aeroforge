@@ -5,6 +5,9 @@ share the same aircraft, flight state, control commands and CG. Use AVL's multil
 study wherever the strip counts divide by four. Otherwise show direct
 changes only and report the convergence indicator as unavailable. Body-axis flags are propagated to every rotated
 quantity that uses them. A lack of flags does not bound numerical error.
+Use --directional with the revised example for independent three-level
+checks of the final derivatives. This exits with status 1 for unresolved
+indicators even when the direct mesh changes are small.
 """
 
 from __future__ import annotations
@@ -202,11 +205,56 @@ def _verify(summary: dict[str, Any], base: dict[str, Any]) -> float:
     return max(abs(x - y) for x, y in pairs.values())
 
 
-def main() -> None:
+def _directional(summary: dict[str, Any], meshes: list[dict[str, Any]]) -> bool:
+    """Check each axis at two scales and sum changes without cancellation."""
+    import numpy as np
+
+    from aeroforge.solvers.aero.avl import CONVERGENCE_DEFAULTS as cfg
+    from aeroforge.solvers.aero.avl import lattice_error
+
+    base, intermediate_c, intermediate_s, double_c, double_s = meshes
+    labels = list(base["values"])
+
+    def values(mesh: dict[str, Any]) -> np.ndarray:
+        return np.array([mesh["values"][key]["value"] for key in labels])
+
+    x = values(base)
+    tol = np.maximum(cfg["rel_tol"] * abs(x), cfg["abs_floor"])
+    # Each call changes only chord count or all span counts together.
+    quarter = (values(_run(summary, 4, 44)), values(_run(summary, 16, 11)))
+    half = (values(_run(summary, 8, 44)), values(_run(summary, 16, 22)))
+    double = (values(double_c), values(double_s))
+    middle = abs(values(intermediate_c) - x) + abs(values(intermediate_s) - x)
+    change = sum(abs(v - x) for v in double)
+    coarse = sum(lattice_error(q, h, x, tol)[0] for q, h in zip(quarter, half, strict=True))
+    # The second indicator is for the *doubled* grid. Transfer it back
+    # to the reported grid by adding the observed change on each axis.
+    finer = change + sum(lattice_error(h, x, d, tol)[0] for h, d in zip(half, double, strict=True))
+    passed = True
+    for name, error in (
+        ("1.5x change", middle),
+        ("2x change", change),
+        ("quarter/half/base", coarse),
+        ("half/base/double", finer),
+    ):
+        ok = np.isfinite(error) & (error <= tol)
+        failed = [label for label, good in zip(labels, ok, strict=True) if not good]
+        passed &= not failed
+        finite = (error / tol)[np.isfinite(error)]
+        maximum = f"{finite.max():.5g}" if finite.size else "none"
+        print(
+            f"{name}: {ok.sum()}/{len(labels)}, max finite fraction {maximum}, "
+            f"unresolved or over limit: {', '.join(failed) or 'none'}"
+        )
+    return passed
+
+
+def main() -> int:
     """Report fixed-trim sensitivity of stability-axis derivatives, SI units."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path, help="Navion summary.json")
     parser.add_argument("--json", type=Path, help="write all results and body-axis flags")
+    parser.add_argument("--directional", action="store_true", help="require separate axis checks")
     args = parser.parse_args()
     summary = json.loads(args.summary.read_text())
     grids = GRIDS
@@ -214,6 +262,8 @@ def main() -> None:
         # Two half-wings plus three tail halves. At 2× in either
         # direction this is 2*16*(2*44 + 3*20) = 4736 vortices.
         grids = ((16, 44), (24, 44), (16, 66), (32, 44), (16, 88))
+    elif args.directional:
+        parser.error("--directional requires the revised roll-yaw configuration")
     base = _run(summary, *grids[0])
     error = _verify(summary, base)
     print(
@@ -248,7 +298,10 @@ def main() -> None:
         args.json.write_text(
             json.dumps(meshes, allow_nan=False, indent=2, ensure_ascii=False) + "\n"
         )
+    if args.directional and not _directional(summary, meshes):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

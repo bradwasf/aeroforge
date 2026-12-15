@@ -112,6 +112,37 @@ indicator still reports unconverged quantities, including on coarse
 lattices. The 66/30 counts cannot be quartered, so that run contributes
 only direct changes. This does not certify convergence of the full sweep.
 
+Repeating the same five grids with `--unassisted` gave 16/17 derivatives
+in band on every grid. Cn_δa ranged from +0.0089124 to +0.0089481 per
+radian. All 17 direct changes remained within the numerical tolerance.
+The aileron-yaw discrepancy persists across the tested refinements.
+
+### Directional checks of the final derivatives
+
+For each derivative, add the **absolute** changes from separate chord and
+span refinements at the same factor. Apply the same tolerance to this sum.
+Separately evaluate the existing AVL `lattice_error` function in each
+direction and add its two estimates. A missing order estimate that leaves
+the error indeterminate fails the check. For the last row the estimator
+targets the doubled mesh, so add both absolute changes back to estimate
+the error at the base mesh. Keep the trim and all corrections fixed.
+
+| Test on the assisted case | Within limit | Largest finite fraction of limit |
+|---|---:|---:|
+| 1.5× changes added | 17/17 | 0.22706 |
+| 2× changes added | 17/17 | 0.35268 |
+| Quarter, half and base counts | 14/17 | 0.83375 |
+| Half, base and doubled counts | 9/17 | 0.76743 |
+
+The first sequence left CL_α, Cn_p and Cl_δa unresolved. The second left
+CL_α, Cm_δe, Cl_p, Cl_r, Cl_δa, Cn_δa, CY_δr and Cn_δr unresolved.
+All failures were indeterminate estimates. For example, on the second
+sequence CL_α had observed orders −0.447 chordwise and −1.433 spanwise.
+The changes are small but increase in magnitude. Neither the direct
+checks nor the final-quantity estimates override AVL's input warnings.
+
+### Cache behaviour
+
 The 4.3 ft tail-root edit reran the ten dependent nodes and reused mass
 and propulsion. [The regression tests](../../tests/test_m2_navion_slice.py)
 compare the edited outputs with an empty cache. [Settings checks](../../tests/test_navion_invalidation.py)
@@ -131,3 +162,7 @@ python validation/scripts/navion_refinement.py runs/assisted/summary.json --json
 python validation/scripts/navion_yaw_sensitivity.py runs/assisted/summary.json runs/refinement.json
 python validation/scripts/navion_comparison.py runs/base/summary.json runs/assisted/summary.json runs/unassisted/summary.json --out runs/comparison.html
 ```
+
+To require both three-level estimates as well, append `--directional` to
+the refinement command. It reports all unresolved derivatives and returns
+status 1 on this case.
