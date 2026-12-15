@@ -159,8 +159,9 @@ class KeepAliveClient:
             while b"\r\n\r\n" not in self._buf:
                 self._buf += self._recv()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            retry = reused and not self._buf
             self.close()
-            if reused and not self._buf:  # an idle connection the server had already closed
+            if retry:  # an idle connection the server had already closed
                 return self.request(method, target, headers, body)
             raise
         head, _, self._buf = self._buf.partition(b"\r\n\r\n")
@@ -179,6 +180,22 @@ class KeepAliveClient:
         if hdrs.get("connection", "").lower() == "close":
             self.close()
         return status, hdrs, out
+
+
+def test_keep_alive_does_not_retry_a_partial_response(monkeypatch):
+    from unittest.mock import Mock
+
+    conn = Mock()
+    conn.recv.side_effect = [b"HTTP/1.1 200 OK\r\n", b""]
+    reconnect = Mock(side_effect=AssertionError("retried a partial response"))
+    monkeypatch.setattr(socket, "create_connection", reconnect)
+    with KeepAliveClient(0) as client:
+        client._s = conn
+        with pytest.raises(ConnectionResetError):
+            client.request("GET", "/")
+        conn.close.assert_called_once()
+        reconnect.assert_not_called()
+
 
 
 class Server:
