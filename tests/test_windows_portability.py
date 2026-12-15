@@ -334,6 +334,10 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
     class ArmedJob(FakeJob):
         armed_at: float | None = None
 
+        def assign(self, proc):
+            super().assign(proc)
+            self.assigned_at = time.monotonic()
+
         def set_job_cpu_limit(self, seconds: float) -> None:
             if self.armed_at is None:
                 self.armed_at = time.monotonic()
@@ -356,10 +360,11 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
     eng, events = _engine(spec)
     rep = eng.run({})
     finished = time.monotonic()
-    # Child import and graph preparation happen before the CPU baseline (#279).
-    # Keep the 20 s limit from the first arming, when the fake usage jumps to 50 s.
+    # Arming follows the start message or the 10 s spawn grace (#279).
+    # Bound that wait separately from the response to the 50 s usage jump.
     (job,) = jobs
-    assert job.armed_at is not None and finished - job.armed_at < 20
+    assert job.armed_at is not None and job.armed_at - job.assigned_at < 20
+    assert finished - job.armed_at < 20
     err = rep.records["burn"].error
     assert err is not None and err.type == "ResourceLimitExceeded", err
     lim = next(e for e in events if e.kind == "failed").detail["limit"]
