@@ -2,8 +2,8 @@
  "solver": "asb.vlm",
  "solver_version": "4.2.10",
  "run": {
-  "date_utc": "2026-12-15T02:43:37Z",
-  "git_sha": "5405cc64f4058c1bca838a0903d7f039787de2ce",
+  "date_utc": "2026-12-15T07:09:48Z",
+  "git_sha": "c9135c272891153302a67cdf8a7ea030d0ba5d94",
   "python": "3.13.7",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
@@ -32,7 +32,7 @@
    },
    {
     "case": "suit1972.navion.flight-derivatives",
-    "reason": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed there with page references)."
+    "reason": "The Navion example runs at Teper\u2019s flight condition. Suit used a different speed and body axes, and the test CG is uncertain. These flight estimates inform the comparison bands in validation/reports/avl-corrections.md. The transcriptions and page references are in data/reference/navion/source-data.json."
    }
   ]
  },
