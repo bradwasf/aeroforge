@@ -214,7 +214,10 @@ def test_coefficients_agree_with_aerosandbox_own_keys(aid, airplane):
     from aeroforge.solvers.aero._asb import FlightCondition, Reference, op_point, shift_airplane
 
     fc = FlightCondition(velocity=40, alpha=R(5), beta=R(6))
-    out = run(aid, airplane, [fc], options=FAST[aid])
+    # asb.vlm with AeroSandbox's own panel-normal rule, so that both paths solve one lattice
+    # (the adapter's default camber_normals='collocation' turns the normals, adapter v7)
+    opts = {**FAST[aid], **({"camber_normals": "panel_mean"} if aid == "asb.vlm" else {})}
+    out = run(aid, airplane, [fc], options=opts)
     ap0 = shift_airplane(airplane, Reference.from_airplane(airplane))
     cls = {"asb.vlm": asb.VortexLatticeMethod, "asb.aerobuildup": asb.AeroBuildup,
            "asb.liftingline": asb.LiftingLine}[aid]

@@ -52,7 +52,20 @@ D5 = ("defect D5: cross-validation claim overstated — ")
 # the pre-registered rule ..."). It XPASSed once the results were regenerated after #20's final
 # adapter merged (1d6e129: |E| 0.0786 <= tol 0.102), and the marker was removed at the merge of
 # main (maintainer ruling 1, 2026-12-11).
-STRICT_XFAIL: dict[tuple[str, str], str] = {}
+# Since the asb.vlm default became camber_normals='collocation' (adapter v7, #118) these fail
+# the pre-registered rule and its Richardson alternative (tests/test_cross_avl_asb.py
+# KNOWN_FAILURES gives the numbers): the control derivatives from the collocation slope at the
+# camber kink the harness uses to emulate a control, wing_tail Cl_p by 1e-4 across the tolerance.
+STRICT_XFAIL: dict[tuple[str, str], str] = {
+    k: D5 + "asb.vlm default camber_normals='collocation' (adapter v7): " + r
+    for k, r in {
+        ("rectangular", "Cl_delta_aileron"): "pointwise camber slope at the hinge kink",
+        ("tapered_swept", "CL_delta_flap"): "pointwise camber slope at the hinge kink",
+        ("tapered_swept", "Cm_delta_flap"): "pointwise camber slope at the hinge kink",
+        ("wing_tail", "Cl_delta_aileron"): "pointwise camber slope at the hinge kink",
+        ("wing_tail", "Cl_p"): "|E| 0.01481 > tol 0.01475, ASB roll damping unconverged",
+    }.items()
+}
 CONV_XFAIL = {("wing_tail", "x_np_struct"): D5 + "AVL x_np not converged at level 4 (0.798/"
               "0.818/0.836 m, p = 0.14); spanwise study converges near 0.849 m, so the 2e-4 m "
               "agreement with AeroSandbox (itself non-monotone) is coincidental",

@@ -573,7 +573,10 @@ differs slightly from the analytic mean line of a NACA section.
 * an airfoil whose coordinates are exactly AeroSandbox's 4-digit generator output for its name
   (`asb.Airfoil("naca2412")`, which is what `translate` builds for a NACA model airfoil) uses
   the generator's analytic mean line, the curve the coordinates were built from and the one
-  AVL's `NACA` keyword uses;
+  AVL's `NACA` keyword uses. So does its mirror about the chord line, which `translate` builds
+  for a surface toward −y (`<name>~flipped`), with the mean line negated. Before adapter v7
+  such a section fell to the rule below, and collocation gave a −y wing 0.4 % more CL than its
+  +y image;
 * every other airfoil (coordinates, NACA 5-digit from AeroSandbox's database, the blended
   sections AeroSandbox interpolates between different airfoils) uses the mean of its two
   surfaces at equal x, the camber AeroSandbox meshes, with each surface a cubic spline in
@@ -660,6 +663,23 @@ Measured:
   warm-up and seven interleaved runs each. The median was 2.420 s with the old default and
   2.265 s with collocation (×0.936; an earlier run on a loaded machine gave 2.267 s and
   2.309 s, ×1.018). Pass.
+
+**Found after the switch: camber kinks.** The criterion covers smooth camber lines. On a
+camber line with a slope discontinuity, collocation is first order with a sign that depends on
+where the kink falls: it samples the slope at one point per panel, so the panel containing the
+kink takes all or none of the jump, where `"panel_mean"` averages it. The AVL ↔ AeroSandbox
+cross-validation (validation/results/cross-validation-aero.json, regenerated) emulates a
+control deflection as such a kink at the hinge. Four control derivatives that passed under
+`"panel_mean"` now fail its pre-registered rule:
+* rectangular Cl_δa: −0.373 against AVL −0.325 (panel_mean −0.334);
+* tapered CL_δf: 1.412 against 1.229 (1.249);
+* tapered Cm_δf: −0.065 against −0.088 (−0.090);
+* wing + tail Cl_δa: −0.394 against −0.338 (−0.355).
+
+Wing + tail Cl_p moves by 1e-4 across its tolerance. These are strict xfails in
+tests/test_cross_avl_asb.py with every level's value. The asb.vlm adapter itself rejects
+control deflections, so the kink arises only from airfoil coordinates that carry one. For such
+a section, `camber_normals = "panel_mean"` is the better rule.
 
 
 ## Low-aspect-ratio, V-surface, junction and near-plane flags

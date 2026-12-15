@@ -28,10 +28,13 @@ VLM_REFINED = {"spanwise_resolution": 10, "chordwise_resolution": 40}
 
 
 @functools.cache
-def _vlm(case_id: str, chordwise: int | None) -> tuple[dict[str, float], list[str]]:
+def _vlm(case_id: str, chordwise: int | None,
+         normals: str | None = None) -> tuple[dict[str, float], list[str]]:
     case = next(c for c in CASES if c["id"] == case_id)
     opts = None if chordwise is None else {"spanwise_resolution": 10,
                                            "chordwise_resolution": chordwise}
+    if normals is not None:
+        opts = {**(opts or {}), "camber_normals": normals}
     o = vc.wing_run("asb.vlm", case, vc.FIT_ALPHAS, opts)
     q = vc.wing_quantities(vc.FIT_ALPHAS, o["CL"], o["Cm"])
     return q, [f.code for f in o.flags]
@@ -66,11 +69,14 @@ def test_seven_tn1270_wings_are_scored():
 
 # ---- asb.vlm ----------------------------------------------------------------------------------
 
-#: Default-lattice α_L0 (10 chordwise panels): known chordwise camber-discretisation error
-#: (issue #118). Flagged per result (asb.vlm_camber_discretisation), checked below.
+#: Default-lattice α_L0 (10 chordwise panels). Under AeroSandbox's camber_normals='panel_mean'
+#: (the default before adapter v7) it was outside 0.5° on 6/7 wings from the first-order
+#: chordwise camber error (#118); with the default 'collocation' it is outside on one wing,
+#: and that error is not discretisation (checked below).
 VLM_DEFAULT_XFAIL = {
-    "alpha_L0": "asb.vlm default lattice (10 chordwise panels): alpha_L0 outside 0.5 deg on most "
-                "TN 1270 wings; first-order chordwise camber error (issue #118)",
+    "alpha_L0": "asb.vlm default lattice (10 chordwise panels, camber_normals='collocation'): "
+                "alpha_L0 within 0.5 deg on 6/7 TN 1270 wings (2.5-8-44.16 +0.537 deg; 40 "
+                "panels +0.534 deg)",
 }
 
 
@@ -83,14 +89,15 @@ def test_vlm_default_lattice_vs_tn1270(quantity, request):
     _assert_all_within(_table(pred, quantity))
 
 
-#: With 40 chordwise panels α_L0 is still outside 0.5° on 2.5-8-44.16 (+0.63°) and
-#: 3.5-10-44.18.4 (+0.53°). The remaining error follows the unstated twist distribution: the
-#: scorer and the canonical model use twist linear in span, AVL's two-section loft a smaller
-#: effective washout; on the linear-twist geometry AVL gives the same α_L0 shift.
+#: With 40 chordwise panels α_L0 is still outside 0.5° on 2.5-8-44.16 (+0.534° with the default
+#: collocation normals; +0.63° and 3.5-10-44.18.4 +0.53° with panel_mean, adapter v6). The
+#: remaining error follows the unstated twist distribution: the scorer and the canonical model
+#: use twist linear in span, AVL's two-section loft a smaller effective washout; on the
+#: linear-twist geometry AVL gives the same α_L0 shift.
 VLM_C40_XFAIL = {
-    "alpha_L0": "asb.vlm chordwise 40: alpha_L0 within 0.5 deg on 5/7 TN 1270 wings (2.5-8-44.16 "
-                "+0.63, 3.5-10-44.18.4 +0.53 deg) with twist linear in span; TN 1270 does not "
-                "state the twist distribution (canonical path: +0.64, +0.54 deg)",
+    "alpha_L0": "asb.vlm chordwise 40: alpha_L0 within 0.5 deg on 6/7 TN 1270 wings (2.5-8-44.16 "
+                "+0.534 deg) with twist linear in span; TN 1270 does not state the twist "
+                "distribution",
 }
 
 
@@ -123,16 +130,35 @@ def test_vlm_chordwise_40_canonical_model_vs_tn1270(quantity, request):
 
 
 @pytest.mark.oracle
-def test_vlm_default_lattice_flags_the_camber_error_where_alpha_l0_fails():
-    """A default-lattice α_L0 outside tolerance must not be silent: the run carries the
-    adapter's camber-discretisation flag."""
+def test_vlm_panel_mean_flags_the_camber_error_where_alpha_l0_fails():
+    """Under camber_normals='panel_mean' (AeroSandbox's rule) a default-lattice α_L0 outside
+    tolerance must not be silent: the run carries the adapter's camber-discretisation flag."""
     silent = []
     for c in CASES:
-        q, flags = _vlm(c["id"], None)
+        q, flags = _vlm(c["id"], None, "panel_mean")
         ok, err, _ = vc.within("alpha_L0", q["alpha_L0"], vc.tn1270_measured(c)["alpha_L0"])
         if not ok and "asb.vlm_camber_discretisation" not in flags:
             silent.append((c["id"], round(err, 3), flags))
     assert not silent, silent
+
+
+@pytest.mark.oracle
+@pytest.mark.slow
+def test_vlm_default_lattice_alpha_l0_failures_are_not_discretisation():
+    """With the default camber_normals='collocation' (adapter v7) a default-lattice α_L0
+    outside tolerance carries no camber flag, and it must not be a discretisation error:
+    refining 10 → 40 chordwise panels moves it by less than 0.05° (measured 0.003° on
+    2.5-8-44.16, the one wing outside)."""
+    moved = []
+    for c in CASES:
+        q, flags = _vlm(c["id"], None)
+        ok, err, _ = vc.within("alpha_L0", q["alpha_L0"], vc.tn1270_measured(c)["alpha_L0"])
+        assert "asb.vlm_camber_discretisation" not in flags, (c["id"], flags)
+        if not ok:
+            d = _vlm(c["id"], VLM_REFINED["chordwise_resolution"])[0]["alpha_L0"] - q["alpha_L0"]
+            if abs(d) >= 0.05:
+                moved.append((c["id"], round(err, 3), round(d, 4)))
+    assert not moved, moved
 
 
 # ---- asb.aerobuildup / asb.liftingline ---------------------------------------------------------
