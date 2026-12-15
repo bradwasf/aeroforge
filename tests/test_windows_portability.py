@@ -244,7 +244,7 @@ def test_end_job_terminates_and_waits_until_the_job_is_empty():
 
 def test_end_job_gives_up_at_the_deadline_or_when_the_count_is_unreadable():
     clock, sleep = _fake_clock()
-    assert not L.end_job(EndingJob([1]), 1.0, poll_s=0.25, clock=clock, sleep=sleep)
+    assert not L.end_job(EndingJob([1]), 1.0, poll_s=0.3, clock=clock, sleep=sleep)
     assert clock() == pytest.approx(1.0)
     clock, sleep = _fake_clock()
     assert not L.end_job(EndingJob([None]), 1.0, clock=clock, sleep=sleep)

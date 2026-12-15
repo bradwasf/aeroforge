@@ -27,7 +27,6 @@ from ai_fakes import alive, describe_process, wait_gone
 
 import aeroforge.ai.procs as procs_mod
 from aeroforge.ai.procs import AgentProcess
-from aeroforge.portable.procs import process_alive
 
 
 class Tree:
@@ -91,17 +90,43 @@ def _await_child(t: Tree, marker: Path, then_exit: bool = False) -> Tree:
 
 
 def _still_running(pids: list[int]) -> list[str]:
-    import psutil
+    return [describe_process(pid) for pid in pids if alive(pid)]
 
-    out = []
-    for pid in pids:
-        if process_alive(pid):
-            try:
-                pr = psutil.Process(pid)
-                out.append(f"{pid} ({pr.name()}, {pr.status()})")
-            except psutil.Error as e:
-                out.append(f"{pid} ({type(e).__name__})")
-    return out
+
+@pytest.mark.parametrize("fail_at", [1, 2])
+def test_failed_reader_start_cleans_up_unregistered_agent(tmp_path, monkeypatch, fail_at):
+    real_start = threading.Thread.start
+    launched = []
+    real_popen = subprocess.Popen
+
+    def capture(*args, **kwargs):
+        proc = real_popen(*args, **kwargs)
+        launched.append(proc)
+        return proc
+
+    count = 0
+
+    def start(thread):
+        nonlocal count
+        count += 1
+        if count == fail_at:
+            raise RuntimeError("reader start failed")
+        return real_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    monkeypatch.setattr(subprocess, "Popen", capture)
+    try:
+        with pytest.raises(RuntimeError, match="reader start failed"):
+            AgentProcess([sys.executable, "-c", "import time; time.sleep(60)"],
+                         env=dict(os.environ), cwd=str(tmp_path))
+        proc = launched[0]
+        assert proc.poll() is not None
+        assert all(stream.closed for stream in (proc.stdin, proc.stdout, proc.stderr))
+    finally:
+        for proc in launched:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(10)
 
 
 def test_kill_tree_returns_once_the_whole_tree_has_exited(tmp_path):
@@ -188,7 +213,7 @@ def test_windows_job_retains_child_after_launcher_chain_exits(tmp_path):
     t = _tree_agent(tmp_path, then_exit=True)
     try:
         t.p.proc.wait(60)
-        assert process_alive(t.pids[1])
+        assert alive(t.pids[1])
         assert t.p._job.active_processes() >= 1
         t.p.kill_tree()
         assert _still_running(t.pids) == []

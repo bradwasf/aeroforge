@@ -113,12 +113,6 @@ class AgentProcess:
         kw: dict[str, Any] = dict(env=dict(env), cwd=cwd,
                                   stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self._job: WinJob | None = None
-        if os.name == "nt":
-            self.proc, self._job = _start_windows_agent(argv, **kw)
-        else:
-            self.proc = subprocess.Popen(argv, start_new_session=True, **kw)
-        self.pid = self.proc.pid
         self._stderr = bytearray()
         self._killed = False
         self._lock = threading.Lock()
@@ -126,8 +120,25 @@ class AgentProcess:
         self._stderr_settled = False
         self._out: queue.Queue[bytes | None] = queue.Queue()
         self._stderr_thread = threading.Thread(target=self._drain_stderr, daemon=True)
-        self._stderr_thread.start()
-        threading.Thread(target=self._read_stdout, daemon=True).start()
+        stdout_thread = threading.Thread(target=self._read_stdout, daemon=True)
+        self._job: WinJob | None = None
+        if os.name == "nt":
+            self.proc, self._job = _start_windows_agent(argv, **kw)
+        else:
+            self.proc = subprocess.Popen(argv, start_new_session=True, **kw)
+        self.pid = self.proc.pid
+        try:
+            self._stderr_thread.start()
+            stdout_thread.start()
+        except BaseException:
+            # The caller cannot register a half-constructed agent for cleanup.
+            # A running reader also keeps self alive, so finalization is too late.
+            self.kill_tree()
+            for stream in (self.proc.stdout, self.proc.stderr):
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
+            raise
 
     def _read_stdout(self) -> None:
         assert self.proc.stdout is not None
@@ -150,7 +161,8 @@ class AgentProcess:
         """Once the agent has exited, wait (bounded) until its stderr has been read."""
         if self._stderr_settled or self.proc.poll() is None:
             return
-        self._stderr_thread.join(self.STDERR_SETTLE_S)
+        if self._stderr_thread.ident is not None:
+            self._stderr_thread.join(self.STDERR_SETTLE_S)
         self._stderr_settled = True
 
     @property

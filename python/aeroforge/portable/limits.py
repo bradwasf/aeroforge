@@ -854,9 +854,10 @@ def end_job(job: Any, timeout: float, *, poll_s: float = 0.02,
         n = job.active_processes()
         if n == 0:
             return True
-        if n is None or clock() >= deadline:
+        remaining = deadline - clock()
+        if n is None or remaining <= 0:
             return False
-        sleep(poll_s)
+        sleep(min(poll_s, remaining))
 
 
 def job_cpu_exceeded(job: Any, exitcode: int | None) -> bool:
