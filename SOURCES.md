@@ -459,6 +459,14 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   not re-read. The model is a first-order estimate, not a bound. With the exact-arithmetic
   margin path (at most 20 states), this model is used only for loops of more than 20 states, whose results are flagged `unverified`.
   Below that, `evaluate_with_error` returns the actual error against an exact evaluation.
+- [BAREISS1968] E. H. Bareiss, "Sylvester's identity and multistep integer-preserving Gaussian
+  elimination", *Mathematics of Computation* 22(103), 565–578, 1968,
+  doi:10.1090/S0025-5718-1968-0226829-0. — Used for: the fraction-free (one-step) elimination in
+  `frequency._exact_column`, in which every division by the previous pivot is exact. —
+  Bibliographic fields checked against the Crossref DOI record. Paper not re-read.
+  Exactness is asserted at run time (an inexact division
+  raises), and the results are compared with an independent rational Gauss–Jordan solve in
+  tests/test_frequency_extreme_range.py and tests/test_frequency_componentwise.py.
 - [BERKOWITZ1984] S. J. Berkowitz, "On computing the determinant in small parallel time using a
   small number of processors", *Information Processing Letters* 18(3), 147–150, 1984,
   doi:10.1016/0020-0190(84)90018-8. — Used for: the division-free characteristic-polynomial

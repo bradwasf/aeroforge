@@ -508,7 +508,9 @@ class Margins:
         ``|PM|`` within ``PM_TIE_DEG`` of the smallest are ties, resolved to the lowest
         crossover frequency.
     omega_gc, omega_pc : float
-        Gain- / phase-crossover frequencies of those margins, rad/s (``nan`` if none).
+        Gain- / phase-crossover frequencies of those margins, rad/s (``nan`` if none;
+        ``omega_pc = inf`` for the crossing at ``w = inf`` of a continuous loop with
+        ``D = L(inf) < 0``, GM ``-1/D``).
     delay_margin : float
         ``min_i (PM_i mod 360 deg) / w_gc,i`` in s (0 if the closed loop is unstable).
     ms, mt : float
@@ -614,8 +616,8 @@ def crossovers(L: ct.LTI, n_grid: int = 20000) -> Crossovers:
     Larger loops: the floating-point search of :mod:`aeroforge.control.frequency` (log grid
     bounded by the loop gain, pencil seeds, resonance refinement, Brent polishing of sign
     changes resolved against an error estimate), flagged ``unverified``. ``n_grid`` is the size
-    of its base log grid. ``w = 0`` and (discrete) the Nyquist frequency are checked for real
-    negative ``L``; poles of ``L`` on the stability boundary are excluded (contour indentation).
+    of its base log grid. ``w = 0``, (discrete) the Nyquist frequency and (continuous)
+    ``w = inf``, where ``L = D``, are checked for real negative ``L``; poles of ``L`` on the stability boundary are excluded (contour indentation).
 
     Emits :class:`aeroforge.control.frequency.NumericalConditioningWarning` for every flag.
     """
@@ -853,6 +855,42 @@ def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray
     return float(np.linalg.norm(sum(terms)) / max(den, np.finfo(float).tiny))
 
 
+def _residual_rounding(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray,
+                       P: np.ndarray, N: np.ndarray, K: np.ndarray, discrete: bool) -> float:
+    """Estimate the rounding scale of a Riccati residual (absolute Frobenius norm).
+
+    Use the matrix-product error model (Higham 2002, eq. 3.13) with absolute
+    factors before summation, including formation of W and, for DARE, G.
+    Linearising G K = W' gives dK = inv(G) (dW' - dG K). Account separately
+    for rounding in the solve via m u cond(G). This is a stopping heuristic:
+    higher orders, pivot growth and rounding of the normalisation are omitted.
+    """
+    n, m = B.shape
+    u = np.finfo(float).eps / 2
+    aA, aB, aP = np.abs(A), np.abs(B), np.abs(P)
+    if discrete:
+        W = A.T @ P @ B + N
+        G = R + B.T @ P @ B
+        w_scale = aA.T @ aP @ aB + np.abs(N)
+        g_scale = np.abs(R) + aB.T @ aP @ aB
+        M = aA.T @ aP @ aA + aP
+    else:
+        W = P @ B + N
+        G = R
+        w_scale = aP @ aB + np.abs(N)
+        g_scale = np.zeros_like(R)  # G is an input
+        M = aA.T @ aP + aP @ aA
+    k = 2 * n + m + 3
+    gamma = k * u / (1.0 - k * u)
+    nrm = np.linalg.norm
+    s = np.linalg.svd(G, compute_uv=False)
+    if not s.size or s[-1] == 0:
+        return float("inf")
+    gain_error = (gamma * (nrm(w_scale) + nrm(g_scale) * nrm(K))
+                  + m * u * s[0] * nrm(K)) / s[-1]
+    return float(gamma * nrm(M + w_scale @ np.abs(K) + np.abs(Q)) + nrm(W) * gain_error)
+
+
 def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
                 N: np.ndarray, discrete: bool, max_steps: int = 4) -> tuple[np.ndarray, int]:
     """Newton refinement in defect-correction form (Kleinman 1968 / Hewer 1971).
@@ -860,17 +898,28 @@ def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: n
     With ``K`` from the current ``P`` and ``Ac = A - B K``, the correction ``Delta`` solves
     ``Ac' Delta + Delta Ac = -res`` (continuous) or ``Ac' Delta Ac - Delta = -res``
     (discrete), where ``res`` is the Riccati residual at ``P``; this is one Newton step on
-    the Riccati map, whose Frechet derivative is that Lyapunov/Stein operator. A step is
-    accepted only if it lowers the scaled residual; iteration stops otherwise.
+    the Riccati map, whose Frechet derivative is that Lyapunov/Stein operator.
+
+    A step is accepted only if it lowers the scaled residual by more than the estimated rounding error
+    of the two computed residuals (:func:`_residual_rounding`): ``e(P + Delta) +
+    tau(P + Delta) < e(P) - tau(P)``, otherwise iteration stops. Near this scale a
+    decrease could be rounding noise. Accepting it can move ``P`` away from the solution by the rounding noise
+    divided by the smallest singular value of the Lyapunov operator (CAREX 2.4 with
+    eps = 1e-7: the forward error grew from 5.4e-11 to 1.0e-9, issue #181).
     """
     import scipy.linalg as sla
 
-    def be(X: np.ndarray) -> float:
-        t, _ = _are_terms(A, B, Q, R, X, N, discrete)
-        return float(np.linalg.norm(sum(t)) / max(sum(np.linalg.norm(x) for x in t), 1e-300))
+    def be(X: np.ndarray) -> tuple[float, float]:
+        t, K = _are_terms(A, B, Q, R, X, N, discrete)
+        den = max(sum(float(np.linalg.norm(x)) for x in t), 1e-300)
+        return (float(np.linalg.norm(sum(t))) / den,
+                _residual_rounding(A, B, Q, R, X, N, K, discrete) / den)
 
-    best, best_be, steps = P, be(P), 0
+    best, steps = P, 0
+    best_be, best_tau = be(P)
     for _ in range(max_steps):
+        if not best_be > best_tau:
+            break  # residual at its rounding level: no decrease can be certain
         terms, K = _are_terms(A, B, Q, R, best, N, discrete)
         res = sum(terms)
         Ac = A - B @ K
@@ -883,10 +932,10 @@ def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: n
             break
         cand = best + delta
         cand = 0.5 * (cand + cand.T)
-        e = be(cand)
-        if not e < best_be:
+        e, tau = be(cand)
+        if not e + tau < best_be - best_tau:
             break
-        best, best_be, steps = cand, e, steps + 1
+        best, best_be, best_tau, steps = cand, e, tau, steps + 1
     return best, steps
 
 
@@ -895,7 +944,8 @@ def lqr(model: LinearModel, Q: np.ndarray, R: np.ndarray,
     """LQR via python-control ``lqr`` (continuous) or ``dlqr`` (discrete), Newton-refined.
 
     python-control's Schur-method solution is refined by Newton steps in defect-correction
-    form (:func:`_refine_are`) while the scaled residual (:func:`are_residual`) decreases;
+    form (:func:`_refine_are`) while the scaled residual (:func:`are_residual`) decreases by
+    more than its estimated rounding error.
     ``K`` and the closed-loop poles are recomputed from the refined ``P``. On the
     ill-conditioned altitude-weighted CARE (cond P ~ 1e8) this lowers
     the scaled residual from 1.7e-7 to ~1e-12 and the forward error from 1.05e-7 to 5.5e-15

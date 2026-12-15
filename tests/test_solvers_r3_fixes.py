@@ -131,8 +131,8 @@ def test_n2_versions_are_reported_in_run_settings():
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
     from aeroforge.solvers.aero.translate import TRANSLATION_VERSION
 
-    # adapter v4 (round 6), v5 (#81), v6 and v7 (#118), v8 (#275); translation #46: v4, #81
-    # (hinge-axis deflection): v5
+    # adapter v4 (round 6), v5 (#81), v6 (#118), v8 (#275); translation #46: v4, #81 (hinge-axis
+    # deflection): v5
     assert ADAPTER_VERSION == 8 and TRANSLATION_VERSION == 5
     out = _native("asb.vlm", _native_wing(), [0.3, 0, 0],
                   options={"spanwise_resolution": 4, "chordwise_resolution": 4})
@@ -478,9 +478,7 @@ def test_d12_ill_conditioned_lattice_is_flagged(monkeypatch):
 def test_d12_canonical_wing_converges_and_is_well_conditioned():
     """The verifier's D12 wing (canonical model, unfolded tip to tip by N3) converges
     monotonically with shrinking steps under n × n refinement and is never ill-conditioned.
-    Before (717f4bf, re-measured): CL 0.329 / 628.7 / 8844 at n = 16 / 26 / 32, no warning.
-    With the default camber_normals='collocation' (adapter v7) the sequence falls (0.33139 /
-    0.33032 / 0.33010); with 'panel_mean' it rose, from its first-order chordwise error."""
+    Before (717f4bf, re-measured): CL 0.329 / 628.7 / 8844 at n = 16 / 26 / 32, no warning."""
     from aeroforge.solvers.aero.asb3d import FLAG_LATTICE
     from aeroforge.solvers.registry import default_registry, execute
 
@@ -489,8 +487,7 @@ def test_d12_canonical_wing_converges_and_is_well_conditioned():
         out = execute(default_registry().get("asb.vlm"), _d12_canonical(), _d12_settings(n))
         assert FLAG_LATTICE not in _codes(out)
         cl.append(scalar(out.values, "CL"))
-    d = np.diff(cl)
-    assert d[0] * d[1] > 0.0 and abs(d[1]) < abs(d[0]) and max(cl) < 0.34, cl
+    assert cl[0] < cl[1] < cl[2] < 0.34 and cl[2] - cl[1] < cl[1] - cl[0], cl
 
 
 def test_d12_regular_configurations_are_not_flagged_ill_conditioned():
@@ -581,10 +578,9 @@ def test_d12_camber_discretisation_flag_and_first_order_decay():
     dCL_camber_def −0.00313 … −0.00323 at 8 … 128 panels."""
     from aeroforge.solvers.aero import asb3d
 
-    def est(nc, foil="n2412"):  # AeroSandbox's rule (the default before adapter v7, #118)
+    def est(nc, foil="n2412"):
         out = run("asb.vlm", _d12_canonical(foil), [fc(alpha_deg=2.0)],
-                  options={"spanwise_resolution": 4, "chordwise_resolution": nc,
-                           "camber_normals": "panel_mean"})
+                  options={"spanwise_resolution": 4, "chordwise_resolution": nc})
         return out
 
     out = est(10)

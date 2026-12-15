@@ -242,15 +242,20 @@ appends `+sha256:<executable digest>` for external solvers (docs/modules/service
       binary, reached like any project extension. Either way it includes the libraries the
       binary links, and the loaded image must be the file on disk. cffi
       allocates its module's `PyModuleDef` on the heap, so the image is found by the real
-      path of `__file__` instead; if no loaded image or several loaded images have that path,
-      the node is uncacheable. A rebuild of the module or of a project library it links
+      path of `__file__` instead (compared after `os.path.normcase`, so case-insensitively
+      on Windows); if no loaded image or several loaded images have that path, the node is
+      uncacheable. The real paths of image names are cached per process; when the lookup
+      finds no single image, the cache is cleared and the lookup repeated first, so a
+      retargeted symlink does not leave a stale entry. A rebuild of the module or of a project library it links
       changes the key. **Not keyed:** the values of C variables set at run time (`lib.gain =
       3` in a helper at import). They are process-global state, like values copied into C
       statics ("Still not covered"). A project cffi module's namespace also holds its `ffi`
       (a `_cffi_backend.FFI`), which has no canonical form, so such a node is uncacheable
       until `ffi` is declared in `runtime_state`. That is sound, because the binary that is
       keyed also defines `ffi`'s types. A `Lib` that no extension module holds (`ffi.dlopen()`)
-      calls a library the key does not cover, and the node is uncacheable. So is a `Lib` held
+      calls a library the key does not cover, and the node is uncacheable; the reason names
+      the library and the global that holds it (with no `runtime_state` suggestion: it is
+      code, not state). A `Lib` is recognised by identity with `_cffi_backend.Lib`. So is a `Lib` held
       by a module without an extension binary of its own: cryptography's `_openssl.lib`
       lives in a submodule its Rust extension creates. Its own functions (`ed25519` signing)
       are keyed by the `cryptography` distribution as usual. Any other masquerading object is

@@ -11,10 +11,17 @@ Script::
     {"version": "2.1.0", "auth": true, "user_servers": [], "old_flags": false,
      "steps": [{"call": "create_project", "args": {...}, "save": "p"},
                {"text": "done"}, {"text_from": "r", "path": ["result", "x"]},
-               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}, {"exit": 3}]}
+               {"sleep": 30}, {"spawn_sleeper": true}, {"foreign": true}, {"exit": 3}],
+     "before_mcp": [{"spawn_sleeper": true}]}
+
+``before_mcp`` (``claude`` only): steps without tool calls, run as soon as the turn has read its
+prompt, before the fake starts the MCP server. Starting ``aeroforge-mcp`` takes seconds on a
+loaded Windows runner (it imports AeroForge), so a test whose time limit must find a
+sleeper already running starts it here.
 
 Everything observable is appended to ``$FAKE_AGENT_LOG`` (JSON lines): argv, the names of
-environment variables, tool results, child pids.
+environment variables, tool results, child pids, each with its pid and time (``t``,
+``time.time()``).
 """
 
 from __future__ import annotations
@@ -36,7 +43,8 @@ def log(**rec: Any) -> None:
     path = os.environ.get("FAKE_AGENT_LOG")
     if path:
         with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"pid": os.getpid(), **rec}, default=str) + "\n")
+            f.write(json.dumps({"pid": os.getpid(), "t": time.time(), **rec}, default=str)
+                    + "\n")
 
 
 def script() -> dict[str, Any]:
@@ -156,7 +164,10 @@ def claude(argv: list[str], sc: dict[str, Any]) -> int:
     srv = cfg["mcpServers"]["aeroforge"]
     line = sys.stdin.readline()
     log(stdin=json.loads(line))
+    if sc.get("before_mcp"):
+        Runner(None, lambda t: None, None, lambda: None).run(sc["before_mcp"])  # type: ignore[arg-type]
     mcp = Mcp(srv["command"], srv["args"])
+    log(mcp_ready=True)
     foreign = any(s.get("foreign") for s in sc["steps"])
     out = sys.stdout
 
@@ -267,6 +278,19 @@ def opencode(argv: list[str], sc: dict[str, Any]) -> int:
         for q in list(subscribers):
             q.put(ev)
 
+    def idle() -> None:  # OpenCode 1.x: after the session's last delta
+        publish({"type": "session.status",
+                 "properties": {"sessionID": "ses_1", "status": {"type": "idle"}}})
+        publish({"type": "session.idle", "properties": {"sessionID": "ses_1"}})
+
+    def release() -> None:
+        """Publish the deltas held back by ``hold_last``, then the idle events."""
+        held, state["held"] = state.get("held") or [], None
+        log(released=len(held))
+        for ev in held:
+            publish(ev)
+        idle()
+
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -288,6 +312,7 @@ def opencode(argv: list[str], sc: dict[str, Any]) -> int:
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            self.wfile.flush()
 
         def do_GET(self) -> None:
             if not self._auth():
@@ -310,8 +335,12 @@ def opencode(argv: list[str], sc: dict[str, Any]) -> int:
             self._json(404, {})
 
         def do_DELETE(self) -> None:
-            if self._auth():
-                self._json(200, True)
+            if not self._auth():
+                return
+            if state.get("held") is not None and sc.get("release") == "on_delete":
+                release()
+                time.sleep(0.3)  # the client reads the stream while it waits for this reply
+            self._json(200, True)
 
         def do_POST(self) -> None:
             if not self._auth():
@@ -330,11 +359,29 @@ def opencode(argv: list[str], sc: dict[str, Any]) -> int:
                     time.sleep(0.05)
                 mcp = Mcp(cmd[0], cmd[1:])
                 parts: list[dict[str, Any]] = []
+                # ``hold_last: N`` (#260): the last N text deltas are published only after the
+                # message response, as when the response overtakes them on the wire
+                # (``release``: "after_response", ``release_delay`` s later; "on_delete", when
+                # the session is deleted; "never"). ``stream_text: false``: no deltas at all.
+                n_text = sum(1 for st in sc["steps"] if "text" in st or "text_from" in st)
+                first_held = n_text - int(sc.get("hold_last", 0))
+                held: list[dict[str, Any]] = []
+                sent = [0]
+                publish({"type": "session.status",
+                         "properties": {"sessionID": "ses_1", "status": {"type": "busy"}}})
 
                 def on_text(t: str) -> None:
-                    publish({"type": "message.part.delta", "properties": {
-                        "partID": f"p{len(parts)}", "field": "text", "delta": t}})
-                    parts.append({"type": "text", "text": t})
+                    pid = f"p{len(parts)}"
+                    ev = {"type": "message.part.delta", "properties": {
+                        "sessionID": "ses_1", "messageID": "msg", "partID": pid,
+                        "field": "text", "delta": t}}
+                    if sc.get("stream_text", True):
+                        if sent[0] >= first_held:
+                            held.append(ev)
+                        else:
+                            publish(ev)
+                    sent[0] += 1
+                    parts.append({"id": pid, "type": "text", "text": t})
 
                 def on_call(name: str, args: dict[str, Any]) -> tuple[bool, Any]:
                     part = {"type": "tool", "tool": f"aeroforge_{name}",
@@ -350,7 +397,16 @@ def opencode(argv: list[str], sc: dict[str, Any]) -> int:
 
                 Runner(mcp, on_text, on_call, on_foreign).run(sc["steps"])
                 mcp.close()
+                if not held:
+                    idle()
+                    self._json(200, {"info": {"id": "msg"}, "parts": parts})
+                    return
+                state["held"] = held
+                log(holding=len(held))
                 self._json(200, {"info": {"id": "msg"}, "parts": parts})
+                if sc.get("release") == "after_response":  # not on this connection's thread:
+                    # the client's next request may reuse the connection
+                    threading.Timer(float(sc.get("release_delay", 0.2)), release).start()
                 return
             self._json(404, {})
 

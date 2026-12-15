@@ -506,9 +506,10 @@ def test_dlopen_lib_is_uncacheable_with_a_named_reason(tmp_path: Path):
             impl = r[name]["impl"]
             assert impl.get("code") is None, (name, impl)
             reason = impl["uncacheable"]
-            if name == "ViaOl":  # the Lib itself: names the library (not the global: nit)
+            if name == "ViaOl":  # the Lib itself: names the library and the global (#128)
                 assert "cffi library" in reason and "dlopen" in reason, reason
-                assert "libvmdl" in reason, reason
+                assert "libvmdl" in reason and held in reason, reason
+                assert "runtime_state" not in reason, reason  # compiled code: not state
             else:  # FFILibrary / CData function pointer: no canonical form, global named
                 assert held in reason and "cannot canonicalise" in reason, (name, reason)
 
@@ -537,9 +538,9 @@ print(json.dumps({"impl": N.implementation_identity(ReadsVar), "value": ReadsVar
 @needs_cc
 @pytest.mark.xfail(
     strict=True,
-    reason="follow-up: a C global of a cffi Lib written from Python (lib.gain = ...) is "
-    "run-time state the binary key does not cover; docs say the binary 'holds every ... "
-    "variable' (non-blocking for PR #52; same class as 'values copied into C statics')",
+    reason="documented limitation (graph.md, 'Still not covered': C variables of a cffi Lib "
+    "set at run time): a C global written from Python (lib.gain = ...) is run-time state the "
+    "binary key does not cover (same class as 'values copied into C statics')",
 )
 def test_cffi_c_variable_set_from_python_is_not_stale(tmp_path: Path):
     cffi = pytest.importorskip("cffi")

@@ -59,9 +59,8 @@ the local (induced + freestream + rotational) velocity, so CD is near-field indu
 compressibility, viscosity, stall or fuselage. AeroSandbox's VLM does **not** deflect control
 surfaces (the mesh uses airfoil camber only) → the adapter rejects deflections.
 Options: `spanwise_resolution` (10), `chordwise_resolution` (10),
-`align_trailing_vortices_with_wind` (false), `camber_normals` (`"collocation"`, the default
-since adapter v7, or `"panel_mean"`, AeroSandbox's rule; "VLM: lattice checks and cambered
-wings", below) and
+`align_trailing_vortices_with_wind` (false), `camber_normals` (`"panel_mean"`, AeroSandbox's
+rule, or `"collocation"`; "VLM: lattice checks and cambered wings", below) and
 `allow_uncored_overlap`. The AeroSandbox adapters refuse any other option key with
 `SolverInputError`, so a misspelt key no longer runs the default. AVL's lattice options
 (`nchord`, `cspace`, `nspan`, `sspace`, `nspan_by_surface`, `vortex_core`) are the exception:
@@ -73,8 +72,8 @@ The same holds for the setting `convergence = False` (AVL's lattice study switch
 `conditions`, `controls`, `control_surfaces`, `options`, `steps`, `derivatives`,
 `derivative_vars` and `convergence` (`asb3d.SETTINGS_KEYS`). Any other key is refused with
 `SolverInputError` naming it and the accepted keys. Before adapter v8 such a key was
-ignored, so an option placed at the top level (`{"camber_normals": "panel_mean"}` instead of
-`{"options": {"camber_normals": "panel_mean"}}`) ran the default without a word; the error
+ignored, so an option placed at the top level (`{"camber_normals": "collocation"}` instead of
+`{"options": {"camber_normals": "collocation"}}`) ran the default without a word; the error
 now says when a refused key is a solver option. AVL's other settings `mach`, `strips` and
 `hinge_moments` (`asb3d.AVL_SETTINGS`) are accepted, ignored and named in a warning, as AVL's
 lattice options are.
@@ -327,12 +326,11 @@ AVL variable equals the AeroForge deflection in degrees). The notes record these
 
 ## Known limitations (all also in the manifests)
 1. **VLM**: inviscid/incompressible; no fuselage; control deflections not modelled (rejected).
-   With `camber_normals = "panel_mean"` (AeroSandbox's rule; the default before adapter v7),
-   cambered surfaces converge at first order in the chordwise panel size: the error is
-   estimated and flagged (`asb.vlm_camber_discretisation`), not corrected; NACA 4-digit
-   sections are then meshed on the mid-point camber of their ordinates, and the difference to
-   the NACA mean line is estimated and flagged too (`asb.vlm_camber_definition`). The default
-   `"collocation"` removes both. An ill-conditioned
+   With the default `camber_normals = "panel_mean"`, cambered surfaces converge at first order
+   in the chordwise panel size: the error is estimated and flagged
+   (`asb.vlm_camber_discretisation`), not corrected; NACA 4-digit sections are meshed on the
+   mid-point camber of their ordinates, and the difference to the NACA mean line is estimated
+   and flagged too (`asb.vlm_camber_definition`); `"collocation"` removes both. An ill-conditioned
    lattice is flagged (`asb.vlm_lattice_ill_conditioned`) and a non-physical result raises
    `SolverError` ("VLM: lattice checks and cambered wings", below).
 2. **AeroBuildup — induced drag acts at the reference point.** `run()` adds `D_induced` to the
@@ -532,9 +530,7 @@ mirror image (`asb3d.root_meets_mirror`). Native AeroSandbox input is solved as 
 (every matrix element is the same expression), one N × N matrix (memory ≈ N² instead of AeroSandbox's
 ≈ 30 N² temporaries), and one LU factorisation kept and reused by the diagnostics.
 
-**Cambered wings: first-order chordwise convergence under AeroSandbox's rule.** This
-paragraph and the list below describe `camber_normals = "panel_mean"`; the default,
-`"collocation"` (below), does not have this error. In `vortex_lattice_method.py` (4.2.10),
+**Cambered wings: first-order chordwise convergence.** In `vortex_lattice_method.py` (4.2.10),
 `run()` takes each panel's normal from the cross product of its diagonals, so the normal follows
 the mean camber slope over the panel, and puts the collocation point at the panel's ¾ chord,
 where the boundary condition uses that normal. On a curved camber line the slope at the ¾ point
@@ -574,19 +570,15 @@ differs slightly from the analytic mean line of a NACA section.
   to 128 against −0.15 %): the panels near the leading edge are then about as fine as the
   ordinates, and the piecewise-linear camber AeroSandbox meshes departs from its spline. The
   sum of the two estimates still matches the collocation solve.
-* At the default resolution (10 × 10 per section) cambered wings are typically flagged under
-  this rule; meeting the 1 % threshold typically needs about 64 chordwise panels. The default
-  resolution stays at 10 because the dense influence matrix grows with the square of the panel
-  count.
+* At the default resolution (10 × 10 per section) cambered wings are typically flagged; meeting
+  the 1 % threshold on a cambered wing typically needs about 64 chordwise panels. The default
+  stays at 10 because the dense influence matrix grows with the square of the panel count.
 
 **Camber slope (#118).** `_camber.camber_line` gives each section's camber line and slope:
 * an airfoil whose coordinates are exactly AeroSandbox's 4-digit generator output for its name
   (`asb.Airfoil("naca2412")`, which is what `translate` builds for a NACA model airfoil) uses
   the generator's analytic mean line, the curve the coordinates were built from and the one
-  AVL's `NACA` keyword uses. So does its mirror about the chord line, which `translate` builds
-  for a surface toward −y (`<name>~flipped`), with the mean line negated. Before adapter v7
-  such a section fell to the rule below, and collocation gave a −y wing 0.4 % more CL than its
-  +y image;
+  AVL's `NACA` keyword uses;
 * every other airfoil (coordinates, NACA 5-digit from AeroSandbox's database, the blended
   sections AeroSandbox interpolates between different airfoils) uses the mean of its two
   surfaces at equal x, the camber AeroSandbox meshes, with each surface a cubic spline in
@@ -603,8 +595,7 @@ collocation normals) NACA 2412 entered as coordinates gives CL 0.3451 against 0.
 mean line (+0.9 %); on the D12 wing below the panel-mean rule, which meshes the mid-point camber,
 extrapolates (first order, 32 and 64 panels) to 0.3434 against the mean line's 0.3395 (+1.1 %).
 
-**`camber_normals = "collocation"`** (the default since adapter v7, see "Default (#118)"
-below). Each panel normal is turned
+**`camber_normals = "collocation"`** (option, not the default). Each panel normal is turned
 about the panel's spanwise axis from the mean-slope normal to the camber slope at its
 collocation point, n' = cos δ n − sin δ ĉ with δ = atan(s·z'(x_c)) − atan(s·Δz/Δx) and
 AeroSandbox's kink stretch s, the δ the estimate uses. The lattice is meshed on the same
@@ -632,66 +623,11 @@ carries no camber flag. For the panel-mean rule, the sum of the two estimates ag
 actual difference of the two solves to < 5 % on NACA 2412 and E387 at 10, 64 and 128 panels
 (`test_panel_mean_estimate_matches_the_collocation_solve`). The former h = 1e-6 difference of
 the piecewise-linear camber had the wrong sign on NACA 2412 from 64 panels (+0.0019 against
-−0.0011).
-
-A section whose camber slope is undefined (a surface not single-valued in x) has no collocation
-normal. An explicit `camber_normals = "collocation"` is then refused (`SolverInputError`). Left
-at the default, the run uses `"panel_mean"` instead, says so in a warning, and carries
-`asb.vlm_camber_discretisation` with the estimate replaced by the reason. Such input therefore
-runs as it did before the default changed.
-
-**Default (#118).** The default was switched from `"panel_mean"` to `"collocation"` in adapter
-v7 by a criterion fixed before the measurements below. All four parts had to hold, measured on
-the adapter as merged with #242 (v6, with the option):
-* (a) on every wing case the AeroSandbox VLM scores in validation/benchmarks, and on the D12
-  wing, |CL(32) − CL(16)| / |CL(32)| ≤ 1 % at the case's α points with collocation (absolute
-  ΔCL ≤ 5e-4 where |CL(32)| < 0.05);
-* (b) no AeroSandbox VLM benchmark metric that passes with the old default fails with
-  collocation, and the count of passing metrics does not go down;
-* (c) zero-camber wings give results identical to the old default to 1e-12 relative;
-* (d) solve time rises by ≤ 20 % on the Navion VLM sweep.
-
-Measured:
-* (a) The seven NACA 44xx wings of TN 1270 were run at their test Re, M 0.15, α −6…22° in
-  1° steps (29 points), spanwise 10, chordwise 16 against 32. The largest relative change per
-  wing was 0.089 % (2.5-10-44.20), 0.144 % (2.5-12-44.24), 0.054 % (2.5-8-44.16), 0.250 %
-  (2.5-8-44.24), 0.063 % (3.5-10-44.18.4), 0.121 % (3.5-12-44.22.1) and 0.054 %
-  (3.5-8-44.14.7). One point per wing had |CL| < 0.05; its absolute change was at most
-  1.4e-4. On the D12 wing (α 2°, spanwise 4) CL was 0.339524 at 16 and 0.339493 at 32
-  panels (0.009 %). Pass.
-* (b) The scorer's acceptance on the seven wings (tolerances: c_Lα 10 %, α_L0 0.5°, C_m,L0
-  0.025, dC_m/dC_L 0.03). Passing went from c_Lα 7, α_L0 1, C_m,L0 7, dC_m/dC_L 7 (22 of 28)
-  to 7, 6, 7, 7 (27 of 28). No metric was lost. α_L0 error on the same wings, old default →
-  collocation: +0.759 → +0.374°, +0.506 → +0.123°, +0.924 → +0.537°, +0.218 → −0.163°,
-  +0.830 → +0.444°, +0.796 → +0.412°, +0.753 → +0.365°. C_m,L0 errors fell in magnitude on
-  all seven; c_Lα and dC_m/dC_L changed by ≤ 1e-4. Pass.
-* (c) Four zero-camber wings were run at α −4, 2, 8° × β 0, 5° at 40 m/s, all six
-  coefficients: canonical NACA 0012 rectangular; NACA 0012 tapered with 3° twist and 5°
-  dihedral; NACA 0009 tapered; and NACA 0012 entered as coordinates, tapered with 2° twist and
-  3° dihedral. All results were bitwise identical. Pass.
-* (d) Navion, canonical model, default lattice, α −4…10° in 1° steps, no derivatives; one
-  warm-up and seven interleaved runs each. The median was 2.420 s with the old default and
-  2.265 s with collocation (×0.936; an earlier run on a loaded machine gave 2.267 s and
-  2.309 s, ×1.018). Pass.
-
-**Found after the switch: camber kinks.** The criterion covers smooth camber lines. On a
-camber line with a slope discontinuity, collocation is first order with a sign that depends on
-where the kink falls: it samples the slope at one point per panel, so the panel containing the
-kink takes all or none of the jump, where `"panel_mean"` averages it. The AVL ↔ AeroSandbox
-cross-validation (validation/results/cross-validation-aero.json, regenerated) emulates a
-control deflection as such a kink at the hinge. Four control derivatives that passed under
-`"panel_mean"` now fail its pre-registered rule:
-* rectangular Cl_δa: −0.373 against AVL −0.325 (panel_mean −0.334);
-* tapered CL_δf: 1.412 against 1.229 (1.249);
-* tapered Cm_δf: −0.065 against −0.088 (−0.090);
-* wing + tail Cl_δa: −0.394 against −0.338 (−0.355).
-
-Wing + tail Cl_p moves by 1e-4 across its tolerance. These are strict xfails in
-tests/test_cross_avl_asb.py with every level's value. The asb.vlm adapter itself rejects
-control deflections, so the kink arises only from airfoil coordinates that carry one. For such
-a section, `camber_normals = "panel_mean"` is the better rule. A slope rule for a kinked camber
-line is #265.
-
+−0.0011). The default stays `"panel_mean"` (#118, #265). A flap encoded in the
+airfoil coordinates can introduce a jump in camber slope at the hinge. Sampling a single
+point can assign the entire panel to one side of that jump and bias control derivatives.
+Use the panel mean for those sections and check chordwise convergence. Explicit control
+deflections remain unsupported by `asb.vlm`.
 
 ## Low-aspect-ratio, V-surface, junction and near-plane flags
 These flags mark geometries where a method's coefficients can differ from a refined vortex-lattice

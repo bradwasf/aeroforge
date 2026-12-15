@@ -93,7 +93,6 @@ class SpanLoadNode(AnalysisNode):
 
     type_id = "aero.span_load"
     #: 4: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
-    #: 3: adapter v7 (#118: asb.vlm default camber_normals="collocation");
     #: 2: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning)

@@ -60,14 +60,17 @@ Patches:
 - `scripts/build_xfoil.sh` pins every file above by SHA-256 (`PATCH_SHA256`), as it pins the
   tarball, and stops on a mismatch or an unpinned patch. It writes `bin/xfoil-build.txt`
   beside the binary: the tarball and each patch applied, with its SHA-256
-  (`xfoil.build_record(exe)` reads it). The component packager does not copy it into the
-  payload yet; the tests treat a binary without a record as lacking 0002.
-- **Which builds carry 0002.** Source builds made with this script. The shipped XFOIL
-  component, revision 1 (recipe e649fd1d), predates 0002 and has no build record; it gets the
-  patch at its next rebuild. Until then the E387 hang of #200 is handled by the CPU limit
-  (below): the diverging point is stopped and flagged, and the rest of the polar is kept.
-  The tests that depend on the patch read the build record and, when the binary in use does
-  not list 0002 with the in-repo SHA-256, assert that behaviour instead.
+  (`xfoil.build_record(exe)` reads it). The component packager checks it against the recipe
+  it built from (every line a pinned tarball or a recipe file with its SHA-256, every recipe
+  patch listed, no absolute path) and ships it in the payload beside the binary (#246); the
+  tests treat a binary without a record as lacking 0002.
+- **Which builds carry 0002.** Source builds made with this script, and the XFOIL component
+  from revision 2 (recipe fd7c630b), whose payload carries the build record. Revision 1
+  (recipe e649fd1d) predates 0002 and has no record. Without the patch the E387 hang of #200
+  is handled by the CPU limit (below): the diverging point is stopped and flagged, and the
+  rest of the polar is kept. The tests that depend on the patch read the build record and,
+  when the binary in use does not list 0002 with the in-repo SHA-256, assert that behaviour
+  instead.
 
 Licences: GPL-2.0-or-later programs, used strictly as separate programs through files and
 stdin. They are never linked and the binaries are not redistributed. See
@@ -612,6 +615,9 @@ The regime of each row is checked on every run (`benchmark_point`).
   other failure, and a warning lists it (`diverged` in the raw payload). The same sweeps now
   write 0.44–0.55 MB in all their processes, retries included, and converge at 153–155 of
   161 angles. A retry that diverges is stopped there too, and that retry fails.
+  A restart can recover a finite prediction even when XFOIL misses leading-edge stall.
+  On the NACA 0012 grit-80 runs, inspect the `post_stall` errors for lift overprediction
+  before using the recovered points.
 - Output is read from a pipe (`OutputLimit`, see solvers.md) and never held whole. Each
   process's log (`xfoil*.log`, `retry*.log`) keeps the first and last MiB and is written once;
   `stdout.txt` is not written. `RawOutput.log` (the first pass) is bounded the same way.

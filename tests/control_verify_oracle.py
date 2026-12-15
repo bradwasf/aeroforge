@@ -132,12 +132,20 @@ def crossings(A, B, C, D, dt: float | None = None) -> dict[str, np.ndarray]:
         if np.isfinite(v) and abs(v) < 1e12 and abs(v.imag) <= 1e-12 * max(abs(v), 1.0) \
                 and v.real < 0:
             pc.append(w_end)
+    # Continuous loops: w -> inf, where L -> D; D < 0 is a phase crossing (GM -1/D: a
+    # closed-loop pole passes through infinity at that gain).
+    if not dt and D[0, 0] < 0:
+        pc.append(np.inf)
     return {"gc": np.sort(np.array(gc)), "pc": np.sort(np.array(pc))}
 
 
 def loop_value(A, B, C, D, w: np.ndarray, dt: float | None = None) -> np.ndarray:
     w = np.asarray(w, float)
-    return evaluate(A, B, C, D, np.exp(1j * w * dt) if dt else 1j * w)
+    out = np.empty(w.shape, complex)
+    inf = np.isinf(w)
+    out[~inf] = evaluate(A, B, C, D, np.exp(1j * w[~inf] * dt) if dt else 1j * w[~inf])
+    out[inf] = complex(np.atleast_2d(np.asarray(D, float))[0, 0])  # L(inf) = D
+    return out
 
 
 def classical_margins(A, B, C, D, dt: float | None = None) -> dict[str, float]:

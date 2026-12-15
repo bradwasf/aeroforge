@@ -1256,8 +1256,9 @@ patches/xfoil/0001-polar-append-backspace-after-eof.patch (GPL-2.0-or-later, as 
 patches), patches/xfoil/0002-plnumbabs-nonfinite-number.patch (LGPL-2.0-or-later, as the
 plotlib file it patches) and the plotlib headless driver patches/plotlib/Xnull.c; scripts/build_xfoil.sh
 pins each by SHA-256 and records the ones applied in bin/xfoil-build.txt. 0002 is applied by
-source builds from the recipe that contains it; the shipped component (revision 1, recipe
-e649fd1d) predates it and carries only 0001 and Xnull.c until its next rebuild. Build-configuration
+source builds from the recipe that contains it and by the component from revision 2 (recipe
+fd7c630b), whose payload carries the build record; revision 1 (recipe e649fd1d) carries only
+0001 and Xnull.c. Build-configuration
 change (no source edited): scripts/build_xfoil.sh passes plotlib's FFLAGS/CFLAGS on the make
 command line instead of using config.make.gfortranDP's, dropping the x86-only -m64 except on
 x86_64 (GCC on aarch64 Linux rejects it). Optimisation and precision flags are unchanged
@@ -1301,8 +1302,9 @@ XFOIL's published licence.
 notes = """
 Separate program run through files and pipes; never linked into AeroForge (aggregate).
 GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later licence.
-Revision 1 (recipe e649fd1d) applies patches/xfoil/0001 and patches/plotlib/Xnull.c only;
-patches/xfoil/0002 (LGPL-2.0-or-later, plotlib) is in the component from its next rebuild.
+Revision 2 (recipe fd7c630b) applies patches/xfoil/0001, patches/xfoil/0002 (LGPL-2.0-or-later,
+plotlib) and patches/plotlib/Xnull.c, listed in the payload's bin/xfoil-build.txt; revision 1
+(recipe e649fd1d) applied 0001 and Xnull.c only.
 """
 
 [[override]]

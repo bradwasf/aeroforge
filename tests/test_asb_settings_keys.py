@@ -43,7 +43,7 @@ def test_a_misplaced_camber_normals_is_refused_and_named_as_an_option() -> None:
     issue's reproduction a misplaced "collocation" gave CL 0.1595, the default panel-mean
     result, against 0.1858 with the option in ``options``)."""
     with pytest.raises(SolverInputError) as e:
-        _run("asb.vlm", camber_normals="panel_mean")
+        _run("asb.vlm", camber_normals="collocation")
     msg = str(e.value)
     assert "['camber_normals']" in msg and "solver option" in msg and "settings['options']" in msg
     for k in asb3d.SETTINGS_KEYS:

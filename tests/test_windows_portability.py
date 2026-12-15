@@ -332,6 +332,17 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
     jobs: list[FakeJob] = []
 
     class ArmedJob(FakeJob):
+        armed_at: float | None = None
+
+        def assign(self, proc):
+            super().assign(proc)
+            self.assigned_at = time.monotonic()
+
+        def set_job_cpu_limit(self, seconds: float) -> None:
+            if self.armed_at is None:
+                self.armed_at = time.monotonic()
+            super().set_job_cpu_limit(seconds)
+
         # the job's accounting jumps past the limit once the engine has taken its baseline
         # and armed the backstop: only the job bound sees it (as for descendants that start
         # and exit between two samples, issue #90)
@@ -347,14 +358,17 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
     spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 30},
                     limits=NodeLimits(cpu_seconds=5.0))
     eng, events = _engine(spec)
-    t0 = time.monotonic()
     rep = eng.run({})
-    assert time.monotonic() - t0 < 20  # stopped by the job bound, not after 30 s of burning
+    finished = time.monotonic()
+    # Arming follows the start message or the 10 s spawn grace (#279).
+    # Bound that wait separately from the response to the 50 s usage jump.
+    (job,) = jobs
+    assert job.armed_at is not None and job.armed_at - job.assigned_at < 20
+    assert finished - job.armed_at < 20
     err = rep.records["burn"].error
     assert err is not None and err.type == "ResourceLimitExceeded", err
     lim = next(e for e in events if e.kind == "failed").detail["limit"]
     assert lim["kind"] == "cpu_time" and lim["measured"] >= 45.0
-    (job,) = jobs
     assert job.job_cpu_seconds == 6.0  # backstop armed at start: limit + 1 s grace
     assert job.closed == 1
 

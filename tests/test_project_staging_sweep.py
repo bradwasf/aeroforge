@@ -21,6 +21,7 @@ from pathlib import Path
 
 import _verify_store_service_child as child
 import pytest
+from _real_python import PYTHON, python_env
 from verify_store_service_store import (
     S3B_OPS,
     _check_effects,
@@ -262,6 +263,23 @@ def test_the_sweep_waits_for_a_writer_holding_the_project_lock(tmp_path):
     assert result == [[]]
 
 
+def _lock_holder(root: Path) -> subprocess.Popen[str]:
+    """A process in another interpreter that holds the project lock of ``root`` until it is
+    killed. It is started with the interpreter itself (tests/_real_python.py): behind a
+    Windows venv launcher ``sys.executable`` is a launcher whose child interpreter takes the
+    lock, and killing the launcher would leave that child holding it (#261). The holder
+    reports its PID, so the test knows the process it kills is the one holding the lock."""
+    holder = subprocess.Popen(
+        [PYTHON, "-c", "import os, sys, time\nfrom aeroforge.project import Project\n"
+         "with Project.open(sys.argv[1])._lock():\n    print('held', os.getpid(), flush=True)\n"
+         "    time.sleep(120)\n", str(root)], stdout=subprocess.PIPE, text=True,
+        env=python_env({k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"}))
+    assert holder.stdout is not None
+    assert holder.stdout.readline().split() == ["held", str(holder.pid)], (
+        "the process started is not the one holding the lock")
+    return holder
+
+
 def test_the_sweep_need_not_wait_for_the_project_lock(tmp_path):
     # issue #186 review: the server's start-up sweep skips a project whose lock is held (a
     # stopped or stuck holder in another process), at once
@@ -269,13 +287,8 @@ def test_the_sweep_need_not_wait_for_the_project_lock(tmp_path):
     tmp = p.root / ".project.json.abcdefgh.tmp"
     tmp.write_bytes(b"x")
     _age(p.root, [tmp.name])
-    holder = subprocess.Popen(
-        [sys.executable, "-c", "import sys, time\nfrom aeroforge.project import Project\n"
-         "with Project.open(sys.argv[1])._lock():\n    print('held', flush=True)\n"
-         "    time.sleep(120)\n", str(p.root)], stdout=subprocess.PIPE, text=True,
-        env={k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"})
+    holder = _lock_holder(p.root)
     try:
-        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
         t0 = time.monotonic()
         with pytest.raises(ProjectBusyError):
             p.sweep_staging(wait=False)
@@ -345,12 +358,8 @@ def test_cli_and_service_start_up_sweep(tmp_path):
     _age(root, [".graph.json.ijklmnop.tmp"], 2 * STAGING_MIN_AGE_FLOOR_S)
     env = {k: v for k, v in os.environ.items() if k != "AEROFORGE_AGENT_CONTEXT"}
     busy = svc.projects_dir / "s2"
-    holder = subprocess.Popen(
-        [sys.executable, "-c", "import sys, time\nfrom aeroforge.project import Project\n"
-         "with Project.open(sys.argv[1])._lock():\n    print('held', flush=True)\n"
-         "    time.sleep(120)\n", str(busy)], stdout=subprocess.PIPE, text=True, env=env)
+    holder = _lock_holder(busy)
     try:
-        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
         assert svc.sweep_staging() == {"s1": [".graph.json.abcdefgh.tmp"], "s2": None}
     finally:
         holder.kill()
