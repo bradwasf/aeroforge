@@ -45,32 +45,45 @@ There is no hosted CI, by design: all checks run on your machine. Before opening
 run the full gate from the repository root and make sure it ends with `All checks passed.`:
 
 ```sh
-scripts/check.sh          # full gate
-scripts/check.sh --fast   # quicker subset while iterating (skips slow tests, licence/SBOM steps, web build)
+scripts/check.sh                  # full authoritative gate (prints "All checks passed.")
+scripts/check.sh --fast           # non-release fast subset (skips slow tests, audits, notices)
+scripts/check.sh --changed [BASE] # non-release change-scoped checks relative to BASE (default: main)
 ```
 
 It runs `cargo fmt`/`clippy`/`test` for the Rust workspace and the desktop shell, the Python
-tests, `ruff`, the web UI's type check, lint and tests, licence and advisory checks (cargo-deny,
-pip-audit) and the third-party notices check. Prerequisites are listed in the README
-("Install from source"). Say in the pull request which platform you ran it on.
+tests, `ruff`, the web UI's lint, tests and build (including type checking), licence and advisory
+checks (cargo-deny, pip-audit) and the third-party notices check. Independent lanes run in parallel
+under a bounded CPU budget (`scripts/check_gate.py`), with per-step logs and a timing summary under
+`.tools/check/`. Only the full gate prints `All checks passed.`; `--fast` and `--changed` finish
+with explicit `(non-release)` lines and are refused by `scripts/release/release_tools.py gate-log`.
+Prerequisites are listed in the README ("Install from source"). Say in the pull request which
+platform you ran it on.
 
-### Parallel pytest
+### Parallel gate and pytest
 
-The gate's pytest step runs in parallel with [pytest-xdist](https://pytest-xdist.readthedocs.io/):
+The gate coordinates concurrent lanes (`scripts/check_gate.py`) and runs pytest in parallel with
+[pytest-xdist](https://pytest-xdist.readthedocs.io/):
 
-- `AEROFORGE_PYTEST_WORKERS` sets the number of workers (default `4`); `AEROFORGE_PYTEST_WORKERS=0`
-  restores the single-process run.
-- Each worker runs whole test files (`--dist loadfile`), so a file's tests keep their order and
-  share module-level state exactly as in a serial run.
+- `AEROFORGE_CHECK_JOBS` caps the gate's total CPU budget across concurrent lanes (default
+  `min(16, max(4, ncpu - 2))`).
+- `AEROFORGE_PYTEST_WORKERS` overrides the pytest worker count (default `min(12, max(1, 3*budget//4))`);
+  `AEROFORGE_PYTEST_WORKERS=0` restores the single-process run.
+- Each normal test file runs as one `xdist_group` (`--dist loadgroup --no-loadscope-reorder`), so a
+  file's tests keep their order and share module-level state exactly as in a serial run; a small
+  audited allowlist of stateless heavy parametrized files (`ITEM_SPLIT_FILES` in
+  `scripts/_gate_pytest_plugin.py`) fans out per item so multi-minute wings/cases do not serialize
+  on one worker. Work units are ordered longest-first from seed hints (`scripts/_gate_duration_hints.json`)
+  and local durations in `.tools/check/durations.json`.
 - Tests marked `serial` observe the whole checkout or every process on the machine (for example
-  `git status` of the repository, or every reaper process). They run alone, after the parallel
-  phase (`pytest -p no:xdist -m serial`). Use the marker only for that reason, and say why in a
-  comment on the test.
+  `git status` of the repository, or every reaper process). The parallel phase discovers their
+  exact node IDs and files across all workers (requiring agreement) and runs only those files alone
+  at the final barrier (`pytest -p no:xdist -m serial`), after all other lanes have stopped. Use the
+  marker only for that reason, and say why in a comment on the test.
 - Live-server tests take their ports from `tests/_worker_ports.py`: every pytest process (each
   worker, and the run of any other checkout that has this helper) claims its own *port block*, a
   disjoint copy of every fixed port range, held with a file lock while the process runs. New
   live tests use `worker_ports(start, stop)` instead of a bare `range`.
-- The gate uses one core per worker. On a shared host, set `AEROFORGE_PYTEST_WORKERS` to the
+- On a shared host, set `AEROFORGE_CHECK_JOBS` (and optionally `AEROFORGE_PYTEST_WORKERS`) to the
   number of cores the gate may use, or `AEROFORGE_PYTEST_WORKERS=0` for a single-process run.
 
 A test in the default run must pass both alone and alongside the other workers: use `tmp_path`

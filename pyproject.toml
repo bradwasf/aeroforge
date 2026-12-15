@@ -82,10 +82,19 @@ python-source = "python"
 module-name = "aeroforge._core"
 manifest-path = "crates/aeroforge-py/Cargo.toml"
 features = ["pyo3/extension-module"]
+locked = true
 
 [tool.uv]
 default-groups = ["dev"]
-cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "crates/**/*.rs" }, { file = "crates/**/Cargo.toml" }]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "Cargo.toml" },
+  { file = "Cargo.lock" },
+  { file = ".cargo/config.toml" },
+  { file = "rust-toolchain.toml" },
+  { file = "crates/**/*.rs" },
+  { file = "crates/**/Cargo.toml" },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
