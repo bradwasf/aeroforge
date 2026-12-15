@@ -216,26 +216,9 @@ componentwise in the original ones when `Dx` matches `|x|`). At most two such st
 taken, each kept only where the backward error drops. A column that still fails is replaced
 by the exact solution of the binary64 data, correctly rounded (fraction-free Gauss–Jordan
 elimination over the Gaussian integers, Bareiss 1968 [BAREISS1968]), for `n ≤ 64` and within
-a 1 s budget per call. This matters for ordinary data too: partial pivoting on
-`[[0.0625, 0], [−0.0911, 2.125]]` with `b = (−1.197, −3.39e17)` gave `x₁ = −301.2` for an
-exact `−19.16`.
-
-Measured (macOS build; which columns fail depends on the LAPACK build's rounding):
-- **Ordinary-system corpora** of tests/test_frequency_extreme_range.py: 832 of 26 001 columns
-  at `n = 2` fail the check with plain partial pivoting, 1 of 14 001 at `n = 8`, none at
-  `n ≥ 12` and none on the pencils `jωI − A`.
-- **Extreme-range corpora** (4800 systems): the re-solve halves the number of exact solves
-  (1189 to 564).
-- **High-order loop family of the margin tests**, float crossing search: about 28 000 of
-  72 000 columns are re-solved and 2 are solved exactly. The search takes about 1.1 s,
-  against 0.7 s before.
-- **Ordinary `n = 24` loop** (2000 points): `evaluate` is within a few per cent of the
-  previous solver, and `evaluate_with_error` is about 6–9 % slower.
-
-**Remaining limit.** Where the check applies, `x`, the adjoint and the correction are as
-accurate as the componentwise condition of `M` allows. A point where `M` is ill conditioned
-componentwise, or beyond `n = 64` or the budget, can still be missed, and `G` itself can be
-wrong there.
+a 1 s budget per call. Beyond those limits the solver keeps the best floating-point
+candidate. Ill-conditioned systems can have a large forward error even when the residual
+passes this check. In such cases the estimate for `G` can also miss the error.
 
 The grid search of this path can miss a crossing, and the H∞ `upper` is a floating-point pencil
 result, so a sharp resonance can be missed. Every result of this path therefore carries the flag `unverified` (severity `error`, so
@@ -315,12 +298,12 @@ which is the Newton iteration of Kleinman (1968) [KLEINMAN1968] for the CARE and
 [HEWER1971] for the DARE. With `K` from the current `P` and `Ac = A − BK`, the correction
 solves `Acᵀ Δ + Δ Ac = −res` (continuous) or `Acᵀ Δ Ac − Δ = −res` (discrete), where `res` is
 the Riccati residual. That operator is the Fréchet derivative of the Riccati map. A step is
-accepted only if the scaled residual decreases by more than the rounding error of the two
-computed residuals (a first-order bound from the componentwise error of matrix products,
-Higham 2002 eq. 3.13, plus the error of the solve for `K`), at most 4 steps. A residual
-already at its rounding level says nothing about the error of `P`; accepting a "decrease"
-there let rounding noise, amplified by the inverse Lyapunov operator, raise the forward error
-of CAREX 2.4 (ε = 1e-7) from 5.4e-11 to 1.0e-9 (#181). `K` and the closed-loop
+accepted only if the scaled residual decreases by more than the estimated rounding error of both
+computed residuals, for at most four steps. The estimate uses absolute factors before forming
+matrix products (Higham 2002 eq. 3.13) and includes the sensitivity of the gain solve to
+rounding in both inputs. It can stop before a useful correction on an ill-conditioned problem.
+The estimate cannot guarantee a smaller exact residual or forward error. The inverse
+Lyapunov operator can amplify rounding noise in the correction. `K` and the closed-loop
 poles are recomputed from the refined `P`. The cross term `N` is supported.
 `are_residual` is the **scaled residual**
 `‖Σ Tᵢ‖_F / Σ ‖Tᵢ‖_F` over the residual's terms (`AᵀP, PA, −(PB+N)R⁻¹(BᵀP+Nᵀ), Q`, or their

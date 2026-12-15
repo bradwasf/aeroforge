@@ -463,8 +463,8 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   elimination", *Mathematics of Computation* 22(103), 565–578, 1968,
   doi:10.1090/S0025-5718-1968-0226829-0. — Used for: the fraction-free (one-step) elimination in
   `frequency._exact_column`, in which every division by the previous pivot is exact. —
-  Verified: bibliographic data from the implementer's knowledge, not checked against an
-  external record; paper not re-read. Exactness is asserted at run time (an inexact division
+  Bibliographic fields checked against the Crossref DOI record. Paper not re-read.
+  Exactness is asserted at run time (an inexact division
   raises), and the results are compared with an independent rational Gauss–Jordan solve in
   tests/test_frequency_extreme_range.py and tests/test_frequency_componentwise.py.
 - [BERKOWITZ1984] S. J. Berkowitz, "On computing the determinant in small parallel time using a

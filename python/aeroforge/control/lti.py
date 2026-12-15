@@ -857,33 +857,38 @@ def are_residual(model: LinearModel, Q: np.ndarray, R: np.ndarray, P: np.ndarray
 
 def _residual_rounding(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray,
                        P: np.ndarray, N: np.ndarray, K: np.ndarray, discrete: bool) -> float:
-    """First-order bound on the rounding error of the computed Riccati residual at ``P``
-    (Frobenius norm, absolute).
+    """Estimate the rounding scale of a Riccati residual (absolute Frobenius norm).
 
-    Each term is a product of at most three matrices with inner dimension ``n`` or ``m``, and
-    the four terms are summed: by the componentwise bound for matrix products
-    (``|fl(XY) - XY| <= gamma_k |X||Y|``, Higham 2002, eq. 3.13) the products and the sum
-    contribute at most ``gamma_k || |A'||P| + |P||A| + |PB + N||K| + |Q| ||`` (continuous; the
-    discrete terms are ``|A'||P||A| + |P| + |A'PB + N||K| + |Q|``) with ``k = 2n + m + 3``.
-    ``K`` itself comes from a backward-stable solve with ``G = R`` (continuous) or
-    ``R + B'PB`` (discrete), so its error is at most about ``m u cond(G) ||K||``, which adds
-    ``m u cond(G) ||PB + N|| ||K||`` (``||A'PB + N||``, discrete).
+    Use the matrix-product error model (Higham 2002, eq. 3.13) with absolute
+    factors before summation, including formation of W and, for DARE, G.
+    Linearising G K = W' gives dK = inv(G) (dW' - dG K). Account separately
+    for rounding in the solve via m u cond(G). This is a stopping heuristic:
+    higher orders, pivot growth and rounding of the normalisation are omitted.
     """
     n, m = B.shape
     u = np.finfo(float).eps / 2
-    aP = np.abs(P)
+    aA, aB, aP = np.abs(A), np.abs(B), np.abs(P)
     if discrete:
         W = A.T @ P @ B + N
         G = R + B.T @ P @ B
-        M = np.abs(A).T @ aP @ np.abs(A) + aP + np.abs(W) @ np.abs(K) + np.abs(Q)
+        w_scale = aA.T @ aP @ aB + np.abs(N)
+        g_scale = np.abs(R) + aB.T @ aP @ aB
+        M = aA.T @ aP @ aA + aP
     else:
         W = P @ B + N
         G = R
-        M = np.abs(A).T @ aP + aP @ np.abs(A) + np.abs(W) @ np.abs(K) + np.abs(Q)
+        w_scale = aP @ aB + np.abs(N)
+        g_scale = np.zeros_like(R)  # G is an input
+        M = aA.T @ aP + aP @ aA
     k = 2 * n + m + 3
     gamma = k * u / (1.0 - k * u)
     nrm = np.linalg.norm
-    return float(gamma * nrm(M) + m * u * np.linalg.cond(G) * nrm(W) * nrm(K))
+    s = np.linalg.svd(G, compute_uv=False)
+    if not s.size or s[-1] == 0:
+        return float("inf")
+    gain_error = (gamma * (nrm(w_scale) + nrm(g_scale) * nrm(K))
+                  + m * u * s[0] * nrm(K)) / s[-1]
+    return float(gamma * nrm(M + w_scale @ np.abs(K) + np.abs(Q)) + nrm(W) * gain_error)
 
 
 def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: np.ndarray,
@@ -895,12 +900,10 @@ def _refine_are(A: np.ndarray, B: np.ndarray, Q: np.ndarray, R: np.ndarray, P: n
     (discrete), where ``res`` is the Riccati residual at ``P``; this is one Newton step on
     the Riccati map, whose Frechet derivative is that Lyapunov/Stein operator.
 
-    A step is accepted only if it lowers the scaled residual by more than the rounding error
+    A step is accepted only if it lowers the scaled residual by more than the estimated rounding error
     of the two computed residuals (:func:`_residual_rounding`): ``e(P + Delta) +
-    tau(P + Delta) < e(P) - tau(P)``, so the exact residual certainly decreased (to first
-    order in ``u``); iteration stops otherwise. A residual already within its rounding
-    bound carries no information about the error of ``P``: a "decrease" there is rounding
-    noise, and accepting it can move ``P`` away from the solution by the rounding noise
+    tau(P + Delta) < e(P) - tau(P)``, otherwise iteration stops. Near this scale a
+    decrease could be rounding noise. Accepting it can move ``P`` away from the solution by the rounding noise
     divided by the smallest singular value of the Lyapunov operator (CAREX 2.4 with
     eps = 1e-7: the forward error grew from 5.4e-11 to 1.0e-9, issue #181).
     """
@@ -942,7 +945,7 @@ def lqr(model: LinearModel, Q: np.ndarray, R: np.ndarray,
 
     python-control's Schur-method solution is refined by Newton steps in defect-correction
     form (:func:`_refine_are`) while the scaled residual (:func:`are_residual`) decreases by
-    more than its rounding error;
+    more than its estimated rounding error.
     ``K`` and the closed-loop poles are recomputed from the refined ``P``. On the
     ill-conditioned altitude-weighted CARE (cond P ~ 1e8) this lowers
     the scaled residual from 1.7e-7 to ~1e-12 and the forward error from 1.05e-7 to 5.5e-15
