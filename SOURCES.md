@@ -1683,3 +1683,16 @@ None of these is a project dependency or imported by the library; the scripts ru
   Independent manual readings and calibration for Fig. 15(a) are documented in
   [the lateral report](validation/reports/navion-lateral.md). The secants have
   different endpoint thrusts. They are contextual data only.
+
+### Wing yaw due to roll
+
+- [DIGITAL-DATCOM] Additional use of the Fortran source registered above,
+  SHA-256 `03eb47b94bdcb3aa0865b34fd496c67d4b65bec4ee6e4635ae3cb2c3de8d1a88`.
+  Verified the exposed taper and total aspect ratio definitions (49304–49336),
+  SUBRYW variable layout (29444–29516), Fig. 7.1.2.3-12 axes (29585–29588)
+  and packed data (29761–29765), span and area normalization, sweep,
+  compressibility, drag gradient and twist terms (29773–29879), and YUP
+  decoding (51032–51103). Executed the source on the [manufactured
+  polar](validation/reference/roll-yaw-datcom.inp), read the wing-alone
+  CNP and DYN(95), and checked all 48 chart entries against YUP.
+  [Verification and limits](validation/reports/roll-yaw.md).
