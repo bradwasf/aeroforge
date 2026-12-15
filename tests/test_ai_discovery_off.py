@@ -155,13 +155,18 @@ def test_the_desktop_harness_starts_every_app_with_discovery_off(monkeypatch, tm
 
 
 PROBE = textwrap.dedent("""
-    import json, subprocess, sys
+    import json, platform, subprocess, sys
     started = []
     class Refused(subprocess.Popen):
         def __init__(self, args, *a, **kw):
             started.append([str(x) for x in args] if not isinstance(args, str) else [args])
             raise OSError("program start refused by the test")
     subprocess.Popen = Refused
+    # Cache CPython's OS details before measuring AeroForge imports (#270).
+    # If Windows WMI is unavailable, platform.uname() tries three ver commands.
+    # Keep refusing all spawns, including these, throughout the child process.
+    platform.uname()
+    started.clear()
     from aeroforge.ai.assistant import Assistant
     from aeroforge.service import AeroForgeService
     a = Assistant(AeroForgeService(sys.argv[1]), detect_on_start=False)
