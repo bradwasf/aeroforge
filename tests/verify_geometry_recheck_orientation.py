@@ -23,9 +23,9 @@ Expectations (fixed before running):
 * E4: inside a surface, consecutive û₀ turn by no more than the consecutive span directions,
   + 1e-9 rad.
 * E5: the vertical threshold. The jump is one-sided and lies exactly at vertical.
-* E6: the AeroSandbox translation (``origin/feat/adapters-aero`` translate.py:
-  ``asb.WingXSec(xyz_le=leading_edge, chord, twist=degrees(twist))``) must describe the same
-  section, with TE points within 1e-12 m.
+* E6: AeroForge's production AeroSandbox translation must describe the same
+  section, with TE points within 1e-12 m. The uncorrected historical construction
+  has a known signed displacement, checked separately at the same tolerance.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ import pytest
 from geometry_cases import doc
 
 from aeroforge.geometry import build_mesh, component_properties
+from aeroforge.model import load_aircraft
+from aeroforge.solvers.aero.translate import aircraft_to_asb
 
 X = np.array([1.0, 0.0, 0.0])
 TH = math.radians(10.0)
@@ -291,7 +293,7 @@ def test_step_solids_of_sigma_minus_one_surfaces_are_outward(name):
 
 
 # ---------------------------------------------------------------- E6: aero translation
-def _asb_te(root, panels):
+def _historical_te(root, panels):
     asb = pytest.importorskip("aerosandbox")
     les = _les(root, panels)
     w = asb.Wing(
@@ -313,32 +315,54 @@ def _asb_te(root, panels):
     return np.array(out)
 
 
-def _geom_te(root, panels):
-    m = build_mesh(_ac(root, panels, "n0012", TH))
-    te = _line(m, "w.trailing_edge")
-    return np.array([te[0], te[-1]])
+_E6_CASES = [
+    "planar +y",
+    "dihedral 7 +y",
+    "canted 45 +y",
+    "vertical fin up",
+    "planar -y",
+    "dihedral 7 -y",
+    "canted 45 -y",
+    "vertical fin down (ventral)",
+]
 
 
 @pytest.mark.oracle
-@pytest.mark.parametrize("name", ["planar +y", "dihedral 7 +y", "canted 45 +y", "vertical fin up"])
-def test_e6_aero_translation_agrees_for_sigma_plus_one(name):
+@pytest.mark.parametrize("name", _E6_CASES)
+def test_e6_aero_translation_agrees_with_loft(name: str) -> None:
+    pytest.importorskip("aerosandbox")
     root, panels, _ = CASES[name]
-    assert np.abs(_geom_te(root, panels) - _asb_te(root, panels)).max() < 1e-12
+    model = _ac(root, panels, "n0012", TH).to_canonical_dict()
+    # The isolated surface has no main wing. Supply its rectangular reference
+    # (1 m chord times panel length) so the production adapter can translate it.
+    span = panels[0][1]
+    model["geometry"]["reference"] = {
+        "area": span,
+        "span": span,
+        "chord": 1.0,
+        "moment_reference": root,
+    }
+    ac = load_aircraft(model)
+    te = _line(build_mesh(ac), "w.trailing_edge")[[0, -1]]
+    wing = aircraft_to_asb(ac).airplane.wings[0]
+    translated = np.asarray(wing.mesh_line(x_nondim=1.0, add_camber=False))
+    assert translated.shape == te.shape
+    error = float(np.abs(translated - te).max())
+    print(f"{name}: max TE component error {error:.6g} m")
+    assert error < 1e-12
 
 
 @pytest.mark.oracle
-@pytest.mark.xfail(
-    strict=True,
-    reason="defect RC1: after the D1 fix the geometry and the AeroSandbox translation on "
-    "origin/feat/adapters-aero (translate.py: WingXSec(xyz_le, chord, twist=deg), ASB frame "
-    "zg = x̂ × ŝ with no σ) describe OPPOSITE twist and camber for every σ = −1 surface "
-    "(single surfaces toward −y, ventral fins): TE differs by 2c·sin θ (0.347 m at c = 1, "
-    "θ = 10°). Fix in translate.py: reverse the xsec order (and η of control surfaces) when "
-    "σ = −1, so ASB's ŝ = −(geometry ŝ) and x̂ × ŝ = û₀",
-)
-@pytest.mark.parametrize(
-    "name", ["planar -y", "dihedral 7 -y", "canted 45 -y", "vertical fin down (ventral)"]
-)
-def test_e6_aero_translation_agrees_for_sigma_minus_one(name):
+@pytest.mark.parametrize("name", _E6_CASES)
+def test_e6_historical_displacement(name: str) -> None:
     root, panels, _ = CASES[name]
-    assert np.abs(_geom_te(root, panels) - _asb_te(root, panels)).max() < 1e-12
+    te = _line(build_mesh(_ac(root, panels, "n0012", TH)), "w.trailing_edge")[[0, -1]]
+    # The original WingXSec construction kept θ and used x̂ × ŝ for up.
+    # The loft uses σ(x̂ × ŝ). Subtracting the two unit-chord TE vectors
+    # cos θ x̂ − sin θ up gives (σ − 1) sin θ (x̂ × ŝ) at both endpoints.
+    angle = math.radians(panels[0][0])
+    span_axis = np.array([0.0, math.cos(angle), math.sin(angle)])
+    expected = (_oracle_sigma(panels) - 1) * math.sin(TH) * np.cross(X, span_axis)
+    displacement = _historical_te(root, panels) - te
+    print(f"{name}: historical TE distance {np.linalg.norm(displacement[0]):.12g} m")
+    assert np.abs(displacement - expected).max() < 1e-12
