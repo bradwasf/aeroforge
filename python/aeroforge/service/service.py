@@ -587,13 +587,15 @@ class AeroForgeService:
         project_id: str | None = None,
         model: dict[str, Any] | None = None,
         template: str | None = None,
+        example: Literal["navion", "navion-unassisted"] | None = None,
         by: Principal,
         message: str = "initial model",
     ) -> dict[str, Any]:
         """Create a project; optionally commit an initial model (draft) and a graph template.
 
         ``template="auto"`` picks the single template registered for the model's vehicle
-        class (error if none or several match).
+        class (error if none or several match). A bundled example supplies both
+        the model and its graph. Only "navion" enables measured aileron yaw.
         """
         actor = self._actor(by)
         _check_message(message, "the initial revision message is empty")  # issue #101
@@ -601,6 +603,15 @@ class AeroForgeService:
         root = project_dir(self.projects_dir, pid)
         if root.exists():
             raise ConflictError(f"project {pid!r} already exists")
+        if example is not None:
+            if example not in ("navion", "navion-unassisted"):
+                raise InvalidRequestError(f"unknown project example {example!r}")
+            if model is not None or template is not None:
+                raise InvalidRequestError("an example already supplies its model and graph template")
+            from aeroforge.reference import navion
+
+            model = navion.reference_data()["model"]
+            template = "fixed_wing"
         aircraft = validate_model(model) if model is not None else None
         if template is not None and aircraft is None:
             raise InvalidRequestError("a graph template needs an initial model")
@@ -608,6 +619,9 @@ class AeroForgeService:
         if template is not None:
             assert aircraft is not None
             defn = self._template_definition(template, aircraft.to_canonical_dict())
+            if example is not None:
+                navion.configure(defn, assisted=example == "navion")
+                build_graph(defn, self.plugins.node_types)
         self.projects_dir.mkdir(parents=True, exist_ok=True)
         kw = {"clock": self._clock} if self._clock else {}
         try:

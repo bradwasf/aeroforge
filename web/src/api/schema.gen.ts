@@ -1618,6 +1618,11 @@ export interface components {
         /** CreateProject */
         CreateProject: {
             /**
+             * Example
+             * @description Built-in model and graph. Omit model and template.
+             */
+            example?: ("navion" | "navion-unassisted") | null;
+            /**
              * Id
              * @description Project id; default: slug of name
              */

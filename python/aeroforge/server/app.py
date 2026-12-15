@@ -583,7 +583,7 @@ def create_app(
     def create_project(body: S.CreateProject) -> Any:
         return svc.create_project(
             body.name, project_id=body.id, model=body.model, template=body.template,
-            by=me, message=body.message,
+            by=me, message=body.message, example=body.example,
         )
 
     @app.get("/api/projects/{project}", response_model=S.ProjectDetail, responses=ERR,

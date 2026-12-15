@@ -11,6 +11,7 @@ export type ProvenanceClass = S['ResultQuantity']['provenance'];
 export type InputProvenance = S['ModelResponse']['provenance'];
 
 export type Health = S['Health'];
+export type ProjectExample = NonNullable<S['CreateProject']['example']>;
 export type ProjectSummary = S['ProjectSummary'];
 export type ProjectDetail = S['ProjectDetail'];
 export type RevisionInfo = S['RevisionInfo'];

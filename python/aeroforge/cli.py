@@ -330,7 +330,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("init", help="create a project")
     p.add_argument("name")
     p.add_argument("--id", help="project id (default: slug of name)")
-    p.add_argument("--model", type=Path, help="aircraft JSON file for the initial revision")
+    initial = p.add_mutually_exclusive_group()
+    initial.add_argument("--model", type=Path, help="aircraft JSON file for the initial revision")
+    initial.add_argument("--example", choices=["navion", "navion-unassisted"],
+                         help="bundled Navion model and graph, with or without NASA aileron yaw data")
     p.add_argument("--template", help="graph template name, or 'auto'")
 
     sub.add_parser("list", help="list projects")
@@ -429,7 +432,8 @@ def main(argv: list[str] | None = None) -> int:
         me = svc.local_session()
         if a.cmd == "init":
             model = json.loads(a.model.read_text(encoding="utf-8")) if a.model else None
-            out = svc.create_project(a.name, project_id=a.id, model=model, template=a.template, by=me)
+            out = svc.create_project(a.name, project_id=a.id, model=model, template=a.template,
+                                     example=a.example, by=me)
             _print(out, a.json) if a.json else _say(f"created {out['id']} at {svc.projects_dir / out['id']}")
         elif a.cmd == "list":
             out = svc.list_projects()

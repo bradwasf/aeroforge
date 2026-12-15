@@ -6,6 +6,26 @@ a separate set of wind-tunnel measurements for aileron yaw. Use
 fixed-wing template leaves both yaw options off. No external DATCOM binary
 or NASA PDF is needed to run the example.
 
+## Installed example
+
+Select **Navion · NASA reference aircraft** under **New project** or use
+`aeroforge init demo --example navion`. For the same graph without measured
+yaw, clear **Use wind-tunnel data for aileron yaw** or choose
+`--example navion-unassisted`. The service and `POST /api/projects` take
+the same names in `example`. Omit `model` and `template` when choosing an
+example. Importing an aircraft JSON file continues to use the ordinary
+template. In an existing graph, set `derivatives.settings.aileron_yaw`
+to `null` before changing the wing, its controls or airfoils.
+
+`aeroforge.reference.navion.reference_data()` returns a fresh copy of the
+model, NASA source records with PDF hashes and raw Shivers readings.
+The figure 26 reading allowance is ±2 pixels on the recorded calibration.
+The original data file pins the applicable wing digest independently of
+the project. Regenerate the [installed payload](../../python/aeroforge/reference/navion.json)
+with `uv run python data/reference/navion/build_model.py`. A changed wing
+requires a new applicability review before changing the digest. Benchmark
+targets stay in the source checkout.
+
 ## What is transferred
 
 The source is [SHIVERS-TND5857](../../SOURCES.md), Figs. 12(a) and 26,

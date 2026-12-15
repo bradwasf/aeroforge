@@ -22,7 +22,7 @@ import { ndjsonParser } from '../lib/ndjson';
 import type { ChatEvent } from '../lib/assistant';
 import type { paths } from './schema.gen';
 import { componentsOf, normalizeSettings } from '../lib/settings';
-import type { AssistantChatRequest, AssistantSettings, Edit, ErrorBody, SettingsUpdate } from './types';
+import type { AssistantChatRequest, AssistantSettings, Edit, ErrorBody, ProjectExample, SettingsUpdate } from './types';
 
 const http = createClient<paths>({ baseUrl: '' });
 http.use({
@@ -168,7 +168,7 @@ export const api = {
   listTemplates: () => call(http.GET('/api/graph-templates')),
 
   listProjects: () => call(http.GET('/api/projects')),
-  createProject: (body: { name: string; model?: Record<string, unknown> | null; template?: string | null; message?: string }) =>
+  createProject: (body: { name: string; example?: ProjectExample; model?: Record<string, unknown> | null; template?: string | null; message?: string }) =>
     call(http.POST('/api/projects', { body: { ...body, message: body.message ?? 'initial model' } })),
   openProject: (project: string) => call(http.GET('/api/projects/{project}', { params: { path: { project } } })),
 

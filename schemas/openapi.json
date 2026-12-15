@@ -1155,6 +1155,22 @@
       "CreateProject": {
         "additionalProperties": false,
         "properties": {
+          "example": {
+            "anyOf": [
+              {
+                "enum": [
+                  "navion",
+                  "navion-unassisted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Built-in model and graph. Omit model and template.",
+            "title": "Example"
+          },
           "id": {
             "anyOf": [
               {

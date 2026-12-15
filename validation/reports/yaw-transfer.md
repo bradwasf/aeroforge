@@ -166,3 +166,21 @@ python validation/scripts/navion_comparison.py runs/base/summary.json runs/assis
 To require both three-level estimates as well, append `--directional` to
 the refinement command. It reports all unresolved derivatives and returns
 status 1 on this case.
+
+## Installed example check
+
+On 2026-12-15, built the macOS arm64 wheel from the source distribution
+and installed it offline into a fresh Python 3.13 environment with the
+aerodynamics dependencies and a separate copy of AVL 3.52. Ran both
+CLI examples in isolated Python with an audit hook rejecting socket
+connections and reads from the checkout’s Python, data, examples and
+development environment directories. Both produced 12 fresh results out
+of 12. The original AVL convergence warnings remained visible.
+
+[Package checks](../../tests/test_navion_example.py) require exact JSON
+equality with the model, chart readings and source records. They also
+require CLI and HTTP graphs to agree exactly and both variants to differ
+only in the measured aileron table. All six passed, including rejection
+of a modified wing. The [browser checks](../../web/e2e/navion_slice.spec.ts)
+passed for both choices and for ordinary file import. These checks verify
+distribution and project setup. The physical limitations above still apply.

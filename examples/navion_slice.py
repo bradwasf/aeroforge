@@ -71,29 +71,6 @@ def _out(res: dict[str, dict[str, Any]], node: str) -> dict[str, Any]:
     return r["outputs"]
 
 
-def shivers_aileron() -> dict[str, Any]:
-    """Convert Shivers' clean-wing chart readings to L/q [m²] and slopes [/rad]."""
-    from aeroforge.analyses.nodes._yaw import AileronYawData, wing_identity
-    from aeroforge.model import load_aircraft
-
-    data = json.loads((NAVION / "shivers-aileron.json").read_text())
-    lift, controls = data["fig12a"], data["fig26"]
-    w = data["thrust_coefficient"] / lift["thrust_upper"]
-    area = data["area_ft2"] * 0.3048**2
-    scale = math.degrees(0.001 / controls["pixels_per_milli_per_degree"])
-    loading = [
-        area * (lift["zero_y"] - ((1 - w) * low + w * high)) / lift["pixels_per_cl"]
-        for low, high in zip(lift["zero_thrust_y"], lift["upper_thrust_y"], strict=True)
-    ]
-    return AileronYawData(
-        wing_sha256=wing_identity(load_aircraft(json.loads((NAVION / "navion.aircraft.json").read_text()))),
-        moment_z=data["moment_z_ft"] * 0.3048,
-        source=data["source"], moment_fraction=data["moment_fraction"], lift_area=tuple(loading),
-        roll=tuple(scale * p for p in controls["roll_px"]),
-        yaw=tuple(scale * p for p in controls["yaw_px"]),
-    ).model_dump(mode="json")
-
-
 def run_slice(
     out_dir: Path, *, baseline: bool = False, trailing_leg_forces: bool = False,
     lattice_only: bool = False, previous: bool = False, unassisted: bool = False,
@@ -101,9 +78,9 @@ def run_slice(
     """Run the twelve steps; return the summary (deterministic) and the timings."""
     hybrid = not (baseline or trailing_leg_forces or lattice_only)
     roll_yaw = hybrid and not previous
-    aileron = shivers_aileron() if roll_yaw and not unassisted else None
     if sum((baseline, trailing_leg_forces, lattice_only, previous, unassisted)) > 1:
         raise ValueError("Navion variants are mutually exclusive")
+    from aeroforge.reference.navion import reference_data
     from aeroforge.service import AeroForgeService
 
     sys.path.insert(0, str(NAVION))
@@ -125,14 +102,23 @@ def run_slice(
     #    the committed file (no hand edits)
     model = build_model.build()
     committed = json.loads((NAVION / "navion.aircraft.json").read_text())
-    if json.loads(json.dumps(model)) != committed:
+    if json.loads(json.dumps(model)) != committed or reference_data()["model"] != committed:
         raise RuntimeError("navion.aircraft.json differs from build_model.build(): regenerate it")
-    proj = svc.create_project("navion-slice", model=model, template="auto", by=me,
-                              message="Navion from public data (Suit, Teper, Fig. X-1)")
+    message = "Navion from public data (Suit, Teper, Fig. X-1)"
+    if roll_yaw:
+        example = "navion-unassisted" if unassisted else "navion"
+        proj = svc.create_project("navion-slice", example=example, by=me, message=message)
+    else:
+        proj = svc.create_project("navion-slice", model=model, template="auto", by=me, message=message)
     pid, rev_a = proj["id"], proj["head"]
     graph = svc.get_graph_definition(pid)
     options: dict[str, Any] = {}
-    if not baseline:
+    aileron = None
+    if roll_yaw:
+        settings = next(n["settings"] for n in graph["definition"]["nodes"]
+                        if n["type"] == "aero.derivatives")
+        options, aileron = settings["options"], settings["aileron_yaw"]
+    elif not baseline:
         # Resolve slope factors from the current airfoils on every edit.
         # The 6410 substitute at the tip exceeds R824's 4% camber evidence.
         options = {
@@ -143,21 +129,12 @@ def run_slice(
         }
         if trailing_leg_forces or hybrid:
             options["trailing_leg_forces"] = True
-        if roll_yaw:
-            options.update(
-                sealed_plain_flaps="lattice_section_force",
-                nchord=16, nspan=44, nspan_by_surface={"htail": 20, "fin": 20},
-                cspace=0.0, sspace=-2.0, vortex_core=[0.0, 0.0001],
-            )
         for node in graph["definition"]["nodes"]:
             if node["solver"] == "avl":
                 node["settings"]["options"].update(options)
                 if node["type"] == "aero.derivatives":
                     node["settings"]["refine_trim"] = True
                     node["settings"]["lateral_buildup"] = hybrid
-                    if roll_yaw:
-                        node["settings"]["roll_yaw"] = True
-                        node["settings"]["aileron_yaw"] = aileron
         graph = svc.set_graph_definition(pid, graph["definition"], by=me)
     prov.update(project=pid, revision_a=rev_a)
     s["steps"]["2_configuration"] = {

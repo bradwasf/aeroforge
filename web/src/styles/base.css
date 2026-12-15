@@ -940,6 +940,24 @@ table.grid tr.selected td:first-child {
   font-weight: 500;
   color: var(--fg-1);
 }
+.new-project-dialog {
+  max-height: 84vh;
+  overflow-y: auto;
+}
+.navion-example {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-5);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  line-height: 1.5;
+}
+.dialog .navion-example label {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+}
 .dialog .actions {
   display: flex;
   justify-content: flex-end;

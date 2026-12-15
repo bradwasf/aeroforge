@@ -302,7 +302,10 @@ def test_e5a_cancel_kills_the_node_and_its_session_grandchild(tmp_path):
     cancel = threading.Event()
 
     def trigger():
+        # Spawner records its own PID after the grandchild publishes its PID.
+        # Wait for both before cancellation can interrupt that second write.
         _pid(pid_file)
+        _pid(Path(str(pid_file) + ".node"))
         cancel.set()
 
     threading.Thread(target=trigger, daemon=True).start()
