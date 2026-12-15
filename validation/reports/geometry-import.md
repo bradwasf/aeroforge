@@ -67,3 +67,16 @@ Three historical expected failures remain in those suites. They assert supersede
 behaviour for the word “exact” on a CAD estimate, a former lower bound on
 per-triangle memory consumption, and the absence of an import service. None is
 included in the 16 numerical comparisons.
+
+## AVL coordinate export
+
+The export note now warns that its four-wing sample does not bound
+camber-reconstruction error for other wings. The [six additional
+wings](../../tests/data/geometry_import_verify/r3/avl/camber_r3.json)
+range from +0.00292 to +0.00682 in lift and −0.00196 to +0.00077 in
+pitching moment for the change from the NACA 4412 keyword to 201 coordinates
+at 3° incidence. [Live AVL checks](../../tests/verify_geometry_import_r3_avl.py)
+reproduced these differences to the original 2 × 10⁻⁵ absolute tolerance.
+The R2 and R3 export suites had 59 passes and two expected failures on
+2026-12-15. The failed hypotheses extrapolate narrower samples to other
+geometries. Explicit coordinates still produce a different mean line in AVL.
