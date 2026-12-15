@@ -239,7 +239,10 @@ if (-not $SuiteOnly) {
   $p = Run-Pytest "portable" @(
     "tests/test_windows_portability.py", "tests/test_portable_limits.py",
     "tests/test_portable_locks.py", "tests/test_execution_limits.py",
-    "tests/test_parent_watch.py")
+    "tests/test_parent_watch.py", "tests/test_ai_kill_tree.py",
+    "tests/test_ai_agents.py::test_cancel_kills_the_whole_process_tree",
+    "tests/verify_graph_engine.py::test_process_timeout_kills_child_and_blocks_downstream",
+    "tests/test_license_audit.py::test_jsbsim_expression_covers_its_licensed_files")
   if ($p.code -ne 0) { $failed += "portable: failures" }
 
   # Files one process replaces while others read them (#163): result-store refs (the stress

@@ -47,7 +47,7 @@ there is a Windows implementation; **POSIX-only** means the feature has no Windo
 | `server/cli.py:97` | `SO_REUSEADDR` | `SO_EXCLUSIVEADDRUSE` | portable |
 | `ai/shellenv.py:74` | `pwd.getpwuid(os.getuid())` | not reached: Windows reads `PATH` from the registry (`:251`) | guarded (`ImportError` caught) |
 | `ai/shellenv.py:143`, `:163`, `:112` | login shell `-ilc`, `setsid`, `killpg`, `2>/dev/null` in a POSIX shell | not reached on Windows (`:251` returns first) | POSIX-only branch |
-| `ai/procs.py:70`, `:172`, `:181` | `start_new_session`, `os.killpg`, `ps -A` | `CREATE_NEW_PROCESS_GROUP`, `taskkill /T /F` | portable |
+| `ai/procs.py` | `start_new_session`, `os.killpg`, `ps -A` | Start suspended, assign to a kill-on-close Job Object, then resume. If assignment fails, stop the launcher and report the error. Cancellation waits for the job to empty within the grace period. | portable |
 | `ai/probe.py:186`, `:213` | `start_new_session`, `os.killpg` | `CREATE_NEW_PROCESS_GROUP`, `taskkill /T /F` | portable |
 | `ai/probe.py` (`launch_argv`), used by `ai/procs.py` and `run_capture` | `exec` of the resolved file with the argument vector as given | a `.cmd`/`.bat` is run by `cmd.exe`, which re-parses the arguments (Python quotes them for the C runtime only): an npm Node shim is started as `node <script>`, any other batch file only with arguments `cmd.exe` leaves alone, else refused | portable |
 | `ai/bridge.py:239`, `worker/client.py:65` | permission bits `& 0o077` | skipped on Windows | guarded |

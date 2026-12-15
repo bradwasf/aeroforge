@@ -207,6 +207,50 @@ def test_job_cpu_exceeded_needs_the_limit_and_error_not_enough_quota():
     assert not L.job_cpu_exceeded(None, 1816)
 
 
+class EndingJob:
+    """Stand-in job whose member count falls as the given sequence after terminate()."""
+
+    def __init__(self, counts):
+        self.counts = list(counts)
+        self.terminated = 0
+        self.closed = 0
+
+    def terminate(self):
+        self.terminated += 1
+
+    def active_processes(self):
+        return self.counts.pop(0) if len(self.counts) > 1 else self.counts[0]
+
+    def close(self):
+        self.closed += 1
+
+
+def _fake_clock():
+    now = [0.0]
+
+    def sleep(dt):
+        now[0] += dt
+
+    return (lambda: now[0]), sleep
+
+
+def test_end_job_terminates_and_waits_until_the_job_is_empty():
+    clock, sleep = _fake_clock()
+    job = EndingJob([3, 2, 0])
+    assert L.end_job(job, 5.0, poll_s=0.1, clock=clock, sleep=sleep)
+    assert job.terminated == 1 and job.counts == [0]
+    assert clock() == pytest.approx(0.2)  # returned as soon as the count was 0
+
+
+def test_end_job_gives_up_at_the_deadline_or_when_the_count_is_unreadable():
+    clock, sleep = _fake_clock()
+    assert not L.end_job(EndingJob([1]), 1.0, poll_s=0.3, clock=clock, sleep=sleep)
+    assert clock() == pytest.approx(1.0)
+    clock, sleep = _fake_clock()
+    assert not L.end_job(EndingJob([None]), 1.0, clock=clock, sleep=sleep)
+    assert clock() == 0.0
+
+
 def test_job_limit_fields_optional_limits():
     f = L.job_limit_fields(None, None, job_cpu_seconds=2.5, job_memory_bytes=1 << 30,
                            active_processes=4)

@@ -16,7 +16,17 @@ import time
 
 import pytest
 import service_toy_plugins as TP
-from ai_fakes import CLI_NAMES, Fakes, alive, consent, done, errors, make_assistant, run_chat
+from ai_fakes import (
+    CLI_NAMES,
+    Fakes,
+    alive,
+    consent,
+    done,
+    errors,
+    make_assistant,
+    run_chat,
+    wait_gone,
+)
 
 from aeroforge.service import AeroForgeService
 from aeroforge.service.errors import ConflictError
@@ -379,8 +389,7 @@ def test_builtin_tool_use_stops_the_turn(svc, fakes, provider):
     assert errors(ev)[0]["reason"] == "protocol", ev
     assert time.monotonic() - t0 < 25  # stopped, not waited out
     pids = {r["pid"] for r in fakes.log() if r.get("cli")}
-    time.sleep(0.2)
-    assert not [p for p in pids if alive(p)]
+    assert wait_gone(pids) == [], "still running after the stopped turn ended"
 
 
 # =========================================================================================
@@ -438,9 +447,12 @@ def test_cancel_kills_the_whole_process_tree(svc, fakes, provider):
     t.join(30)
     assert not t.is_alive()
     assert errors(out)[-1]["reason"] == "cancelled"
-    time.sleep(0.3)
+    # the cancelled tree must not outlive the turn (on Windows the CLI is the launcher's
+    # grandchild; #251, #257). wait_gone allows 10 s, so this catches only a process that
+    # never dies: that kill_tree has waited for every process before the stream ends is
+    # checked, with no allowance, in test_ai_kill_tree.py
     pids = {r["pid"] for r in fakes.log() if r.get("cli")}
-    assert not alive(sleeper) and not [p for p in pids if alive(p)]
+    assert wait_gone([sleeper, *pids]) == [], "still running after the cancelled turn ended"
 
 
 def test_wall_time_limit_times_out_and_kills(svc, fakes):
