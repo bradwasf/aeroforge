@@ -116,13 +116,22 @@ def test_process_timeout_kills_child_and_blocks_downstream():
             NodeSpec("after", V.Plus1, inputs={"src": "hang"}),
         ]
     )
-    t0 = time.monotonic()
-    rep = Engine(g).run(CANON)
-    elapsed = time.monotonic() - t0
+    # The timeout starts in the worker, after graph preparation (#280). Check
+    # the recorded interval including spawn, and time the return independently
+    # from the first started event so a delay after failure is still caught.
+    started = []
+
+    def observe(event):
+        if event.kind == "started" and event.node == "hang":
+            started.append(time.monotonic())
+
+    rep = Engine(g, on_event=observe).run(CANON)
+    finished = time.monotonic()
     assert rep.outcomes == {"hang": "failed", "after": "blocked"}
-    assert rep.records["hang"].error.type == "TimeoutError"
-    # tolerance: 1 s timeout + spawn start-up (~1-3 s on a loaded laptop) + 2 s join grace
-    assert elapsed < 15.0
+    record = rep.records["hang"]
+    assert record.error.type == "TimeoutError"
+    assert 1.0 <= record.wall_time_s < 15.0
+    assert len(started) == 1 and finished - started[0] < 15.0
     deadline = time.monotonic() + 5.0
     while _children_named("aeroforge-node-hang") and time.monotonic() < deadline:
         time.sleep(0.05)

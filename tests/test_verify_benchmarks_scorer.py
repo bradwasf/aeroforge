@@ -198,14 +198,18 @@ def test_t5_skipped_solvers_and_cases_are_recorded():
 
 
 def test_t5_skips_recorded_and_avl_scored_after_62():
-    """Replacement for test_t5_skipped_solvers_and_cases_are_recorded after #62: the remaining skips
-    (xfoil on incomplete R586 sweeps, the reference-only Navion case) are recorded with reasons,
-    and AVL is scored on all seven TN 1270 wings against the pre-registered tolerances instead of
-    being skipped."""
+    """Replacement for test_t5_skipped_solvers_and_cases_are_recorded after #62: the remaining skip
+    (the reference-only Navion case) is recorded with its reason, and AVL is scored on all seven
+    TN 1270 wings against the pre-registered tolerances instead of being skipped. Since #241,
+    XFOIL is scored on the R586 sweeps with isolated missing angles instead of being skipped,
+    and every such sweep is listed in the summary's incomplete-sweep table."""
     run = json.loads((RES / "run.json").read_text(encoding="utf-8"))
     skipped = {s.get("solver") or s.get("case") for s in run["skipped"]}
-    assert {"xfoil", "suit1972.navion.flight-derivatives"} <= skipped
-    assert "avl" not in skipped
+    assert "suit1972.navion.flight-derivatives" in skipped
+    assert "avl" not in skipped and "xfoil" not in skipped
+    xfoil = json.loads((RES / "xfoil.json").read_text(encoding="utf-8"))
+    r586 = {p["case"] for p in xfoil["points"] if p["case"].startswith("jacobs1937.")}
+    assert len(r586) == 4, r586
     assert all(s["reason"] for s in run["skipped"])
     avl = json.loads((RES / "avl.json").read_text(encoding="utf-8"))
     wings = {p["case"] for p in avl["points"]}
@@ -214,7 +218,8 @@ def test_t5_skips_recorded_and_avl_scored_after_62():
     assert acc["status"] == "pre-registered"
     assert all(acc[q]["n"] == 7 for q in ("CL_alpha", "alpha_L0", "Cm_L0", "dCm_dCL_L0"))
     summary = (RES / "summary.md").read_text(encoding="utf-8")
-    assert "## avl (" in summary and "`xfoil`" in summary and "suit1972" in summary
+    assert "## avl (" in summary and "suit1972" in summary
+    assert "### Incomplete section sweeps" in summary and "jacobs1937.naca4412.vdt" in summary
 
 
 # ---- defects ----------------------------------------------------------------------------------

@@ -207,6 +207,50 @@ def test_job_cpu_exceeded_needs_the_limit_and_error_not_enough_quota():
     assert not L.job_cpu_exceeded(None, 1816)
 
 
+class EndingJob:
+    """Stand-in job whose member count falls as the given sequence after terminate()."""
+
+    def __init__(self, counts):
+        self.counts = list(counts)
+        self.terminated = 0
+        self.closed = 0
+
+    def terminate(self):
+        self.terminated += 1
+
+    def active_processes(self):
+        return self.counts.pop(0) if len(self.counts) > 1 else self.counts[0]
+
+    def close(self):
+        self.closed += 1
+
+
+def _fake_clock():
+    now = [0.0]
+
+    def sleep(dt):
+        now[0] += dt
+
+    return (lambda: now[0]), sleep
+
+
+def test_end_job_terminates_and_waits_until_the_job_is_empty():
+    clock, sleep = _fake_clock()
+    job = EndingJob([3, 2, 0])
+    assert L.end_job(job, 5.0, poll_s=0.1, clock=clock, sleep=sleep)
+    assert job.terminated == 1 and job.counts == [0]
+    assert clock() == pytest.approx(0.2)  # returned as soon as the count was 0
+
+
+def test_end_job_gives_up_at_the_deadline_or_when_the_count_is_unreadable():
+    clock, sleep = _fake_clock()
+    assert not L.end_job(EndingJob([1]), 1.0, poll_s=0.3, clock=clock, sleep=sleep)
+    assert clock() == pytest.approx(1.0)
+    clock, sleep = _fake_clock()
+    assert not L.end_job(EndingJob([None]), 1.0, clock=clock, sleep=sleep)
+    assert clock() == 0.0
+
+
 def test_job_limit_fields_optional_limits():
     f = L.job_limit_fields(None, None, job_cpu_seconds=2.5, job_memory_bytes=1 << 30,
                            active_processes=4)
@@ -332,6 +376,17 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
     jobs: list[FakeJob] = []
 
     class ArmedJob(FakeJob):
+        armed_at: float | None = None
+
+        def assign(self, proc):
+            super().assign(proc)
+            self.assigned_at = time.monotonic()
+
+        def set_job_cpu_limit(self, seconds: float) -> None:
+            if self.armed_at is None:
+                self.armed_at = time.monotonic()
+            super().set_job_cpu_limit(seconds)
+
         # the job's accounting jumps past the limit once the engine has taken its baseline
         # and armed the backstop: only the job bound sees it (as for descendants that start
         # and exit between two samples, issue #90)
@@ -347,14 +402,17 @@ def test_engine_puts_a_limited_node_in_a_job_and_counts_its_accounting(monkeypat
     spec = NodeSpec("burn", E.BurnCPU, settings={"seconds": 30},
                     limits=NodeLimits(cpu_seconds=5.0))
     eng, events = _engine(spec)
-    t0 = time.monotonic()
     rep = eng.run({})
-    assert time.monotonic() - t0 < 20  # stopped by the job bound, not after 30 s of burning
+    finished = time.monotonic()
+    # Arming follows the start message or the 10 s spawn grace (#279).
+    # Bound that wait separately from the response to the 50 s usage jump.
+    (job,) = jobs
+    assert job.armed_at is not None and job.armed_at - job.assigned_at < 20
+    assert finished - job.armed_at < 20
     err = rep.records["burn"].error
     assert err is not None and err.type == "ResourceLimitExceeded", err
     lim = next(e for e in events if e.kind == "failed").detail["limit"]
     assert lim["kind"] == "cpu_time" and lim["measured"] >= 45.0
-    (job,) = jobs
     assert job.job_cpu_seconds == 6.0  # backstop armed at start: limit + 1 s grace
     assert job.closed == 1
 

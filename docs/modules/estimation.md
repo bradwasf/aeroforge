@@ -203,6 +203,12 @@ carries an infinite `atol`. In addition:
     can therefore change `Φ` by `u·‖F·Δt‖`, about 0.1 % at the limit.
   - Far beyond the limit, SciPy's `expm` can run for minutes or return a finite, **wrong**
     `Φ` (e.g. `−I`).
+  - The guard is normwise, so it also refuses some steps whose result is finite and was
+    computed correctly before: a nilpotent `F` such as `[[0, 1e50], [0, 0]]` with `Δt = 1`
+    has the exact `Φ = I + F·Δt`, and a strictly triangular `F` keeps its zero pattern under
+    the rounding of `F·Δt`, so the normwise condition bound overstates its sensitivity. This
+    costs completeness, not soundness: such a step raises `ValueError` instead of returning
+    a result.
   - `W·Δt` is not limited: it enters `exp(M)` linearly, and for `F = 0` the result
     `[[I, WΔt], [0, I]]` is exact.
   - `van_loan_bounded` also runs its cheap-estimate range check (`‖FΔt‖ ≤ 700`) before

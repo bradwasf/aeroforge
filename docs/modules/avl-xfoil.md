@@ -60,14 +60,17 @@ Patches:
 - `scripts/build_xfoil.sh` pins every file above by SHA-256 (`PATCH_SHA256`), as it pins the
   tarball, and stops on a mismatch or an unpinned patch. It writes `bin/xfoil-build.txt`
   beside the binary: the tarball and each patch applied, with its SHA-256
-  (`xfoil.build_record(exe)` reads it). The component packager does not copy it into the
-  payload yet; the tests treat a binary without a record as lacking 0002.
-- **Which builds carry 0002.** Source builds made with this script. The shipped XFOIL
-  component, revision 1 (recipe e649fd1d), predates 0002 and has no build record; it gets the
-  patch at its next rebuild. Until then the E387 hang of #200 is handled by the CPU limit
-  (below): the diverging point is stopped and flagged, and the rest of the polar is kept.
-  The tests that depend on the patch read the build record and, when the binary in use does
-  not list 0002 with the in-repo SHA-256, assert that behaviour instead.
+  (`xfoil.build_record(exe)` reads it). The component packager checks it against the recipe
+  it built from (every line a pinned tarball or a recipe file with its SHA-256, every recipe
+  patch listed, no absolute path) and ships it in the payload beside the binary (#246); the
+  tests treat a binary without a record as lacking 0002.
+- **Which builds carry 0002.** Source builds made with this script, and the XFOIL component
+  from revision 2 (recipe fd7c630b), whose payload carries the build record. Revision 1
+  (recipe e649fd1d) predates 0002 and has no record. Without the patch the E387 hang of #200
+  is handled by the CPU limit (below): the diverging point is stopped and flagged, and the
+  rest of the polar is kept. The tests that depend on the patch read the build record and,
+  when the binary in use does not list 0002 with the in-repo SHA-256, assert that behaviour
+  instead.
 
 Licences: GPL-2.0-or-later programs, used strictly as separate programs through files and
 stdin. They are never linked and the binaries are not redistributed. See
@@ -85,13 +88,18 @@ test that needs it is skipped with that reason.
   - `conditions`: `FlightCondition`s or dicts (as for the AeroSandbox adapters);
   - optional `mach` (otherwise V / a(h), ISA);
   - `controls`: {role, surface id, or `<id>:<channel>` for elevons/ruddervators: δ [rad]};
-  - `derivatives`, `strips`, `hinge_moments`;
+  - `derivatives`, `derivative_vars`, `strips`, `hinge_moments`;
   - `convergence`: `True` (default) runs the lattice-refinement study below; `False` skips it
     (the output is then flagged `avl.lattice_not_assessed`); a dict overrides the study
     tolerances `rel_tol` (0.01), `abs_floor` (1e-4), `xnp_tol_cbar` (0.01);
   - `options` (lattice): `nchord` 12, `cspace` 1 (cosine), `nspan` 24, `sspace` 1,
     `nspan_by_surface`, `vortex_core` (`None` = AVL's defaults; or (VRCOREC, VRCOREW), written
     as AVL's `CORE` keyword, range-checked against AVL's own clamps 0–5 and 0–10, aoper.f).
+
+AVL rejects unknown top-level settings with `SolverInputError` (#278). Put lattice
+parameters under `settings["options"]`, for example `{"options": {"nchord": 16}}`.
+AVL computes its own derivatives. Omit the finite-difference `steps` argument when
+calling `build_aero_table` with AVL.
 
 **Translation** (`aircraft_to_avl`):
 - Every wing becomes a `SURFACE`; mirrored wings use `YDUPLICATE 0`.
@@ -576,6 +584,9 @@ The regime of each row is checked on every run (`benchmark_point`).
   - `retry` (True), `retry_step_deg` (0.25), `retry_fine_step_deg` (0.1; 0 = no second
     retry).
 
+XFOIL accepts these settings directly at the top level. An unknown key or a nested
+`options` mapping raises `SolverInputError` with the list of accepted keys (#278).
+
 **Execution.**
 - One process sweeps outward from the α closest to 0, then `INIT`s and sweeps the negative
   branch, accumulating with `PACC`.
@@ -592,15 +603,32 @@ The regime of each row is checked on every run (`benchmark_point`).
   (`unconverged`), and the rest of the sweep runs in a fresh process restarted at the
   branch's last converged α. That point is not retried. `RunLimits.timeout_s` still bounds
   the whole run and raises `SolverTimeoutError`. Without a CPU limit, nothing stops a point
-  early.
+  early. The one hang known in XFOIL 6.99 is removed by patch 0002 (above), in builds that
+  carry it.
 - **Worst case.** Each hanging point now costs up to `cpu_seconds` of CPU before its process
   is stopped, so a sweep with many such points can run until `timeout_s` (the `RunLimits`
   default is 600 s; the E387 verification uses 900 s) and then raise `SolverTimeoutError`,
   which loses the converged points too. Before #200 the first hang failed the polar after
   `cpu_seconds` (30 s in the E387 verification) with `SolverError`. A partial result
   on wall timeout is not returned: the registry checks the deadline again after the run, and
-  the result would be cached although it depends on machine load. The one hang known in XFOIL 6.99 is removed by patch 0002 (above), in builds
-  that carry it.
+  the result would be cached although it depends on machine load.
+- A diverged boundary layer (#235): once XFOIL's boundary layer goes NaN, the process prints
+  TRCHEK2 messages with NaN at tens of MB/s and goes on from that state. In the NACA 0012
+  grit-80 sweeps (Re 2.0, 3.99, 5.95·10⁶, M 0.15, transition at 5 % chord, −20…20°), the first
+  NaN came at ±14–14.5°. After it, no later angle of the positive branch converged, and the
+  negative branch converged again only 0.75–1° further on. The first-pass process wrote
+  1144–1248 MB. Now the process is stopped at the first line with a NaN (and past 64 MiB of
+  output, `LOG_MAX_BYTES`), and the rest of the sweep runs in a fresh process restarted at the
+  branch's last converged α, as for the CPU limit. The angle it was solving is retried like any
+  other failure, and a warning lists it (`diverged` in the raw payload). The same sweeps now
+  write 0.44–0.55 MB in all their processes, retries included, and converge at 153–155 of
+  161 angles. A retry that diverges is stopped there too, and that retry fails.
+  A restart can recover a finite prediction even when XFOIL misses leading-edge stall.
+  On the NACA 0012 grit-80 runs, inspect the `post_stall` errors for lift overprediction
+  before using the recovered points.
+- Output is read from a pipe (`OutputLimit`, see solvers.md) and never held whole. Each
+  process's log (`xfoil*.log`, `retry*.log`) keeps the first and last MiB and is written once;
+  `stdout.txt` is not written. `RawOutput.log` (the first pass) is bounded the same way.
 - `retried` marks points that converged only in the retry pass.
 - `naca_coordinates(designation, npan)` returns XFOIL-generated ordinates. They are used for
   AVL `AFILE`s.

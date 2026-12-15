@@ -9,8 +9,10 @@ slow test uses the product's defaults.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
+import statistics
 import subprocess
 import sys
 import threading
@@ -69,6 +71,30 @@ with lock.activity("restore", interval_s=interval) as act:
     time.sleep(600)
 """
 
+#: HOLDER, with every heartbeat of its report thread logged (one JSON line per beat to the
+#: file named by AF_TEST_BEAT_LOG): when it ran, whether there was progress to publish, and
+#: whether the file was written. A probe thread logs a tick every interval as well: it shows
+#: whether the holder's process was running at all. A waiter's "no progress" verdict can then
+#: be checked against what the holder really published, and why (#254).
+TRACED_HOLDER = """
+import json, os, sys, threading, time
+from aeroforge.service import home_lock as hl
+_log = open(os.environ["AF_TEST_BEAT_LOG"], "a", encoding="utf-8", buffering=1)
+_beat = hl.Activity.beat
+def beat(self):
+    t, before = time.time(), self._written
+    moved = self._progress != before
+    _beat(self)
+    _log.write(json.dumps({"t": t, "end": time.time(), "moved": moved,
+                           "wrote": self._written != before}) + "\\n")
+hl.Activity.beat = beat
+def probe(interval=float(sys.argv[2])):
+    while True:
+        _log.write(json.dumps({"probe": time.time()}) + "\\n")
+        time.sleep(interval)
+threading.Thread(target=probe, daemon=True).start()
+""" + HOLDER
+
 #: holds the lock and reports nothing (a running service)
 PLAIN = """
 import sys, time
@@ -114,9 +140,12 @@ def _wait_for(pred, timeout: float = 30.0) -> None:
 # venv launcher, Popen.pid would be the launcher's, not the pid of the process that takes the
 # lock and writes it into its activity report, and killing it would leave the holder running.
 def _holder(home: Path, trigger: Path, then: str = "stall",
-            interval: float = 0.1) -> subprocess.Popen[str]:
-    p = subprocess.Popen([PYTHON, "-c", HOLDER, str(home), str(interval), str(trigger),
-                          then], stdout=subprocess.PIPE, text=True, env=python_env())
+            interval: float = 0.1, beat_log: Path | None = None) -> subprocess.Popen[str]:
+    script, env = HOLDER, None
+    if beat_log is not None:
+        script, env = TRACED_HOLDER, {**os.environ, "AF_TEST_BEAT_LOG": str(beat_log)}
+    p = subprocess.Popen([PYTHON, "-c", script, str(home), str(interval), str(trigger),
+                          then], stdout=subprocess.PIPE, text=True, env=python_env(env))
     assert p.stdout is not None and p.stdout.readline().strip() == "held"
     return p
 
@@ -402,22 +431,104 @@ def test_only_a_small_regular_file_is_read_as_a_report(tmp_path, planted):
         _end(holder)
 
 
-def test_a_holder_that_keeps_making_progress_is_waited_for_up_to_the_ceiling(tmp_path):
-    home = tmp_path / "home"
-    holder = _holder(home, tmp_path / "never")
-    try:
-        t = time.monotonic()
-        seen: list[dict] = []
-        with pytest.raises(HomeInUseError, match="still in use after") as e:
-            HomeLock.acquire(home, wait_s=0.2, stale_s=0.6, ceiling_s=1.5, poll_s=0.05,
-                             on_activity=seen.append)
-        took = time.monotonic() - t
-        assert 1.5 <= took < 3.0, took
-        assert e.value.activity is not None and e.value.activity["state"] == "running"
-        assert "restoring backup: 3 of 10 files" in str(e.value)
-        assert seen and seen[-1]["progress"] == "restoring backup: 3 of 10 files"
-    finally:
-        _end(holder)
+def _stale_verdict_problem(beat_log: Path, verdict: float, stale: float,
+                           interval: float) -> tuple[float, str | None]:
+    """Check a waiter's "no progress" verdict against the holder's trace. ``verdict`` is the
+    wall time of the waiter's last read of the report, the read that found no new progress
+    for ``stale``. Returns the gap that ended at the verdict (from the holder's last
+    published report before it) and, if the product is at fault, why:
+
+    * a beat in the gap had progress to publish but could not write the report;
+    * the gap is no longer than ``stale`` (the waiter was wrong);
+    * the report thread does not beat on its cadence: the median time between its beats,
+      outside the gap, is more than twice ``interval``;
+    * the holder's process ran through the gap (its probe thread's longest pause is less
+      than half the gap), yet no report was published.
+
+    ``None`` means the runner stopped the holder's process for longer than the window."""
+    rows = [json.loads(x) for x in beat_log.read_text(encoding="utf-8").splitlines() if x]
+    beats = [r for r in rows if "probe" not in r]
+    probes = sorted(r["probe"] for r in rows if "probe" in r)
+    since = max((b["end"] for b in beats if b["wrote"] and b["end"] <= verdict), default=None)
+    if since is None:
+        return 0.0, "the waiter judged the holder before reading any report it published"
+    gap = verdict - since
+    failed = [b for b in beats if since < b["t"] < verdict and b["moved"] and not b["wrote"]]
+    if failed:
+        return gap, f"the holder's report could not be written ({len(failed)} beats in the gap)"
+    if gap <= stale:
+        return gap, f"the holder published progress {gap:.2f} s before the verdict (window {stale} s)"
+    spacing = [b - a for a, b in itertools.pairwise(sorted(x["t"] for x in beats))
+               if b <= since or a >= verdict]
+    if len(spacing) >= 2 and statistics.median(spacing) > 2 * interval:
+        return gap, (f"the report thread beats every {statistics.median(spacing):.2f} s "
+                     f"(median), not every {interval} s")
+    marks = [since, *(t for t in probes if since < t < verdict), verdict]
+    pause = max(b - a for a, b in itertools.pairwise(marks))
+    if pause < gap / 2:
+        return gap, (f"the holder's process ran through the {gap:.2f} s gap (its probe paused "
+                     f"{pause:.2f} s at most), yet published no report")
+    return gap, None
+
+
+def test_a_holder_that_keeps_making_progress_is_waited_for_up_to_the_ceiling(tmp_path,
+                                                                             monkeypatch):
+    """The waiter keeps waiting for a holder whose reports keep showing progress, past
+    ``wait_s``, until the ceiling.
+
+    The holder reports every 0.1 s, but a loaded runner can stop the holder's process for
+    longer than the 0.6 s stale window. The waiter is then right to call it stale, because
+    no progress was published (#254, Windows arm64 run 49399301818: "no progress for 1 s").
+    The holder logs every heartbeat and runs a probe thread, so a stale verdict is checked
+    against what it published and whether its process was running
+    (:func:`_stale_verdict_problem`):
+    * the runner stopped the holder's process through the gap that ended at the verdict, and
+      the report thread beats on its cadence otherwise: the verdict was right. The case is
+      run again with a window of twice the gap seen (the latency this runner shows), at most
+      three times;
+    * anything else (a failed write, no such gap, a slow report thread, a process that ran
+      but did not report) is a product bug: the test fails and says which.
+    """
+    reads: list[float] = []
+    read = hl._read_activity
+
+    def traced_read(path):
+        reads.append(time.time())
+        return read(path)
+
+    monkeypatch.setattr(hl, "_read_activity", traced_read)
+    stale, interval, gaps = 0.6, 0.1, []
+    for attempt in range(3):
+        home, beats = tmp_path / f"home{attempt}", tmp_path / f"beats{attempt}.jsonl"
+        ceiling = max(1.5, 2.5 * stale)
+        holder = _holder(home, tmp_path / "never", interval=interval, beat_log=beats)
+        try:
+            t = time.monotonic()
+            reads.clear()
+            seen: list[dict] = []
+            with pytest.raises(HomeInUseError) as e:
+                HomeLock.acquire(home, wait_s=0.2, stale_s=stale, ceiling_s=ceiling,
+                                 poll_s=0.05, on_activity=seen.append)
+            took, verdict = time.monotonic() - t, reads[-1]
+            if e.value.activity is not None and e.value.activity["state"] == "stale":
+                time.sleep(1.0)  # the report thread's cadence after the gap
+        finally:
+            _end(holder)
+        assert e.value.activity is not None, str(e.value)
+        if "still in use after" in str(e.value):
+            assert ceiling <= took < ceiling + 1.5, (took, ceiling)
+            assert "restoring backup: 3 of 10 files" in str(e.value)
+            assert e.value.activity["state"] == "running"
+            assert seen and seen[-1]["progress"] == "restoring backup: 3 of 10 files"
+            return
+        assert e.value.activity["state"] == "stale", str(e.value)
+        gap, problem = _stale_verdict_problem(beats, verdict, stale, interval)
+        assert problem is None, (f"the waiter called the holder stale after {took:.2f} s: "
+                                 f"{problem}: {e.value}")
+        gaps.append(round(gap, 2))
+        stale = 2 * gap
+    pytest.fail(f"the runner stopped the holder for longer than the stale window in all "
+                f"three attempts (gaps {gaps} s), so the ceiling was never reached")
 
 
 def test_no_wait_means_no_wait_even_for_a_reporting_holder(tmp_path):

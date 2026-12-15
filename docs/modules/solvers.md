@@ -73,6 +73,14 @@ them to structured failure records (`blocked` downstream).
   ID). Processes that leave the group themselves (`setsid`) are not tracked. It returns a
   `SubprocessResult` (return code, outputs, wall time, `timed_out`, `cancelled`,
   `rss_exceeded`, `limit_notes`); mapping to exceptions is the adapter's choice.
+* **Bounded output** (`output_limit=OutputLimit(max_bytes, head_bytes, tail_bytes, stop_on)`,
+  issue #235): stdout is read from a pipe as the child writes it, instead of being captured to
+  `stdout.txt`. The runner keeps the first `head_bytes` and the last `tail_bytes` (1 MiB each by
+  default) and only counts the rest (`stdout_bytes`), so memory and disk stay bounded whatever
+  the child writes. It stops the child past `max_bytes` (the byte budget), or when `stop_on`,
+  called with each complete line, returns True. Reading ends at the stop; the child is then
+  terminated like on a timeout. The stop is reported in `output_stop` (`"max_bytes"` or
+  `"stop_on"`), not raised. The XFOIL adapter uses it; the AVL adapter does not.
 * **Windows**: the child is created with `CREATE_NEW_PROCESS_GROUP` and
   assigned to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; `TerminateJobObject` runs
   on every exit path, so the tree is killed, and only processes started by the runner are in

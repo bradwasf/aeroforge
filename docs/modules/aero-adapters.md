@@ -26,6 +26,12 @@ from. See SOURCES.md.
 
 ## Methods (what each wrapped solver actually does)
 ### NeuralFoil (`neuralfoil`)
+
+Pass `alpha` [rad] and `reynolds` directly in `settings`. The optional keys are `mach`,
+`n_crit`, `xtr_upper`, `xtr_lower`, `model_size`, `flap_deflection` [rad],
+`flap_hinge_x_over_c`, `include_360_deg_effects` and `confidence_warn`.
+Unknown keys raise `SolverInputError` with the list of accepted keys (#278).
+
 Neural-network surrogate of XFoil trained on ~8 million XFoil runs (README), physics-informed
 architecture (Sharpe & Hansman, arXiv:2503.16323). The airfoil is re-fitted to 8+8 CST (Kulfan)
 weights plus leading-edge and TE-thickness parameters; inputs include sin 2α, cos α, ln Re,
@@ -67,6 +73,16 @@ rule, or `"collocation"`; "VLM: lattice checks and cambered wings", below) and
 a graph that switches its `aero_lattice` or `aero_derivatives` adapter from `avl` to an
 AeroSandbox adapter still passes them, so they are accepted, ignored and named in a warning.
 The same holds for the setting `convergence = False` (AVL's lattice study switched off).
+
+**Settings keys (#275).** The AeroSandbox 3-D adapters read the top-level settings
+`conditions`, `controls`, `control_surfaces`, `options`, `steps`, `derivatives`,
+`derivative_vars` and `convergence` (`asb3d.SETTINGS_KEYS`). Any other key is refused with
+`SolverInputError` naming it and the accepted keys. Before adapter v8 such a key was
+ignored, so an option placed at the top level (`{"camber_normals": "collocation"}` instead of
+`{"options": {"camber_normals": "collocation"}}`) ran the default without a word; the error
+now says when a refused key is a solver option. AVL's other settings `mach`, `strips` and
+`hinge_moments` (`asb3d.AVL_SETTINGS`) are accepted, ignored and named in a warning, as AVL's
+lattice options are.
 
 ### AeroBuildup (`asb.aerobuildup`)
 Workbook-style component buildup. Per wing section: geometric angle from the local velocity
@@ -613,9 +629,11 @@ carries no camber flag. For the panel-mean rule, the sum of the two estimates ag
 actual difference of the two solves to < 5 % on NACA 2412 and E387 at 10, 64 and 128 panels
 (`test_panel_mean_estimate_matches_the_collocation_solve`). The former h = 1e-6 difference of
 the piecewise-linear camber had the wrong sign on NACA 2412 from 64 panels (+0.0019 against
-−0.0011). The default stays `"panel_mean"`: changing
-it changes asb.vlm results and benchmark scores, and needs a criterion fixed in advance and
-judged on wings not yet run (#118).
+−0.0011). The default stays `"panel_mean"` (#118, #265). A flap encoded in the
+airfoil coordinates can introduce a jump in camber slope at the hinge. Sampling a single
+point can assign the entire panel to one side of that jump and bias control derivatives.
+Use the panel mean for those sections and check chordwise convergence. Explicit control
+deflections remain unsupported by `asb.vlm`.
 
 ## Low-aspect-ratio, V-surface, junction and near-plane flags
 These flags mark geometries where a method's coefficients can differ from a refined vortex-lattice

@@ -825,6 +825,14 @@ def crossings(num, den, dt):
             if L < 0:
                 g = -1 / L
                 out["phase"].append({"t": None, "w": w, "margin": (g, g), "endpoint": True})
+    # continuous: w -> inf, L -> D (ratio of the leading coefficients); D < 0 is a phase
+    # crossing with GM -1/D
+    if dt is None and len(trim(num)) == len(trim(den)):
+        L = Fr(trim(num)[-1]) / trim(den)[-1]
+        if L < 0:
+            g = -1 / L
+            out["phase"].append({"t": None, "w": (math.inf, math.inf), "margin": (g, g),
+                                 "endpoint": True})
     out["phase"].sort(key=lambda c: c["w"][0])
     out["gain"].sort(key=lambda c: c["w"][0])
     return out

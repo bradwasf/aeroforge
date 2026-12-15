@@ -1,15 +1,15 @@
-"""Agent CLI processes: own process group, whole-tree kill, bounded stderr.
+"""Agent CLI processes with bounded stderr and whole-tree cancellation.
 
-Every agent process the assistant starts runs in a new session/process group (POSIX) or a new
-process group (Windows). :meth:`AgentProcess.kill_tree` stops the agent *and everything it
-started* — the MCP server, tool subprocesses — by PID: first the descendants found in the
-process table, then the group, SIGTERM followed by SIGKILL after a grace period. Only
-processes descended from one we started are ever signalled.
+On POSIX each agent owns a new session. On Windows each agent starts suspended
+and joins its own kill-on-close Job Object before executing any launcher code.
+The job retains descendants after intermediate launchers exit. Cancellation
+uses the job and the original process handle, never a process-table snapshot.
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import queue
 import signal
@@ -17,10 +17,14 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Iterator, Mapping
 from typing import IO, Any
 
 from aeroforge.ai.probe import launch_argv
+from aeroforge.portable.limits import WinJob, end_job
+
+log = logging.getLogger("aeroforge.ai")  # its filter makes the text printable
 
 __all__ = ["AgentProcess", "descendants"]
 
@@ -49,6 +53,41 @@ def descendants(pid: int) -> list[int]:
     return found
 
 
+# WinBase.h CREATE_SUSPENDED. Popen closes the primary thread handle, so
+# resume through psutil while Popen retains the original process handle.
+_CREATE_SUSPENDED = 0x00000004
+
+
+def _start_windows_agent(argv: list[str], **kw: Any) -> tuple[subprocess.Popen, WinJob]:
+    import psutil
+
+    job = WinJob()
+    try:
+        proc = subprocess.Popen(argv, creationflags=(
+            _CREATE_SUSPENDED | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0)), **kw)
+        try:
+            job.assign(proc)
+            psutil.Process(proc.pid).resume()
+        except BaseException:
+            # Assignment or resume failed. Do not leave a suspended launcher.
+            with contextlib.suppress(OSError):
+                proc.kill()
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                proc.wait(timeout=2.0)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
+            raise
+    except BaseException:
+        job.close()
+        raise
+    # Also cover short-lived callers that wait for a clean exit without kill_tree.
+    weakref.finalize(proc, job.close)
+    return proc, job
+
+
 class AgentProcess:
     """A started agent CLI. ``stdout`` is read by the driver; stderr is kept (last 16 KiB)
     for error messages only and never logged.
@@ -69,28 +108,37 @@ class AgentProcess:
 
     def __init__(self, argv: list[str], *, env: Mapping[str, str], cwd: str,
                  stdin: bool = True) -> None:
-        kw: dict[str, Any] = {}
-        if os.name == "nt":
-            kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                                   | getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        else:
-            kw["start_new_session"] = True
         self.argv = list(argv)
-        # Windows batch files: started without cmd.exe re-reading the arguments, or refused
         argv = launch_argv(self.argv, env, sys.platform)
-        self.proc = subprocess.Popen(
-            argv, env=dict(env), cwd=cwd,
-            stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
-        self.pid = self.proc.pid
+        kw: dict[str, Any] = dict(env=dict(env), cwd=cwd,
+                                  stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self._stderr = bytearray()
         self._killed = False
         self._lock = threading.Lock()
+        self._kill_lock = threading.Lock()
         self._stderr_settled = False
         self._out: queue.Queue[bytes | None] = queue.Queue()
         self._stderr_thread = threading.Thread(target=self._drain_stderr, daemon=True)
-        self._stderr_thread.start()
-        threading.Thread(target=self._read_stdout, daemon=True).start()
+        stdout_thread = threading.Thread(target=self._read_stdout, daemon=True)
+        self._job: WinJob | None = None
+        if os.name == "nt":
+            self.proc, self._job = _start_windows_agent(argv, **kw)
+        else:
+            self.proc = subprocess.Popen(argv, start_new_session=True, **kw)
+        self.pid = self.proc.pid
+        try:
+            self._stderr_thread.start()
+            stdout_thread.start()
+        except BaseException:
+            # The caller cannot register a half-constructed agent for cleanup.
+            # A running reader also keeps self alive, so finalization is too late.
+            self.kill_tree()
+            for stream in (self.proc.stdout, self.proc.stderr):
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
+            raise
 
     def _read_stdout(self) -> None:
         assert self.proc.stdout is not None
@@ -113,7 +161,8 @@ class AgentProcess:
         """Once the agent has exited, wait (bounded) until its stderr has been read."""
         if self._stderr_settled or self.proc.poll() is None:
             return
-        self._stderr_thread.join(self.STDERR_SETTLE_S)
+        if self._stderr_thread.ident is not None:
+            self._stderr_thread.join(self.STDERR_SETTLE_S)
         self._stderr_settled = True
 
     @property
@@ -169,16 +218,21 @@ class AgentProcess:
         return self._killed
 
     def kill_tree(self, grace: float = 2.0) -> None:
-        """Stop the agent and all of its descendants (idempotent)."""
+        """Stop the agent and all of its descendants (idempotent). Returns once they have
+        exited, or after the grace periods. Concurrent calls (the turn's watchdog and its
+        cleanup) run one after the other, so none returns while another is still waiting
+        for the tree it saw."""
+        with self._kill_lock:
+            self._kill_tree(grace)
+
+    def _kill_tree(self, grace: float) -> None:
         self._killed = True
+        if os.name == "nt":
+            self._kill_tree_windows(grace)
         if self.proc.stdin is not None:  # close() still closes when the final flush fails
             with contextlib.suppress(OSError, ValueError):
                 self.proc.stdin.close()
         if os.name == "nt":
-            with contextlib.suppress(OSError):
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.pid)],
-                               capture_output=True, check=False, timeout=10)
-            self.wait(grace)
             return
         if self.proc.poll() is not None and not descendants(self.pid):
             # the leader is gone; members of its group may survive
@@ -198,6 +252,21 @@ class AgentProcess:
                     return
                 time.sleep(0.05)
         self.wait(1.0)
+
+    def _kill_tree_windows(self, grace: float) -> None:
+        deadline = time.monotonic() + grace
+        job, self._job = self._job, None
+        if job is not None:
+            try:
+                if not end_job(job, grace):
+                    log.warning("agent job %s did not confirm exit within %.1f s", self.pid, grace)
+            finally:
+                job.close()  # KILL_ON_JOB_CLOSE also covers failed termination
+        if self.proc.poll() is None:
+            with contextlib.suppress(OSError):
+                self.proc.kill()  # Popen uses its original Windows handle
+        if self.wait(max(0.0, deadline - time.monotonic())) is None:
+            log.warning("agent process %s still running after cancellation", self.pid)
 
 
 def _alive(pid: int) -> bool:

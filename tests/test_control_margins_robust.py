@@ -49,7 +49,8 @@ def _dt(L):
 def _uniq(x):
     out = []
     for v in np.sort(np.asarray(x, float)):
-        if not out or abs(v - out[-1]) > 1e-10 * max(abs(v), 1e-300):
+        if not out or (math.isinf(v) and v != out[-1]) or abs(v - out[-1]) > 1e-10 * max(
+                abs(v), 1e-300):
             out.append(v)
     return np.array(out)
 

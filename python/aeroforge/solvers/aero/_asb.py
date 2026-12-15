@@ -664,7 +664,9 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: piecewise-linear camber, plus a camber-definition estimate and flag for NACA sections meshed
 #: on their ordinates (``asb.vlm_camber_definition``); unknown option keys refused, except AVL
 #: lattice keys, which are dropped with a warning.
-ADAPTER_VERSION = 6
+#: 7 was reserved for an experimental collocation default. Version 8 refuses
+#: unknown 3-D settings and warns about ignored AVL settings (#275).
+ADAPTER_VERSION = 8
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
 #: an imported module, function or class) is added transitively (e.g.

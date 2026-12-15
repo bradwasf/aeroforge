@@ -34,8 +34,10 @@ coefficients), with the same ratio ``N/Dn``. ``v = 0`` is ``z = 1`` and ``v -> i
   (``Im(N conj Dn) = v H``) at which ``R = E_N E_D + x O_N O_D`` (``Re(N conj Dn)``) is
   negative. Roots common to ``H`` and ``R`` (``L = 0`` or a pole on the boundary) are removed
   first by exact division.
-* ``v = 0`` and (discrete) ``z = -1`` are phase crossings when ``L`` is finite, real and
-  negative there (the module's convention); boundary poles are excluded (Nyquist indentation).
+* ``v = 0``, (discrete) ``z = -1`` and (continuous) ``w = inf`` are phase crossings when ``L``
+  is finite, real and negative there (the module's convention); boundary poles are excluded
+  (Nyquist indentation). ``L(inf) = D`` of a proper continuous loop is real; ``D < 0`` gives
+  the gain margin ``-1/D``, at which a closed-loop pole passes through infinity.
 
 Real roots
 ----------
@@ -1173,6 +1175,15 @@ class RationalLoop:
             out.append((w, None if d == 0 else _fval(list(self.num), z) / d))
         return out
 
+    def value_at_infinity(self) -> Fraction | None:
+        """``L(inf)`` of a continuous loop (``D``: the ratio of the leading coefficients when
+        ``num`` and ``den`` have equal degree, else 0); ``None`` for a discrete loop."""
+        if self.dt:
+            return None
+        if len(self.num) < len(self.den):
+            return Fraction(0)
+        return Fraction(self.num[-1], self.den[-1])
+
     def closed_loop_poly(self) -> Poly | None:
         """``hidden * (num + den)`` (unity negative feedback); ``None`` if ill-posed."""
         s = _add(list(self.num), list(self.den))
@@ -1396,7 +1407,15 @@ def _crossings(lp: RationalLoop) -> ExactCrossings:
                 w = min(max(lp.to_w((r.lo + r.hi) / 2), lo), hi)
                 phase.append({"w": w, "lo": lo, "hi": hi, "L": L, "margin": gm,
                               "margin_lo": glo, "margin_hi": ghi})
-    for w, val in lp.endpoint_values():
+    ends = lp.endpoint_values()
+    # Continuous loop, w -> inf: L -> D. When D < 0 the leading coefficient of the closed-loop
+    # polynomial den + g num vanishes at g = -1/D, where a closed-loop pole passes through
+    # infinity: w = inf is a phase crossing with gain margin -1/D (same convention as w = 0
+    # and the Nyquist end; e.g. Seiler, Packard & Gahinet 2020, eq. 2, gU = 2.11).
+    l_inf = lp.value_at_infinity()
+    if l_inf is not None:
+        ends.append((math.inf, l_inf))
+    for w, val in ends:
         if val is not None and val < 0:
             gmq = -1 / val
             phase.append({"w": w, "lo": w, "hi": w, "L": complex(to_float(val), 0.0),

@@ -57,8 +57,9 @@ def nonfinite_patch_in_use() -> tuple[bool, str]:
     """Whether the XFOIL in use carries patches/xfoil/0002 (the plotlib guard of #200), read
     from the build record scripts/build_xfoil.sh writes beside the binary, and the evidence.
 
-    Without a record (the shipped component, revision 1, was built before 0002 and before the
-    record existed), or with a record that does not list this patch with the in-repo SHA-256,
+    Without a record (the component's revision 1 was built before 0002 and before the record
+    existed; revision 2 ships both, #246), or with a record that does not list this patch with
+    the in-repo SHA-256,
     the binary is treated as lacking it: XFOIL then hangs at the diverging point and the
     adapter's CPU limit stops it (xfoil.point_timeout, the rest of the polar kept)."""
     av = XfoilAdapter().detect()

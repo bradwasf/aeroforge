@@ -214,28 +214,81 @@ def score_polar(adapter_id: str, case: dict, ds: dict, run: Callable) -> list[di
 # ---- 2-D airfoil: summary characteristics (NeuralFoil) ----------------------------------------
 
 
+#: Incomplete-sweep rule (#241; docs/modules/benchmarks.md "Incomplete sweeps"), fixed before
+#: any re-score with it: at most this fraction of the sweep may be missing (rule 1) ...
+SWEEP_MAX_MISSING_FRAC = 0.05
+#: ... at most this many angles of the [α_L0 − 2°, α_L0 + 8°] fit window (rule 4) ...
+FIT_MAX_MISSING = 2
+#: ... and no missing angle within this distance of a sweep extremum [deg] (rule 5).
+EXTREMUM_CLEARANCE_DEG = 1.0
+
+
 def section_characteristics(adapter_id: str, view: dict, re: float, mach: float,
-                            run: Callable) -> dict[str, float]:
-    """Derived section characteristics from one α sweep (definitions in docs/modules/benchmarks.md)."""
+                            run: Callable) -> dict[str, Any]:
+    """Derived section characteristics from one α sweep (definitions in docs/modules/benchmarks.md).
+
+    Angles with a non-finite c_l, c_d or c_m are *missing*; the characteristics come from the
+    converged angles under the incomplete-sweep rules (:data:`SWEEP_MAX_MISSING_FRAC`,
+    :data:`FIT_MAX_MISSING`, :data:`EXTREMUM_CLEARANCE_DEG`). A characteristic a rule refuses
+    is NaN (scored as a failed point). ``missing_alpha_deg`` lists the missing angles and
+    ``refused`` the refused characteristics with the rule.
+    """
     a = SECTION_ALPHAS
     o = run(adapter_id, view, {"alpha": np.radians(a), "reynolds": re, "mach": mach,
                                "n_crit": N_CRIT_FREE})
     cl, cd, cm = np.asarray(o["cl"]), np.asarray(o["cd"]), np.asarray(o["cm"])
-    bad = ~(np.isfinite(cl) & np.isfinite(cd) & np.isfinite(cm))
-    if bad.any():  # e.g. XFOIL angles that did not converge: no definition chosen for gaps
-        raise ValueError(f"{adapter_id} did not converge at {int(bad.sum())} of {a.size} sweep "
-                         f"angles ({', '.join(f'{x:g}' for x in a[bad][:6])}"
-                         f"{', ...' if bad.sum() > 6 else ''} deg); the section characteristics "
-                         "are defined on a complete sweep")
-    a0 = zero_crossing(a, cl)
-    win = (a >= a0 - 2.0) & (a <= a0 + 8.0)
-    slope, _ = linear_fit(a[win], cl[win])
-    dcm_dcl, _ = linear_fit(cl[win], cm[win])
-    low = (a >= -10.0) & (a <= 12.0)
-    i_min = int(np.argmin(np.where(low, cd, np.inf)))
-    return {"alpha_l0": a0, "cl_alpha": slope, "cl_max": float(cl.max()),
-            "cd_min": float(cd[i_min]), "cl_opt": float(cl[i_min]),
-            "cm_ac": interp_at(a0, a, cm), "x_ac_ahead": 100.0 * dcm_dcl}
+    ok = np.isfinite(cl) & np.isfinite(cd) & np.isfinite(cm)
+    missing = [float(x) for x in a[~ok]]
+    names = ("alpha_l0", "cl_alpha", "cl_max", "cd_min", "cl_opt", "cm_ac", "x_ac_ahead")
+    res: dict[str, Any] = {k: float("nan") for k in names}
+    res["missing_alpha_deg"] = missing
+    refused: dict[str, str] = {}
+    res["refused"] = refused
+    if (~ok).sum() > SWEEP_MAX_MISSING_FRAC * a.size:
+        refused.update(dict.fromkeys(names, f"rule 1: {len(missing)} of {a.size} angles missing"))
+        return res
+    if np.any(~ok[:-1] & ~ok[1:]):
+        refused.update(dict.fromkeys(names, "rule 2: two consecutive angles missing"))
+        return res
+    step = float(a[1] - a[0])
+    ac, clc, cdc, cmc = a[ok], cl[ok], cd[ok], cm[ok]
+    a0 = zero_crossing(ac, clc)
+    j = next((i for i in range(len(ac) - 1) if ac[i] <= a0 <= ac[i + 1]), None)
+    if not math.isfinite(a0) or j is None or ac[j + 1] - ac[j] > step + 1e-9:
+        refused.update(dict.fromkeys(("alpha_l0", "cm_ac", "cl_alpha", "x_ac_ahead"),
+                                     "rule 3: zero crossing not between adjacent converged angles"))
+    else:
+        res["alpha_l0"], res["cm_ac"] = a0, interp_at(a0, ac, cmc)
+        full = (a >= a0 - 2.0) & (a <= a0 + 8.0)
+        n_miss = int((full & ~ok).sum())
+        if n_miss > FIT_MAX_MISSING:
+            refused.update(dict.fromkeys(("cl_alpha", "x_ac_ahead"),
+                                         f"rule 4: {n_miss} of {int(full.sum())} fit-window "
+                                         "angles missing"))
+        else:
+            win = (ac >= a0 - 2.0) & (ac <= a0 + 8.0)
+            res["cl_alpha"], _ = linear_fit(ac[win], clc[win])
+            dcm_dcl, _ = linear_fit(clc[win], cmc[win])
+            res["x_ac_ahead"] = 100.0 * dcm_dcl
+    miss = np.asarray(missing)
+
+    def clear(at: float) -> bool:
+        return not np.any(np.abs(miss - at) <= EXTREMUM_CLEARANCE_DEG + 1e-9)
+
+    low = (ac >= -10.0) & (ac <= 12.0)
+    i_min = int(np.argmin(np.where(low, cdc, np.inf)))
+    if clear(float(ac[i_min])):
+        res["cd_min"], res["cl_opt"] = float(cdc[i_min]), float(clc[i_min])
+    else:
+        refused.update(dict.fromkeys(("cd_min", "cl_opt"), "rule 5: a missing angle within "
+                                     f"{EXTREMUM_CLEARANCE_DEG:g} deg of the c_d minimum"))
+    i_max = int(np.argmax(clc))
+    if clear(float(ac[i_max])):
+        res["cl_max"] = float(clc[i_max])
+    else:
+        refused["cl_max"] = (f"rule 5: a missing angle within {EXTREMUM_CLEARANCE_DEG:g} deg of "
+                             "the c_l maximum")
+    return res
 
 
 SECTION_REGIME = {"alpha_l0": "linear", "cl_alpha": "linear", "cm_ac": "linear",
@@ -260,9 +313,14 @@ def score_section_scalars(adapter_id: str, case: dict, ds: dict,
             skipped.append(unscored(case, ds, q, "not_applicable",
                                     f"{adapter_id} section sweep has no {q} output", v["name"]))
             continue
+        extra: dict[str, Any] = {"reynolds": re, "use": v["use"]}
+        if pred["missing_alpha_deg"]:
+            extra["missing_alpha_deg"] = pred["missing_alpha_deg"]
+        if q in pred["refused"]:
+            extra["refused"] = pred["refused"][q]
         p = point(case, ds, q, v["value"], pred[q],
                   {"re_band": re_band(re), "regime": SECTION_REGIME[q]},
-                  v.get("uncertainty"), {"reynolds": re, "use": v["use"]})
+                  v.get("uncertainty"), extra)
         (scored if v["use"] == "scored" else ref).append(p)
     return scored, ref, skipped
 
@@ -664,7 +722,12 @@ def main(argv: list[str] | None = None) -> int:
             "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; "
             "cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 "
             "at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at "
-            "cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated)",
+            "cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated); angles with a "
+            "non-finite result are missing and the characteristics come from the converged "
+            "angles under the incomplete-sweep rules of docs/modules/benchmarks.md (at most 5 % "
+            "missing, none consecutive; zero crossing between adjacent converged angles; at "
+            "most 2 of the 40 or 41 fit-window angles missing; no missing angle within 1 deg of an "
+            "extremum); a refused characteristic is a failed point",
             "value_use": "per-value 'use' in the case files: scored -> statistics (may set "
             "validated domains); reference_only -> reference_statistics (never validated "
             "domains); excluded / not_scored -> listed under 'unscored' with the reason",
@@ -788,6 +851,20 @@ def _within(s: dict[str, Any]) -> str:
     return txt if unknown == 0 else f"{txt} (u known for {total - unknown}/{total})"
 
 
+def _incomplete_sweeps(pts: list[dict]) -> dict[tuple[str, str], tuple[list[float], dict]]:
+    """(case, dataset) → (missing angles, refused characteristics) for section points whose
+    sweep had angles without a converged solution (#241)."""
+    out: dict[tuple[str, str], tuple[list[float], dict]] = {}
+    for p in pts:
+        if not p.get("missing_alpha_deg"):
+            continue
+        _, refused = out.setdefault((p["case"], p["dataset"]),
+                                    (list(p["missing_alpha_deg"]), {}))
+        if p.get("refused"):
+            refused[p["quantity"]] = p["refused"]
+    return out
+
+
 def _stat_table(agg: dict[str, Any]) -> list[str]:
     lines = ["| quantity | regime | n | failed | bias | RMS | max abs | within u |",
              "|---|---|---|---|---|---|---|---|"]
@@ -826,6 +903,10 @@ def summary_md(per_solver: dict[str, list[dict]], meta: dict,
              "`use_note`); they must not set validated domains or model-form uncertainty.", ""]
     for sid in sorted(set(per_solver) | set(per_solver_ref)):
         lines += [f"## {sid} ({meta['solver_versions'].get(sid)})", "", "### Scored", ""]
+        if sid == "xfoil":
+            lines += ["A restart can recover a finite prediction after divergence. XFOIL can "
+                      "still miss leading-edge stall and overpredict lift on the NACA 0012 "
+                      "grit-80 runs. Check the `post_stall` errors separately.", ""]
         pts = per_solver.get(sid, [])
         lines += _stat_table(aggregate(pts)) if pts else ["none"]
         lines.append("")
@@ -841,6 +922,17 @@ def summary_md(per_solver: dict[str, list[dict]], meta: dict,
             lines += ["### Not compared", "", "| use | quantity | n | reason |", "|---|---|---|---|"]
             for (use, q, why), us in sorted(groups.items()):
                 lines.append(f"| {use} | {q} | {len(us)} | {why} |")
+            lines.append("")
+        inc = _incomplete_sweeps([*pts, *ref])
+        if inc:
+            lines += ["### Incomplete section sweeps", "",
+                      "Angles of the section sweep without a converged solution (excluded from "
+                      "the characteristics) and the characteristics refused by the rules in "
+                      "docs/modules/benchmarks.md (scored as failed points).", "",
+                      "| case | dataset | missing α [deg] | refused |", "|---|---|---|---|"]
+            for (cid, dsid), (miss, refused) in sorted(inc.items()):
+                why = "; ".join(f"{q} ({r})" for q, r in sorted(refused.items())) or "none"
+                lines.append(f"| {cid} | {dsid} | {', '.join(f'{a:g}' for a in miss)} | {why} |")
             lines.append("")
         diag = diagnostics.get(sid, {})
         if diag.get("lift_slope_vs_measured"):

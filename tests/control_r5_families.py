@@ -433,7 +433,8 @@ def compare(L, lti, fr):
         for k, c in enumerate(oc["phase"]):
             if c.get("endpoint"):
                 ok = float(mp_b[k, 0]) == float(mp_b[k, 1]) == (
-                    0.0 if c["w"][0] == 0 else math.pi / dt)
+                    0.0 if c["w"][0] == 0 else math.inf if c["w"][0] == math.inf
+                    else math.pi / dt)
             else:
                 ok = _in(c["w"][0], c["w"][1], float(mp_b[k, 0]), float(mp_b[k, 1]))
             if not ok:
