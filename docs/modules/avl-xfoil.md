@@ -595,15 +595,32 @@ The regime of each row is checked on every run (`benchmark_point`).
   (`unconverged`), and the rest of the sweep runs in a fresh process restarted at the
   branch's last converged α. That point is not retried. `RunLimits.timeout_s` still bounds
   the whole run and raises `SolverTimeoutError`. Without a CPU limit, nothing stops a point
-  early.
+  early. The one hang known in XFOIL 6.99 is removed by patch 0002 (above), in builds that
+  carry it.
 - **Worst case.** Each hanging point now costs up to `cpu_seconds` of CPU before its process
   is stopped, so a sweep with many such points can run until `timeout_s` (the `RunLimits`
   default is 600 s; the E387 verification uses 900 s) and then raise `SolverTimeoutError`,
   which loses the converged points too. Before #200 the first hang failed the polar after
   `cpu_seconds` (30 s in the E387 verification) with `SolverError`. A partial result
   on wall timeout is not returned: the registry checks the deadline again after the run, and
-  the result would be cached although it depends on machine load. The one hang known in XFOIL 6.99 is removed by patch 0002 (above), in builds
-  that carry it.
+  the result would be cached although it depends on machine load.
+- A diverged boundary layer (#235): once XFOIL's boundary layer goes NaN, the process prints
+  TRCHEK2 messages with NaN at tens of MB/s and goes on from that state. In the NACA 0012
+  grit-80 sweeps (Re 2.0, 3.99, 5.95·10⁶, M 0.15, transition at 5 % chord, −20…20°), the first
+  NaN came at ±14–14.5°. After it, no later angle of the positive branch converged, and the
+  negative branch converged again only 0.75–1° further on. The first-pass process wrote
+  1144–1248 MB. Now the process is stopped at the first line with a NaN (and past 64 MiB of
+  output, `LOG_MAX_BYTES`), and the rest of the sweep runs in a fresh process restarted at the
+  branch's last converged α, as for the CPU limit. The angle it was solving is retried like any
+  other failure, and a warning lists it (`diverged` in the raw payload). The same sweeps now
+  write 0.44–0.55 MB in all their processes, retries included, and converge at 153–155 of
+  161 angles. A retry that diverges is stopped there too, and that retry fails.
+  A restart can recover a finite prediction even when XFOIL misses leading-edge stall.
+  On the NACA 0012 grit-80 runs, inspect the `post_stall` errors for lift overprediction
+  before using the recovered points.
+- Output is read from a pipe (`OutputLimit`, see solvers.md) and never held whole. Each
+  process's log (`xfoil*.log`, `retry*.log`) keeps the first and last MiB and is written once;
+  `stdout.txt` is not written. `RawOutput.log` (the first pass) is bounded the same way.
 - `retried` marks points that converged only in the retry pass.
 - `naca_coordinates(designation, npan)` returns XFOIL-generated ordinates. They are used for
   AVL `AFILE`s.

@@ -82,8 +82,10 @@ from aeroforge.solvers.base import (
     check_domain,
 )
 from aeroforge.solvers.execution import (
+    BoundedText,
     CancelToken,
     ExecutionContext,
+    OutputLimit,
     RunLimits,
     run_subprocess,
 )
@@ -330,25 +332,103 @@ def parse_polar(text: str) -> np.ndarray:
     return np.asarray(rows, dtype=float).reshape(-1, 7)
 
 
+#: Byte budget of one XFOIL process's standard output (#235). A sweep writes a few hundred kB
+#: (0.2–0.8 MB measured for 89–177 angles); a process whose boundary layer has gone NaN writes
+#: TRCHEK2 messages at tens of MB/s (1.1–1.2 GB per grit-80 NACA 0012 sweep before #235). A
+#: process past the budget is stopped like a diverged one (see :func:`_run_xfoil`).
+LOG_MAX_BYTES = 64 << 20
+#: Bytes of each process's output kept in its log (head and tail); the middle is counted only.
+LOG_KEEP_BYTES = 1 << 20
+#: A non-finite number in XFOIL's printed output (gfortran writes ``NaN``).
+_NAN = re.compile(r"\bNaN\b")
+_BAD_INPUT = ("File OPEN error", "Unrecognized", "not recognized")
+
+
+class _Watch:
+    """Reads XFOIL's standard output line by line while it runs (#235): counts VISCAL's
+    ``Convergence failed``, keeps the last iteration line and the first line reporting bad
+    input, and asks for the process to be stopped at the first NaN when ``stop_on_nan``."""
+
+    def __init__(self, stop_on_nan: bool) -> None:
+        self.stop_on_nan = stop_on_nan
+        self.n_failed = 0
+        self.last_iter = ""
+        self.bad = ""
+        self.diverged = False
+
+    def __call__(self, line: str) -> bool:
+        if "Convergence failed" in line:
+            self.n_failed += 1
+        if _ITER_ALPHA.search(line):
+            self.last_iter = line
+        if not self.bad and any(b in line for b in _BAD_INPUT):
+            self.bad = line
+        if _NAN.search(line):
+            self.diverged = True
+            return self.stop_on_nan
+        return False
+
+
+@dataclass
+class _Run:
+    """One XFOIL process: its log (head and tail, at most ``2·LOG_KEEP_BYTES``), the bytes it
+    wrote, why it was stopped early (``"cpu"``: ``RunLimits.cpu_seconds``; ``"diverged"``: a
+    NaN in its output; ``"output"``: :data:`LOG_MAX_BYTES`; ``None``: it ran to its end) and
+    what :class:`_Watch` saw."""
+
+    log: str
+    n_bytes: int
+    stop: str | None
+    watch: _Watch
+
+
+@dataclass
+class _Totals:
+    """Output of all the processes of one run: the first pass's log (head and tail), its
+    ``Convergence failed`` count, and the bytes every process wrote (first pass and retries)."""
+
+    log: BoundedText = field(default_factory=lambda: BoundedText(LOG_KEEP_BYTES,
+                                                                 LOG_KEEP_BYTES))
+    n_failed_first_pass: int = 0
+    n_bytes: int = 0
+
+
 def _run_xfoil(exe: Path, script: str, workdir: Path, limits: RunLimits, cancel: CancelToken,
-               log_name: str, *, allow_cpu_limit: bool = False) -> tuple[str, bool]:
-    """Run one XFOIL process. Returns its standard output and whether ``RunLimits.cpu_seconds``
-    stopped it; the latter only with ``allow_cpu_limit`` (otherwise, like every other abnormal
-    end, it raises). Standard output stays buffered by gfortran: a process whose boundary layer
-    has gone NaN can write ~10⁸ bytes of TRCHEK2 messages, which unbuffered output slows by an
-    order of magnitude. The log of a stopped process can therefore lack its last few kB."""
+               log_name: str, *, allow_stop: bool = False) -> _Run:
+    """Run one XFOIL process; its log (bounded, see :class:`_Run`) is written to ``log_name``.
+
+    Standard output is read from a pipe as it is written and never held whole (#235). With
+    ``allow_stop`` the process is stopped at the first NaN it prints (its boundary layer has
+    diverged: every later iteration of that process only repeats it), past
+    :data:`LOG_MAX_BYTES`, or by ``RunLimits.cpu_seconds``, and the stop is returned; without
+    it, or for any other abnormal end, it raises. gfortran buffers standard output into a
+    pipe, so a process stopped by the CPU limit can lose its last few kB; a NaN stop happens
+    after the line that triggered it arrived, with everything printed before it."""
+    watch = _Watch(stop_on_nan=allow_stop)
     res = run_subprocess([exe], cwd=workdir, limits=limits, cancel=cancel, stdin_text=script,
-                         env={**os.environ, "DISPLAY": ""})
+                         env={**os.environ, "DISPLAY": ""},
+                         output_limit=OutputLimit(LOG_MAX_BYTES, LOG_KEEP_BYTES, LOG_KEEP_BYTES,
+                                                  watch))
     (workdir / log_name).write_text(res.stdout)
-    stopped = bool(allow_cpu_limit and limits.cpu_seconds is not None and res.cpu_exceeded
-                   and not (res.cancelled or res.timed_out or res.rss_exceeded))
-    if not stopped:
+    killed_by_us = res.cancelled or res.timed_out or res.rss_exceeded
+    stop: str | None = None
+    if allow_stop and not killed_by_us:
+        if res.output_stop is not None:
+            stop = "diverged" if res.output_stop == "stop_on" else "output"
+        elif limits.cpu_seconds is not None and res.cpu_exceeded:
+            stop = "cpu"
+    if stop is None:
+        if res.output_stop == "max_bytes" and not killed_by_us:
+            raise SolverError(f"XFOIL wrote more than {LOG_MAX_BYTES} bytes of output and was "
+                              f"stopped; log: {workdir / log_name}")
         raise_for_subprocess(res, "XFOIL", limits)
-    for bad in ("File OPEN error", "Unrecognized", "not recognized"):
+    for bad in _BAD_INPUT:
         if bad in res.stdout:
             k = res.stdout.index(bad)
             raise SolverError(f"XFOIL reported {bad!r}: …{res.stdout[max(k - 300, 0):k + 300]}")
-    return res.stdout, stopped
+    if watch.bad:
+        raise SolverError(f"XFOIL reported: {watch.bad.strip()[:300]}")
+    return _Run(res.stdout, res.stdout_bytes or 0, stop, watch)
 
 
 #: VISCAL's iteration line (xoper.f FORMAT 2020: ``a = F7.3  CL = …``).
@@ -794,7 +874,8 @@ class XfoilAdapter:
         ctx.check_deadline()
         t0 = time.perf_counter()
         wd = Path(ctx.workdir)
-        found, log, stopped = self._sweep(case, wd, ctx)
+        tot = _Totals()
+        found, stopped, diverged = self._sweep(case, wd, ctx, tot)
         retried: set[float] = set()
         if case.retry and case.viscous:
             steps = [case.retry_step_deg] + ([case.retry_fine_step_deg]
@@ -812,7 +893,7 @@ class XfoilAdapter:
                     if up in dead:
                         continue
                     ctx.check_deadline()
-                    row = self._retry(case, wd, target, found, k, ctx, step)
+                    row = self._retry(case, wd, target, found, k, ctx, step, tot)
                     k += 1
                     if row is not None:
                         found[round(target, 3)] = row
@@ -832,21 +913,31 @@ class XfoilAdapter:
                 conv[i] = True
         ret = np.array([round(float(v), 3) in retried for v in case.alpha_deg])
         stp = np.array([round(float(v), 3) in stopped for v in case.alpha_deg])
+        div = np.array([diverged.get(round(float(v), 3), "") for v in case.alpha_deg],
+                       dtype=object)
         return RawOutput(payload={"rows": rows, "converged": conv, "retried": ret,
-                                  "stopped": stp,
-                                  "n_failed_first_pass": log.count("Convergence failed")},
-                         wall_time_s=time.perf_counter() - t0, log=log)
+                                  "stopped": stp, "diverged": div,
+                                  "n_failed_first_pass": tot.n_failed_first_pass,
+                                  "stdout_bytes": tot.n_bytes},
+                         wall_time_s=time.perf_counter() - t0, log=tot.log.text())
 
-    def _sweep(self, case: XfoilCase, wd: Path, ctx: ExecutionContext
-               ) -> tuple[dict[float, Any], str, set[float]]:
+    def _sweep(self, case: XfoilCase, wd: Path, ctx: ExecutionContext, tot: _Totals
+               ) -> tuple[dict[float, Any], set[float], dict[float, str]]:
         """The first pass: outward from the α closest to 0, then (``INIT``) the negative branch,
-        in one process. If ``RunLimits.cpu_seconds`` stops the process (#200), the converged
-        points in its polar file are kept, the α it was solving is recorded as stopped, and the
-        rest of the sweep runs in a fresh process that restarts each unfinished branch at its
-        last converged α (whose new result is not used). Each restart removes at least one
-        angle from the sweep, so the number of processes is bounded by the number of angles.
+        in one process. If the process is stopped while it solves an angle, the converged
+        points in its polar file are kept, the α it was solving is recorded, and the rest of
+        the sweep runs in a fresh process that restarts each unfinished branch at its last
+        converged α (whose new result is not used). Stops: ``RunLimits.cpu_seconds`` (#200;
+        the angle is recorded as stopped and not retried), and a NaN in XFOIL's output or
+        output past :data:`LOG_MAX_BYTES` (#235; the angle is recorded as diverged and is
+        retried like any other failure). Without the NaN stop, the process went on from the
+        diverged state: in the grit-80 NACA 0012 sweeps of #235 (Re 2–6·10⁶) no later angle of
+        the positive branch converged and the negative branch converged again 0.75–1° on,
+        while the process wrote 1.1–1.2 GB. Each restart removes at least one angle from the
+        sweep, so the number of processes is bounded by the number of angles.
 
-        Returns the converged rows by α, the concatenated logs and the stopped angles."""
+        Returns the converged rows by α, the stopped angles and the diverged angles
+        (α → ``"diverged"`` or ``"output"``); logs and counts go to ``tot``."""
         up, down = self._branches(case.alpha_deg)
         a0 = up[0]
         pending: list[list[float]] = [[round(v, 3) for v in up], [round(v, 3) for v in down]]
@@ -854,7 +945,7 @@ class XfoilAdapter:
         requested = {round(float(v), 3) for v in case.alpha_deg}
         found: dict[float, Any] = {}
         stopped: set[float] = set()
-        logs: list[str] = []
+        diverged: dict[float, str] = {}
         k = 0
         while pending[0] or pending[1]:
             ctx.check_deadline()
@@ -876,9 +967,11 @@ class XfoilAdapter:
             cmd += ["pacc", "", "quit", ""]
             script = "\n".join(cmd)
             (wd / f"commands{sfx}.txt").write_text(script)
-            log, hit = _run_xfoil(case.executable, script, wd, self._limits(ctx), ctx.cancel,
-                                  f"xfoil{sfx}.log", allow_cpu_limit=True)
-            logs.append(log)
+            run = _run_xfoil(case.executable, script, wd, self._limits(ctx), ctx.cancel,
+                             f"xfoil{sfx}.log", allow_stop=True)
+            tot.log.append(run.log.encode() + b"\n")
+            tot.n_failed_first_pass += run.watch.n_failed
+            tot.n_bytes += run.n_bytes
             pf = wd / pol_name
             rows = parse_polar(pf.read_text()) if pf.is_file() else np.zeros((0, 7))
             recorded = {round(float(r[0]), 3) for r in rows}
@@ -886,15 +979,18 @@ class XfoilAdapter:
                 a = round(float(r[0]), 3)
                 if a in requested and a not in found:
                     found[a] = r
-            if not hit:
+            if run.stop is None:
                 break
-            h = _stopped_alpha(log, seq, recorded)
+            h = _stopped_alpha(run.watch.last_iter, seq, recorded)
             for b in order:
                 if warm[b] is not None and h == warm[b] and h not in pending[b]:
                     warm[b] = None  # the restart point itself stopped: restart cold
                     break
                 if h in pending[b]:
-                    stopped.add(h)
+                    if run.stop == "cpu":
+                        stopped.add(h)
+                    else:
+                        diverged[h] = run.stop
                     pending[b] = pending[b][pending[b].index(h) + 1:]
                     inner = [a for a in found
                              if (a0 <= a < h if b == 0 else h < a < a0)]
@@ -902,7 +998,7 @@ class XfoilAdapter:
                     break
                 pending[b] = []  # this branch ran to its end before the stop
             k += 1
-        return found, "\n".join(logs), stopped
+        return found, stopped, diverged
 
     def _limits(self, ctx: ExecutionContext) -> RunLimits:
         lim = ctx.limits
@@ -913,9 +1009,10 @@ class XfoilAdapter:
                          max_rss_bytes=lim.max_rss_bytes)
 
     def _retry(self, case: XfoilCase, wd: Path, target: float, found: Mapping[float, Any],
-               k: int, ctx: ExecutionContext, step_deg: float):
+               k: int, ctx: ExecutionContext, step_deg: float, tot: _Totals):
         """Approach ``target`` in steps of at most ``step_deg`` from the nearest converged α
-        between it and 0 (same branch)."""
+        between it and 0 (same branch). A process that diverges (NaN) before ``target`` is
+        stopped there (#235): the retry has failed. Adds the bytes it wrote to ``tot``."""
         cands = [a for a in found if (a <= target if target >= 0 else a >= target)
                  and abs(a) <= abs(target) + 1e-9]
         start = max(cands, key=lambda a: -abs(a - target)) if cands else 0.0
@@ -924,8 +1021,9 @@ class XfoilAdapter:
         name = f"retry{k:03d}.txt"
         cmd = [*self._preamble(case, wd), "pacc", name, ""]
         cmd += [f"alfa {v:.3f}" for v in path] + ["pacc", "", "quit", ""]
-        _run_xfoil(case.executable, "\n".join(cmd), wd, self._limits(ctx), ctx.cancel,
-                   f"retry{k:03d}.log", allow_cpu_limit=True)
+        run = _run_xfoil(case.executable, "\n".join(cmd), wd, self._limits(ctx), ctx.cancel,
+                         f"retry{k:03d}.log", allow_stop=True)
+        tot.n_bytes += run.n_bytes
         p = wd / name
         if not p.is_file():
             return None
@@ -981,6 +1079,16 @@ class XfoilAdapter:
                         f"(RunLimits.cpu_seconds) while it solved α = {at}°: not converged, "
                         "values NaN, not retried; the other points come from a fresh process "
                         "restarted at the last converged α of the branch"))
+        div = np.asarray(raw.payload.get("diverged", np.full(conv.size, "")), dtype=object)
+        for why, what in (("diverged", "printed NaN (its boundary layer diverged)"),
+                          ("output", f"wrote more than {LOG_MAX_BYTES} bytes")):
+            at = case.alpha_deg[div == why]
+            if at.size:
+                warnings.append(
+                    f"the first-pass XFOIL process {what} while it solved α = "
+                    f"{', '.join(f'{v:g}' for v in at)}°; it was stopped there and the sweep "
+                    "went on in a fresh process restarted at the last converged α of the branch "
+                    "(these angles were then retried like any other failure)")
         nr = int(raw.payload["retried"].sum())
         if nr:
             warnings.append(f"{nr} points converged only in the retry pass (approached in "

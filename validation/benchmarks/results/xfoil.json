@@ -2,9 +2,9 @@
  "solver": "xfoil",
  "solver_version": "6.99",
  "run": {
-  "date_utc": "2026-12-14T22:38:16Z",
-  "git_sha": "e27264b9c14db6832e8eaaf362cebfa7a21764b8",
-  "python": "3.13.7",
+  "date_utc": "2026-12-15T01:16:37Z",
+  "git_sha": "181cac7cb58a2e67b70f79831e2062ba952242a5",
+  "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
    "asb.aerobuildup": "4.2.10",
@@ -17,7 +17,7 @@
   "scorer_choices": {
    "neuralfoil_n_crit_free": 9.0,
    "neuralfoil_model_size": "adapter default (xlarge)",
-   "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated)",
+   "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated); angles with a non-finite result are missing and the characteristics come from the converged angles under the incomplete-sweep rules of docs/modules/benchmarks.md (at most 5 % missing, none consecutive; zero crossing between adjacent converged angles; at most 2 of the 40 or 41 fit-window angles missing; no missing angle within 1 deg of an extremum); a refused characteristic is a failed point",
    "value_use": "per-value 'use' in the case files: scored -> statistics (may set validated domains); reference_only -> reference_statistics (never validated domains); excluded / not_scored -> listed under 'unscored' with the reason",
    "within_uncertainty": "fraction of points with |error| <= the MEASUREMENT uncertainty (stated, stated repeatability or a labelled estimate); print resolution is never used; indeterminate where the measurement uncertainty is unknown; a non-finite prediction counts as a failure (n_non_finite) and as outside",
    "wing_conditions": "ISA sea level at M = 0.15 with every length scaled by k = Re_test / Re_sea-level(M) so that Re on the M.A.C. equals the test Re; re-run at the case's Mach bounds (TN 1270: 0.06 and 0.25, Re still matched) for the Mach sensitivity; alpha sweep -6..22 deg step 1 (root chord); slopes over (-4.0, 6.0) deg; 9 sections with linear chord, twist and thickness; parabolic tips (outer 5 % of the semispan) replaced by the straight construction tip (geometry.interpolation of each case)",
@@ -26,26 +26,6 @@
    "lift_slope_diagnostic": "polar cl_alpha: measured least squares over tabulated |alpha| <= 6 deg; solver least squares over alpha -4..6 deg step 0.25 at the same Re, Mach and transition"
   },
   "skipped": [
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca0012.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-9, 9 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca23012.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-6.5, 1.75 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca2412.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (6.25 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca4412.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (-3.75 deg); the section characteristics are defined on a complete sweep"
-   },
    {
     "case": "nguyen1979.f16.tp1538-table3",
     "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are compared in tests/test_f16_tp1538.py."
@@ -59,63 +39,78 @@
  "statistics": {
   "alpha_l0": {
    "all": {
-    "n": 4,
+    "n": 16,
     "n_non_finite": 0,
     "n_meas_uncertainty_unknown": 0,
     "frac_within_meas_uncertainty": 1.0,
-    "bias": -0.00982192672493959,
-    "rms": 0.014155161986680436,
-    "max_abs": 0.02349823321554778,
+    "bias": -0.05592671513559226,
+    "rms": 0.08412152725781774,
+    "max_abs": 0.19930069930069916,
     "max_at": {
-     "case": "jacobs1937.naca23012.vdt",
-     "dataset": "naca23012.re-6.070e6",
-     "measured": -1.2,
-     "predicted": -1.2234982332155477
+     "case": "jacobs1937.naca4412.vdt",
+     "dataset": "naca4412.re-7.920e6",
+     "measured": -4.0,
+     "predicted": -4.199300699300699
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
-     "n": 4,
+    "1e6<=Re<3e6": {
+     "n": 3,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 1.0,
-     "bias": -0.00982192672493959,
-     "rms": 0.014155161986680436,
-     "max_abs": 0.02349823321554778,
+     "bias": -0.025253433348785197,
+     "rms": 0.04134299931219366,
+     "max_abs": 0.07148014440433226,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": -1.2,
-      "predicted": -1.2234982332155477
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-1.730e6",
+      "measured": -2.1,
+      "predicted": -2.1714801444043323
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 13,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 0,
+     "frac_within_meas_uncertainty": 1.0,
+     "bias": -0.06300516477870158,
+     "rms": 0.09118669386510135,
+     "max_abs": 0.19930069930069916,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-7.920e6",
+      "measured": -4.0,
+      "predicted": -4.199300699300699
      }
     }
    },
    "regime": {
     "linear": {
-     "n": 4,
+     "n": 16,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 1.0,
-     "bias": -0.00982192672493959,
-     "rms": 0.014155161986680436,
-     "max_abs": 0.02349823321554778,
+     "bias": -0.05592671513559226,
+     "rms": 0.08412152725781774,
+     "max_abs": 0.19930069930069916,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": -1.2,
-      "predicted": -1.2234982332155477
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-7.920e6",
+      "measured": -4.0,
+      "predicted": -4.199300699300699
      }
     }
    }
   },
   "cd": {
    "all": {
-    "n": 126,
-    "n_non_finite": 15,
+    "n": 133,
+    "n_non_finite": 8,
     "n_meas_uncertainty_unknown": 0,
     "frac_within_meas_uncertainty": 0.1773049645390071,
-    "bias": -0.01072563492063492,
-    "rms": 0.04899501420212741,
+    "bias": -0.016581052631578948,
+    "rms": 0.06031909732626674,
     "max_abs": 0.29234000000000004,
     "max_at": {
      "case": "ladson1988.naca0012.m015.free",
@@ -175,12 +170,12 @@
      }
     },
     "|a|>12": {
-     "n": 44,
-     "n_non_finite": 15,
+     "n": 51,
+     "n_non_finite": 8,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.1016949152542373,
-     "bias": -0.029580681818181822,
-     "rms": 0.08290044441431486,
+     "bias": -0.04226274509803923,
+     "rms": 0.09740064615077375,
      "max_abs": 0.29234000000000004,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -193,35 +188,35 @@
    },
    "re_band": {
     "1e6<=Re<3e6": {
-     "n": 26,
-     "n_non_finite": 3,
+     "n": 28,
+     "n_non_finite": 1,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.27586206896551724,
-     "bias": -0.0004784615384615387,
-     "rms": 0.0007939385754190697,
-     "max_abs": 0.0024100000000000024,
+     "bias": -0.014812857142857143,
+     "rms": 0.05377993790837409,
+     "max_abs": 0.20545000000000002,
      "max_at": {
-      "case": "ladson1988.naca0012.m015.free",
-      "dataset": "table-I.re-2.00e6",
-      "alpha_deg": 15.25,
-      "measured": 0.0291,
-      "predicted": 0.02669
+      "case": "ladson1988.naca0012.m015.grit80",
+      "dataset": "table-IX.re-2.00e6",
+      "alpha_deg": 16.99,
+      "measured": 0.24907,
+      "predicted": 0.04362
      }
     },
     "3e6<=Re<1e7": {
-     "n": 67,
-     "n_non_finite": 12,
+     "n": 72,
+     "n_non_finite": 7,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.21518987341772153,
-     "bias": -0.003202686567164179,
-     "rms": 0.023177325705647563,
-     "max_abs": 0.18955999999999998,
+     "bias": -0.009251527777777777,
+     "rms": 0.04353574880039519,
+     "max_abs": 0.23153,
      "max_at": {
-      "case": "ladson1988.naca0012.m015.free",
-      "dataset": "table-I.re-3.94e6",
-      "alpha_deg": 18.09,
-      "measured": 0.22773,
-      "predicted": 0.03817
+      "case": "ladson1988.naca0012.m015.grit80",
+      "dataset": "table-IX.re-3.99e6",
+      "alpha_deg": 19.08,
+      "measured": 0.28752,
+      "predicted": 0.05599
      }
     },
     "Re>=1e7": {
@@ -243,12 +238,12 @@
    },
    "stall": {
     "post_stall": {
-     "n": 5,
-     "n_non_finite": 6,
+     "n": 9,
+     "n_non_finite": 2,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.0,
-     "bias": -0.24302600000000002,
-     "rms": 0.24534243094091981,
+     "bias": -0.22949555555555554,
+     "rms": 0.23151716346262058,
      "max_abs": 0.29234000000000004,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -259,12 +254,12 @@
      }
     },
     "pre_stall": {
-     "n": 121,
-     "n_non_finite": 9,
+     "n": 124,
+     "n_non_finite": 6,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.19230769230769232,
-     "bias": -0.0011264462809917357,
-     "rms": 0.003520772360793712,
+     "bias": -0.0011275806451612903,
+     "rms": 0.00348332780264005,
      "max_abs": 0.030989999999999997,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -277,19 +272,19 @@
    },
    "transition": {
     "fixed": {
-     "n": 36,
-     "n_non_finite": 15,
+     "n": 43,
+     "n_non_finite": 8,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.3333333333333333,
-     "bias": -4.499999999999995e-05,
-     "rms": 0.0003849603154150366,
-     "max_abs": 0.0010399999999999993,
+     "bias": -0.0198946511627907,
+     "rms": 0.06495924165770554,
+     "max_abs": 0.23153,
      "max_at": {
       "case": "ladson1988.naca0012.m015.grit80",
       "dataset": "table-IX.re-3.99e6",
-      "alpha_deg": 12.12,
-      "measured": 0.01401,
-      "predicted": 0.01505
+      "alpha_deg": 19.08,
+      "measured": 0.28752,
+      "predicted": 0.05599
      }
     },
     "free": {
@@ -312,12 +307,12 @@
   },
   "cl": {
    "all": {
-    "n": 129,
-    "n_non_finite": 15,
+    "n": 136,
+    "n_non_finite": 8,
     "n_meas_uncertainty_unknown": 0,
     "frac_within_meas_uncertainty": 0.041666666666666664,
-    "bias": 0.09145038759689923,
-    "rms": 0.18611129474324697,
+    "bias": 0.1058279411764706,
+    "rms": 0.2077503344656471,
     "max_abs": 0.827,
     "max_at": {
      "case": "ladson1988.naca0012.m015.free",
@@ -377,12 +372,12 @@
      }
     },
     "|a|>12": {
-     "n": 47,
-     "n_non_finite": 15,
+     "n": 54,
+     "n_non_finite": 8,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.0,
-     "bias": 0.20006170212765956,
-     "rms": 0.3016899264180487,
+     "bias": 0.2221925925925926,
+     "rms": 0.3243041308081956,
      "max_abs": 0.827,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -395,12 +390,12 @@
    },
    "re_band": {
     "1e6<=Re<3e6": {
-     "n": 27,
-     "n_non_finite": 3,
+     "n": 29,
+     "n_non_finite": 1,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.06666666666666667,
-     "bias": 0.08241851851851853,
-     "rms": 0.16576535736909476,
+     "bias": 0.10640344827586207,
+     "rms": 0.19584404861856372,
      "max_abs": 0.7635,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -411,12 +406,12 @@
      }
     },
     "3e6<=Re<1e7": {
-     "n": 69,
-     "n_non_finite": 12,
+     "n": 74,
+     "n_non_finite": 7,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.024691358024691357,
-     "bias": 0.06976231884057969,
-     "rms": 0.13229711401542965,
+     "bias": 0.08849594594594595,
+     "rms": 0.1739390080272781,
      "max_abs": 0.7469000000000001,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -445,12 +440,12 @@
    },
    "stall": {
     "post_stall": {
-     "n": 8,
-     "n_non_finite": 6,
+     "n": 12,
+     "n_non_finite": 2,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.0,
-     "bias": 0.6496124999999999,
-     "rms": 0.6878391227242021,
+     "bias": 0.6223416666666667,
+     "rms": 0.6551975891540912,
      "max_abs": 0.827,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -461,12 +456,12 @@
      }
     },
     "pre_stall": {
-     "n": 121,
-     "n_non_finite": 9,
+     "n": 124,
+     "n_non_finite": 6,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.046153846153846156,
-     "bias": 0.05454710743801654,
-     "rms": 0.07514422166465483,
+     "bias": 0.05584274193548387,
+     "rms": 0.07611434681006324,
      "max_abs": 0.21760000000000002,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -479,19 +474,19 @@
    },
    "transition": {
     "fixed": {
-     "n": 36,
-     "n_non_finite": 15,
+     "n": 43,
+     "n_non_finite": 8,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.0196078431372549,
-     "bias": 0.05099444444444446,
-     "rms": 0.07171062217923742,
-     "max_abs": 0.13490000000000002,
+     "bias": 0.10305348837209304,
+     "rms": 0.19209299286277143,
+     "max_abs": 0.7262,
      "max_at": {
       "case": "ladson1988.naca0012.m015.grit80",
-      "dataset": "table-IX.re-2.00e6",
-      "alpha_deg": 13.17,
-      "measured": 1.2654,
-      "predicted": 1.4003
+      "dataset": "table-IX.re-3.99e6",
+      "alpha_deg": 19.08,
+      "measured": 0.9033,
+      "predicted": 1.6295
      }
     },
     "free": {
@@ -514,63 +509,78 @@
   },
   "cm_ac": {
    "all": {
-    "n": 4,
+    "n": 16,
     "n_non_finite": 0,
     "n_meas_uncertainty_unknown": 0,
-    "frac_within_meas_uncertainty": 1.0,
-    "bias": -0.0008749999999999997,
-    "rms": 0.0012971121771072841,
-    "max_abs": 0.002299999999999999,
+    "frac_within_meas_uncertainty": 0.5625,
+    "bias": -0.004957190054026598,
+    "rms": 0.007551600645376708,
+    "max_abs": 0.015020279720279722,
     "max_at": {
-     "case": "jacobs1937.naca23012.vdt",
-     "dataset": "naca23012.re-6.070e6",
-     "measured": -0.007,
-     "predicted": -0.0093
+     "case": "jacobs1937.naca4412.vdt",
+     "dataset": "naca4412.re-7.920e6",
+     "measured": -0.088,
+     "predicted": -0.10302027972027972
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
-     "n": 4,
+    "1e6<=Re<3e6": {
+     "n": 3,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 0,
-     "frac_within_meas_uncertainty": 1.0,
-     "bias": -0.0008749999999999997,
-     "rms": 0.0012971121771072841,
-     "max_abs": 0.002299999999999999,
+     "frac_within_meas_uncertainty": 0.6666666666666666,
+     "bias": -0.0017318134355963234,
+     "rms": 0.0049449360891958135,
+     "max_abs": 0.008068592057761732,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": -0.007,
-      "predicted": -0.0093
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-1.730e6",
+      "measured": -0.045,
+      "predicted": -0.05306859205776173
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 13,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 0,
+     "frac_within_meas_uncertainty": 0.5384615384615384,
+     "bias": -0.005701507735202814,
+     "rms": 0.008033916461034091,
+     "max_abs": 0.015020279720279722,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-7.920e6",
+      "measured": -0.088,
+      "predicted": -0.10302027972027972
      }
     }
    },
    "regime": {
     "linear": {
-     "n": 4,
+     "n": 16,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 0,
-     "frac_within_meas_uncertainty": 1.0,
-     "bias": -0.0008749999999999997,
-     "rms": 0.0012971121771072841,
-     "max_abs": 0.002299999999999999,
+     "frac_within_meas_uncertainty": 0.5625,
+     "bias": -0.004957190054026598,
+     "rms": 0.007551600645376708,
+     "max_abs": 0.015020279720279722,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": -0.007,
-      "predicted": -0.0093
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-7.920e6",
+      "measured": -0.088,
+      "predicted": -0.10302027972027972
      }
     }
    }
   },
   "cm_c4": {
    "all": {
-    "n": 129,
-    "n_non_finite": 15,
+    "n": 136,
+    "n_non_finite": 8,
     "n_meas_uncertainty_unknown": 0,
     "frac_within_meas_uncertainty": 0.1111111111111111,
-    "bias": 0.007148062015503875,
-    "rms": 0.03720149930295279,
+    "bias": 0.010595588235294117,
+    "rms": 0.04210586622536384,
     "max_abs": 0.22099999999999997,
     "max_at": {
      "case": "ladson1988.naca0012.m015.free",
@@ -630,12 +640,12 @@
      }
     },
     "|a|>12": {
-     "n": 47,
-     "n_non_finite": 15,
+     "n": 54,
+     "n_non_finite": 8,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.016129032258064516,
-     "bias": 0.023034042553191494,
-     "rms": 0.06149459412324777,
+     "bias": 0.02965740740740741,
+     "rms": 0.06671105327927021,
      "max_abs": 0.22099999999999997,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -648,12 +658,12 @@
    },
    "re_band": {
     "1e6<=Re<3e6": {
-     "n": 27,
-     "n_non_finite": 3,
+     "n": 29,
+     "n_non_finite": 1,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.1,
-     "bias": 0.0035518518518518525,
-     "rms": 0.027465783427007125,
+     "bias": 0.011344827586206899,
+     "rms": 0.04048660059311237,
      "max_abs": 0.1411,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -664,12 +674,12 @@
      }
     },
     "3e6<=Re<1e7": {
-     "n": 69,
-     "n_non_finite": 12,
+     "n": 74,
+     "n_non_finite": 7,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.1111111111111111,
-     "bias": 0.00266231884057971,
-     "rms": 0.022663630444558883,
+     "bias": 0.006344594594594594,
+     "rms": 0.03094427205433944,
      "max_abs": 0.14529999999999998,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -698,12 +708,12 @@
    },
    "stall": {
     "post_stall": {
-     "n": 8,
-     "n_non_finite": 6,
+     "n": 12,
+     "n_non_finite": 2,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.0,
-     "bias": 0.137625,
-     "rms": 0.14872072821231075,
+     "bias": 0.13325,
+     "rms": 0.141234963801461,
      "max_abs": 0.22099999999999997,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -714,12 +724,12 @@
      }
     },
     "pre_stall": {
-     "n": 121,
-     "n_non_finite": 9,
+     "n": 124,
+     "n_non_finite": 6,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.12307692307692308,
-     "bias": -0.0014785123966942148,
-     "rms": 0.003621458087246896,
+     "bias": -0.0012741935483870967,
+     "rms": 0.003753664875824692,
      "max_abs": 0.012,
      "max_at": {
       "case": "ladson1988.naca0012.m015.free",
@@ -732,19 +742,19 @@
    },
    "transition": {
     "fixed": {
-     "n": 36,
-     "n_non_finite": 15,
+     "n": 43,
+     "n_non_finite": 8,
      "n_meas_uncertainty_unknown": 0,
      "frac_within_meas_uncertainty": 0.09803921568627451,
-     "bias": -0.0013333333333333333,
-     "rms": 0.0023216373532487797,
-     "max_abs": 0.0048,
+     "bias": 0.010951162790697674,
+     "rms": 0.038209712024866865,
+     "max_abs": 0.1417,
      "max_at": {
       "case": "ladson1988.naca0012.m015.grit80",
-      "dataset": "table-IX.re-2.00e6",
-      "alpha_deg": 10.24,
-      "measured": 0.0112,
-      "predicted": 0.0064
+      "dataset": "table-IX.re-3.99e6",
+      "alpha_deg": 19.08,
+      "measured": -0.1123,
+      "predicted": 0.0294
      }
     },
     "free": {
@@ -767,242 +777,488 @@
   }
  },
  "reference_statistics": {
-  "cd_min": {
+  "alpha_l0": {
    "all": {
-    "n": 4,
-    "n_non_finite": 0,
-    "n_meas_uncertainty_unknown": 4,
-    "bias": -0.0020575,
-    "rms": 0.0020877320230336077,
-    "max_abs": 0.0026700000000000005,
+    "n": 3,
+    "n_non_finite": 2,
+    "n_meas_uncertainty_unknown": 5,
+    "bias": -0.02679395057911682,
+    "rms": 0.06328523922041511,
+    "max_abs": 0.10787545787545794,
     "max_at": {
-     "case": "jacobs1937.naca23012.vdt",
-     "dataset": "naca23012.re-6.070e6",
-     "measured": 0.0079,
-     "predicted": 0.00523
+     "case": "jacobs1937.naca2412.vdt",
+     "dataset": "naca2412.re-0.879e6",
+     "measured": -2.1,
+     "predicted": -2.207875457875458
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
+    "1e6<=Re<3e6": {
+     "n": 0,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 1
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 4,
+     "bias": -0.02679395057911682,
+     "rms": 0.06328523922041511,
+     "max_abs": 0.10787545787545794,
+     "max_at": {
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-0.879e6",
+      "measured": -2.1,
+      "predicted": -2.207875457875458
+     }
+    }
+   },
+   "regime": {
+    "linear": {
+     "n": 3,
+     "n_non_finite": 2,
+     "n_meas_uncertainty_unknown": 5,
+     "bias": -0.02679395057911682,
+     "rms": 0.06328523922041511,
+     "max_abs": 0.10787545787545794,
+     "max_at": {
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-0.879e6",
+      "measured": -2.1,
+      "predicted": -2.207875457875458
+     }
+    }
+   }
+  },
+  "cd_min": {
+   "all": {
+    "n": 19,
+    "n_non_finite": 2,
+    "n_meas_uncertainty_unknown": 21,
+    "bias": -0.0027589473684210522,
+    "rms": 0.0028316184696909183,
+    "max_abs": 0.00403,
+    "max_at": {
+     "case": "jacobs1937.naca4412.vdt",
+     "dataset": "naca4412.re-1.680e6",
+     "measured": 0.0095,
+     "predicted": 0.00547
+    }
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
      "n": 4,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 4,
-     "bias": -0.0020575,
-     "rms": 0.0020877320230336077,
-     "max_abs": 0.0026700000000000005,
+     "bias": -0.003345,
+     "rms": 0.0034055102407715646,
+     "max_abs": 0.00403,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": 0.0079,
-      "predicted": 0.00523
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-1.680e6",
+      "measured": 0.0095,
+      "predicted": 0.00547
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 12,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 13,
+     "bias": -0.0025499999999999997,
+     "rms": 0.002614249414267889,
+     "max_abs": 0.003619999999999999,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-3.270e6",
+      "measured": 0.0087,
+      "predicted": 0.00508
+     }
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 4,
+     "bias": -0.002813333333333333,
+     "rms": 0.002824983775764621,
+     "max_abs": 0.0030600000000000002,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-0.874e6",
+      "measured": 0.0091,
+      "predicted": 0.00604
      }
     }
    },
    "regime": {
     "drag": {
-     "n": 4,
-     "n_non_finite": 0,
-     "n_meas_uncertainty_unknown": 4,
-     "bias": -0.0020575,
-     "rms": 0.0020877320230336077,
-     "max_abs": 0.0026700000000000005,
+     "n": 19,
+     "n_non_finite": 2,
+     "n_meas_uncertainty_unknown": 21,
+     "bias": -0.0027589473684210522,
+     "rms": 0.0028316184696909183,
+     "max_abs": 0.00403,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": 0.0079,
-      "predicted": 0.00523
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-1.680e6",
+      "measured": 0.0095,
+      "predicted": 0.00547
      }
     }
    }
   },
   "cl_alpha": {
    "all": {
-    "n": 4,
-    "n_non_finite": 0,
-    "n_meas_uncertainty_unknown": 4,
-    "bias": 0.013064786920396657,
-    "rms": 0.013079844433769746,
-    "max_abs": 0.013971482176360225,
+    "n": 19,
+    "n_non_finite": 2,
+    "n_meas_uncertainty_unknown": 21,
+    "bias": 0.015007227617685512,
+    "rms": 0.015133164516048134,
+    "max_abs": 0.020116097560975613,
     "max_at": {
      "case": "jacobs1937.naca23012.vdt",
-     "dataset": "naca23012.re-6.070e6",
-     "measured": 0.098,
-     "predicted": 0.11197148217636023
+     "dataset": "naca23012.re-0.884e6",
+     "measured": 0.096,
+     "predicted": 0.11611609756097561
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
-     "n": 4,
-     "n_non_finite": 0,
+    "1e6<=Re<3e6": {
+     "n": 3,
+     "n_non_finite": 1,
      "n_meas_uncertainty_unknown": 4,
-     "bias": 0.013064786920396657,
-     "rms": 0.013079844433769746,
-     "max_abs": 0.013971482176360225,
+     "bias": 0.015996264229597934,
+     "rms": 0.015999378767918845,
+     "max_abs": 0.016317035647279626,
+     "max_at": {
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-1.730e6",
+      "measured": 0.096,
+      "predicted": 0.11231703564727963
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 13,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 13,
+     "bias": 0.014310631776760582,
+     "rms": 0.014400119538139385,
+     "max_abs": 0.01828624987125349,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-6.100e6",
+      "measured": 0.096,
+      "predicted": 0.11428624987125349
+     }
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 4,
+     "bias": 0.01703677298311446,
+     "rms": 0.01720053854760217,
+     "max_abs": 0.020116097560975613,
      "max_at": {
       "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": 0.098,
-      "predicted": 0.11197148217636023
+      "dataset": "naca23012.re-0.884e6",
+      "measured": 0.096,
+      "predicted": 0.11611609756097561
      }
     }
    },
    "regime": {
     "linear": {
-     "n": 4,
-     "n_non_finite": 0,
-     "n_meas_uncertainty_unknown": 4,
-     "bias": 0.013064786920396657,
-     "rms": 0.013079844433769746,
-     "max_abs": 0.013971482176360225,
+     "n": 19,
+     "n_non_finite": 2,
+     "n_meas_uncertainty_unknown": 21,
+     "bias": 0.015007227617685512,
+     "rms": 0.015133164516048134,
+     "max_abs": 0.020116097560975613,
      "max_at": {
       "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-6.070e6",
-      "measured": 0.098,
-      "predicted": 0.11197148217636023
+      "dataset": "naca23012.re-0.884e6",
+      "measured": 0.096,
+      "predicted": 0.11611609756097561
      }
     }
    }
   },
   "cl_max": {
    "all": {
-    "n": 4,
-    "n_non_finite": 0,
-    "n_meas_uncertainty_unknown": 4,
-    "bias": 0.17960000000000004,
-    "rms": 0.18074887274890544,
-    "max_abs": 0.20520000000000005,
+    "n": 20,
+    "n_non_finite": 1,
+    "n_meas_uncertainty_unknown": 21,
+    "bias": 0.23348000000000008,
+    "rms": 0.23881710575249843,
+    "max_abs": 0.3441000000000001,
     "max_at": {
      "case": "jacobs1937.naca0012.vdt",
-     "dataset": "naca0012.re-8.450e6",
-     "measured": 1.65,
-     "predicted": 1.8552
+     "dataset": "naca0012.re-1.740e6",
+     "measured": 1.18,
+     "predicted": 1.5241
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
+    "1e6<=Re<3e6": {
      "n": 4,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 4,
-     "bias": 0.17960000000000004,
-     "rms": 0.18074887274890544,
-     "max_abs": 0.20520000000000005,
+     "bias": 0.289125,
+     "rms": 0.2928213064310724,
+     "max_abs": 0.3441000000000001,
      "max_at": {
       "case": "jacobs1937.naca0012.vdt",
-      "dataset": "naca0012.re-8.450e6",
-      "measured": 1.65,
-      "predicted": 1.8552
+      "dataset": "naca0012.re-1.740e6",
+      "measured": 1.18,
+      "predicted": 1.5241
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 13,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 13,
+     "bias": 0.20740000000000008,
+     "rms": 0.20928324568172418,
+     "max_abs": 0.2582,
+     "max_at": {
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-3.420e6",
+      "measured": 1.53,
+      "predicted": 1.7882
+     }
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 4,
+     "bias": 0.2723,
+     "rms": 0.2758633296882111,
+     "max_abs": 0.3347,
+     "max_at": {
+      "case": "jacobs1937.naca2412.vdt",
+      "dataset": "naca2412.re-0.879e6",
+      "measured": 1.16,
+      "predicted": 1.4947
      }
     }
    },
    "regime": {
     "stall": {
-     "n": 4,
-     "n_non_finite": 0,
-     "n_meas_uncertainty_unknown": 4,
-     "bias": 0.17960000000000004,
-     "rms": 0.18074887274890544,
-     "max_abs": 0.20520000000000005,
+     "n": 20,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 21,
+     "bias": 0.23348000000000008,
+     "rms": 0.23881710575249843,
+     "max_abs": 0.3441000000000001,
      "max_at": {
       "case": "jacobs1937.naca0012.vdt",
-      "dataset": "naca0012.re-8.450e6",
-      "measured": 1.65,
-      "predicted": 1.8552
+      "dataset": "naca0012.re-1.740e6",
+      "measured": 1.18,
+      "predicted": 1.5241
      }
     }
    }
   },
   "cl_opt": {
    "all": {
-    "n": 4,
-    "n_non_finite": 0,
-    "n_meas_uncertainty_unknown": 4,
-    "bias": 0.14647499999999997,
-    "rms": 0.20743110301977377,
-    "max_abs": 0.30829999999999996,
+    "n": 19,
+    "n_non_finite": 2,
+    "n_meas_uncertainty_unknown": 21,
+    "bias": 0.18388947368421052,
+    "rms": 0.2835821991666799,
+    "max_abs": 0.6832,
     "max_at": {
-     "case": "jacobs1937.naca23012.vdt",
-     "dataset": "naca23012.re-8.160e6",
-     "measured": 0.08,
-     "predicted": 0.3883
+     "case": "jacobs1937.naca4412.vdt",
+     "dataset": "naca4412.re-6.100e6",
+     "measured": 0.22,
+     "predicted": 0.9032
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
+    "1e6<=Re<3e6": {
      "n": 4,
      "n_non_finite": 0,
      "n_meas_uncertainty_unknown": 4,
-     "bias": 0.14647499999999997,
-     "rms": 0.20743110301977377,
-     "max_abs": 0.30829999999999996,
+     "bias": 0.104025,
+     "rms": 0.15935246311243514,
+     "max_abs": 0.29090000000000005,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-8.160e6",
-      "measured": 0.08,
-      "predicted": 0.3883
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-1.680e6",
+      "measured": 0.37,
+      "predicted": 0.6609
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 12,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 13,
+     "bias": 0.24836666666666662,
+     "rms": 0.3327109155608414,
+     "max_abs": 0.6832,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-6.100e6",
+      "measured": 0.22,
+      "predicted": 0.9032
+     }
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 4,
+     "bias": 0.03246666666666667,
+     "rms": 0.18076406353771393,
+     "max_abs": 0.21330000000000005,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-0.874e6",
+      "measured": 0.36,
+      "predicted": 0.5733
      }
     }
    },
    "regime": {
     "drag": {
-     "n": 4,
-     "n_non_finite": 0,
-     "n_meas_uncertainty_unknown": 4,
-     "bias": 0.14647499999999997,
-     "rms": 0.20743110301977377,
-     "max_abs": 0.30829999999999996,
+     "n": 19,
+     "n_non_finite": 2,
+     "n_meas_uncertainty_unknown": 21,
+     "bias": 0.18388947368421052,
+     "rms": 0.2835821991666799,
+     "max_abs": 0.6832,
      "max_at": {
-      "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-8.160e6",
-      "measured": 0.08,
-      "predicted": 0.3883
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-6.100e6",
+      "measured": 0.22,
+      "predicted": 0.9032
+     }
+    }
+   }
+  },
+  "cm_ac": {
+   "all": {
+    "n": 3,
+    "n_non_finite": 1,
+    "n_meas_uncertainty_unknown": 4,
+    "bias": -0.0024844473798437956,
+    "rms": 0.004672800218519906,
+    "max_abs": 0.008014492753623176,
+    "max_at": {
+     "case": "jacobs1937.naca4412.vdt",
+     "dataset": "naca4412.re-0.874e6",
+     "measured": -0.097,
+     "predicted": -0.10501449275362318
+    }
+   },
+   "re_band": {
+    "1e6<=Re<3e6": {
+     "n": 0,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 1
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 3,
+     "bias": -0.0024844473798437956,
+     "rms": 0.004672800218519906,
+     "max_abs": 0.008014492753623176,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-0.874e6",
+      "measured": -0.097,
+      "predicted": -0.10501449275362318
+     }
+    }
+   },
+   "regime": {
+    "linear": {
+     "n": 3,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 4,
+     "bias": -0.0024844473798437956,
+     "rms": 0.004672800218519906,
+     "max_abs": 0.008014492753623176,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-0.874e6",
+      "measured": -0.097,
+      "predicted": -0.10501449275362318
      }
     }
    }
   },
   "x_ac_ahead": {
    "all": {
-    "n": 4,
-    "n_non_finite": 0,
-    "n_meas_uncertainty_unknown": 4,
-    "bias": -0.9395488814158297,
-    "rms": 0.9967095038907016,
-    "max_abs": 1.2950424989956015,
+    "n": 19,
+    "n_non_finite": 1,
+    "n_meas_uncertainty_unknown": 20,
+    "bias": -1.1292282097366146,
+    "rms": 1.2397423410888624,
+    "max_abs": 2.8035377621457505,
     "max_at": {
      "case": "jacobs1937.naca23012.vdt",
-     "dataset": "naca23012.re-8.160e6",
-     "measured": 1.2,
-     "predicted": -0.09504249899560155
+     "dataset": "naca23012.re-0.884e6",
+     "measured": 2.0,
+     "predicted": -0.8035377621457507
     }
    },
    "re_band": {
-    "3e6<=Re<1e7": {
-     "n": 4,
-     "n_non_finite": 0,
+    "1e6<=Re<3e6": {
+     "n": 3,
+     "n_non_finite": 1,
      "n_meas_uncertainty_unknown": 4,
-     "bias": -0.9395488814158297,
-     "rms": 0.9967095038907016,
-     "max_abs": 1.2950424989956015,
+     "bias": -1.181776407855441,
+     "rms": 1.2061793770575049,
+     "max_abs": 1.506027431044779,
      "max_at": {
       "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-8.160e6",
-      "measured": 1.2,
-      "predicted": -0.09504249899560155
+      "dataset": "naca23012.re-1.760e6",
+      "measured": 1.4,
+      "predicted": -0.10602743104477913
+     }
+    },
+    "3e6<=Re<1e7": {
+     "n": 13,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 13,
+     "bias": -0.9684404707464419,
+     "rms": 1.0099231069548078,
+     "max_abs": 1.3068348968042292,
+     "max_at": {
+      "case": "jacobs1937.naca4412.vdt",
+      "dataset": "naca4412.re-6.100e6",
+      "measured": 0.9,
+      "predicted": -0.40683489680422913
+     }
+    },
+    "Re<1e6": {
+     "n": 3,
+     "n_non_finite": 0,
+     "n_meas_uncertainty_unknown": 3,
+     "bias": -1.7734268805752027,
+     "rms": 1.9645502826404992,
+     "max_abs": 2.8035377621457505,
+     "max_at": {
+      "case": "jacobs1937.naca23012.vdt",
+      "dataset": "naca23012.re-0.884e6",
+      "measured": 2.0,
+      "predicted": -0.8035377621457507
      }
     }
    },
    "regime": {
     "linear": {
-     "n": 4,
-     "n_non_finite": 0,
-     "n_meas_uncertainty_unknown": 4,
-     "bias": -0.9395488814158297,
-     "rms": 0.9967095038907016,
-     "max_abs": 1.2950424989956015,
+     "n": 19,
+     "n_non_finite": 1,
+     "n_meas_uncertainty_unknown": 20,
+     "bias": -1.1292282097366146,
+     "rms": 1.2397423410888624,
+     "max_abs": 2.8035377621457505,
      "max_at": {
       "case": "jacobs1937.naca23012.vdt",
-      "dataset": "naca23012.re-8.160e6",
-      "measured": 1.2,
-      "predicted": -0.09504249899560155
+      "dataset": "naca23012.re-0.884e6",
+      "measured": 2.0,
+      "predicted": -0.8035377621457507
      }
     }
    }
@@ -1074,6 +1330,118 @@
    "use": "scored"
   },
   {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "alpha_l0",
+   "measured": 0.0,
+   "predicted": 0.0,
+   "error": 0.0,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6280000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "cm_ac",
+   "measured": 0.0,
+   "predicted": -0.0,
+   "error": -0.0,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6280000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "alpha_l0",
+   "measured": 0.0,
+   "predicted": 0.0,
+   "error": 0.0,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3540000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "cm_ac",
+   "measured": 0.0,
+   "predicted": -0.0,
+   "error": -0.0,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3540000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "alpha_l0",
+   "measured": 0.0,
+   "predicted": 0.0,
+   "error": 0.0,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1740000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "cm_ac",
+   "measured": 0.0,
+   "predicted": -0.0,
+   "error": -0.0,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1740000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
    "case": "jacobs1937.naca23012.vdt",
    "dataset": "naca23012.re-8.160e6",
    "quantity": "alpha_l0",
@@ -1136,6 +1504,332 @@
    },
    "reynolds": 6070000.0,
    "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "alpha_l0",
+   "measured": -1.2,
+   "predicted": -1.2404942965779469,
+   "error": -0.0404942965779469,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3400000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "cm_ac",
+   "measured": -0.007,
+   "predicted": -0.009492395437262357,
+   "error": -0.002492395437262357,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3400000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "alpha_l0",
+   "measured": -1.2,
+   "predicted": -1.2042801556420233,
+   "error": -0.004280155642023331,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1760000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "cm_ac",
+   "measured": -0.012,
+   "predicted": -0.009126848249027238,
+   "error": 0.0028731517509727623,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1760000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "alpha_l0",
+   "measured": -2.0,
+   "predicted": -2.1284965034965033,
+   "error": -0.12849650349650332,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 8240000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "cm_ac",
+   "measured": -0.043,
+   "predicted": -0.0521486013986014,
+   "error": -0.009148601398601401,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 8240000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "alpha_l0",
+   "measured": -2.1,
+   "predicted": -2.1346830985915495,
+   "error": -0.03468309859154939,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "cm_ac",
+   "measured": -0.043,
+   "predicted": -0.0522,
+   "error": -0.009200000000000007,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "alpha_l0",
+   "measured": -2.0,
+   "predicted": -2.148049645390071,
+   "error": -0.14804964539007104,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3420000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "cm_ac",
+   "measured": -0.045,
+   "predicted": -0.05244078014184397,
+   "error": -0.007440780141843975,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3420000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "alpha_l0",
+   "measured": -2.1,
+   "predicted": -2.1714801444043323,
+   "error": -0.07148014440433226,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1730000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "cm_ac",
+   "measured": -0.045,
+   "predicted": -0.05306859205776173,
+   "error": -0.008068592057761732,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1730000.0,
+   "use": "scored"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "alpha_l0",
+   "measured": -4.0,
+   "predicted": -4.199300699300699,
+   "error": -0.19930069930069916,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 7920000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "cm_ac",
+   "measured": -0.088,
+   "predicted": -0.10302027972027972,
+   "error": -0.015020279720279722,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 7920000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "alpha_l0",
+   "measured": -4.1,
+   "predicted": -4.206140350877193,
+   "error": -0.10614035087719298,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "cm_ac",
+   "measured": -0.088,
+   "predicted": -0.10301754385964912,
+   "error": -0.015017543859649124,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "alpha_l0",
+   "measured": -4.1,
+   "predicted": -4.222614840989399,
+   "error": -0.12261484098939945,
+   "u_measured": 0.2,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3270000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -8.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "cm_ac",
+   "measured": -0.091,
+   "predicted": -0.1033,
+   "error": -0.012300000000000005,
+   "u_measured": 0.004,
+   "u_kind": "stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3270000.0,
+   "use": "scored",
+   "missing_alpha_deg": [
+    -8.0
+   ]
   },
   {
    "case": "ladson1988.naca0012.m015.free",
@@ -7184,8 +7878,8 @@
    "dataset": "table-IX.re-2.00e6",
    "quantity": "cl",
    "measured": 1.0732,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.5143,
+   "error": 0.44110000000000005,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -7203,8 +7897,8 @@
    "dataset": "table-IX.re-2.00e6",
    "quantity": "cd",
    "measured": 0.22889,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.03202,
+   "error": -0.19687000000000002,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -7222,8 +7916,8 @@
    "dataset": "table-IX.re-2.00e6",
    "quantity": "cm_c4",
    "measured": -0.0815,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.035,
+   "error": 0.1165,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -7241,8 +7935,8 @@
    "dataset": "table-IX.re-2.00e6",
    "quantity": "cl",
    "measured": 1.0919,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.5112,
+   "error": 0.4193,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -7260,8 +7954,8 @@
    "dataset": "table-IX.re-2.00e6",
    "quantity": "cd",
    "measured": 0.24907,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.04362,
+   "error": -0.20545000000000002,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -7279,8 +7973,8 @@
    "dataset": "table-IX.re-2.00e6",
    "quantity": "cm_c4",
    "measured": -0.0838,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.0328,
+   "error": 0.11660000000000001,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8039,8 +8733,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cl",
    "measured": 1.4818,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.5958,
+   "error": 0.1140000000000001,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8058,8 +8752,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cd",
    "measured": 0.02115,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.02024,
+   "error": -0.0009099999999999976,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8077,8 +8771,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cm_c4",
    "measured": 0.0199,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.0239,
+   "error": 0.004,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8096,8 +8790,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cl",
    "measured": 1.5287,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.6375,
+   "error": 0.10880000000000001,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8115,8 +8809,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cd",
    "measured": 0.02498,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.02321,
+   "error": -0.0017699999999999973,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8134,8 +8828,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cm_c4",
    "measured": 0.0229,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.0305,
+   "error": 0.007599999999999999,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8153,8 +8847,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cl",
    "measured": 1.5692,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.6707,
+   "error": 0.10150000000000015,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8172,8 +8866,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cd",
    "measured": 0.03039,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.02955,
+   "error": -0.0008400000000000005,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8191,8 +8885,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cm_c4",
    "measured": 0.0267,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.036,
+   "error": 0.009299999999999996,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8210,8 +8904,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cl",
    "measured": 0.9899,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.6745,
+   "error": 0.6846000000000001,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8229,8 +8923,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cd",
    "measured": 0.25362,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.03714,
+   "error": -0.21648,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8248,8 +8942,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cm_c4",
    "measured": -0.0868,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.0364,
+   "error": 0.1232,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8267,8 +8961,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cl",
    "measured": 0.9033,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 1.6295,
+   "error": 0.7262,
    "u_measured": 0.004,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8286,8 +8980,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cd",
    "measured": 0.28752,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.05599,
+   "error": -0.23153,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -8305,8 +8999,8 @@
    "dataset": "table-IX.re-3.99e6",
    "quantity": "cm_c4",
    "measured": -0.1123,
-   "predicted": NaN,
-   "error": NaN,
+   "predicted": 0.0294,
+   "error": 0.1417,
    "u_measured": 0.0002,
    "u_kind": "stated_repeatability",
    "tags": {
@@ -9451,6 +10145,396 @@
    "use": "reference_only"
   },
   {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "cl_alpha",
+   "measured": 0.097,
+   "predicted": 0.11149595818815321,
+   "error": 0.014495958188153205,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6280000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "cl_max",
+   "measured": 1.62,
+   "predicted": 1.8057,
+   "error": 0.18569999999999998,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 6280000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "cl_opt",
+   "measured": 0.0,
+   "predicted": -0.0283,
+   "error": -0.0283,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 6280000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "cd_min",
+   "measured": 0.0073,
+   "predicted": 0.00507,
+   "error": -0.00223,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 6280000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "x_ac_ahead",
+   "measured": 0.8,
+   "predicted": 0.13461477405935146,
+   "error": -0.6653852259406485,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6280000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -9.0,
+    9.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "cl_alpha",
+   "measured": 0.097,
+   "predicted": 0.11038167247386756,
+   "error": 0.013381672473867554,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3540000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "cl_max",
+   "measured": 1.49,
+   "predicted": 1.6989,
+   "error": 0.20890000000000009,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 3540000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "cl_opt",
+   "measured": 0.0,
+   "predicted": -0.028,
+   "error": -0.028,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3540000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "cd_min",
+   "measured": 0.0077,
+   "predicted": 0.00508,
+   "error": -0.00262,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3540000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.0,
+   "predicted": 0.35271968217438193,
+   "error": -0.6472803178256181,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3540000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "cl_alpha",
+   "measured": 0.096,
+   "predicted": 0.11210477767941286,
+   "error": 0.01610477767941286,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1740000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "cl_max",
+   "measured": 1.18,
+   "predicted": 1.5241,
+   "error": 0.3441000000000001,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "stall"
+   },
+   "reynolds": 1740000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "cl_opt",
+   "measured": 0.0,
+   "predicted": 0.0,
+   "error": 0.0,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1740000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "cd_min",
+   "measured": 0.0075,
+   "predicted": 0.00517,
+   "error": -0.0023299999999999996,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1740000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.1,
+   "predicted": -0.012148316133879827,
+   "error": -1.1121483161338799,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1740000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -1.25,
+    1.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.871e6",
+   "quantity": "alpha_l0",
+   "measured": 0.0,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 871000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    20.75,
+    21.0,
+    21.25
+   ],
+   "refused": "rule 2: two consecutive angles missing"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.871e6",
+   "quantity": "cl_alpha",
+   "measured": 0.094,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 871000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    20.75,
+    21.0,
+    21.25
+   ],
+   "refused": "rule 2: two consecutive angles missing"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.871e6",
+   "quantity": "cl_max",
+   "measured": 0.91,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "stall"
+   },
+   "reynolds": 871000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    20.75,
+    21.0,
+    21.25
+   ],
+   "refused": "rule 2: two consecutive angles missing"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.871e6",
+   "quantity": "cl_opt",
+   "measured": 0.0,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 871000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    20.75,
+    21.0,
+    21.25
+   ],
+   "refused": "rule 2: two consecutive angles missing"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.871e6",
+   "quantity": "cd_min",
+   "measured": 0.0065,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 871000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    20.75,
+    21.0,
+    21.25
+   ],
+   "refused": "rule 2: two consecutive angles missing"
+  },
+  {
    "case": "jacobs1937.naca23012.vdt",
    "dataset": "naca23012.re-8.160e6",
    "quantity": "cl_alpha",
@@ -9609,6 +10693,1359 @@
    },
    "reynolds": 6070000.0,
    "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "cl_alpha",
+   "measured": 0.098,
+   "predicted": 0.11084469546810345,
+   "error": 0.012844695468103448,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3400000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "cl_max",
+   "measured": 1.53,
+   "predicted": 1.7372,
+   "error": 0.20720000000000005,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 3400000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "cl_opt",
+   "measured": 0.05,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3400000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ],
+   "refused": "rule 5: a missing angle within 1 deg of the c_d minimum"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "cd_min",
+   "measured": 0.008,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3400000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ],
+   "refused": "rule 5: a missing angle within 1 deg of the c_d minimum"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.3,
+   "predicted": 0.27438431091514964,
+   "error": -1.0256156890848505,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3400000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -6.5,
+    1.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "cl_alpha",
+   "measured": 0.097,
+   "predicted": 0.11256697936210132,
+   "error": 0.015566979362101316,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1760000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "cl_max",
+   "measured": 1.41,
+   "predicted": 1.6346,
+   "error": 0.22460000000000013,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "stall"
+   },
+   "reynolds": 1760000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "cl_opt",
+   "measured": 0.16,
+   "predicted": 0.1551,
+   "error": -0.0049000000000000155,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1760000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "cd_min",
+   "measured": 0.009,
+   "predicted": 0.00569,
+   "error": -0.0033099999999999996,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1760000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.4,
+   "predicted": -0.10602743104477913,
+   "error": -1.506027431044779,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1760000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "alpha_l0",
+   "measured": -1.2,
+   "predicted": -1.1862745098039216,
+   "error": 0.013725490196078383,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "cl_alpha",
+   "measured": 0.096,
+   "predicted": 0.11611609756097561,
+   "error": 0.020116097560975613,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "cl_max",
+   "measured": 1.28,
+   "predicted": 1.518,
+   "error": 0.238,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "stall"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "cl_opt",
+   "measured": 0.28,
+   "predicted": 0.0707,
+   "error": -0.20930000000000004,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "cd_min",
+   "measured": 0.0084,
+   "predicted": 0.00594,
+   "error": -0.0024599999999999995,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "cm_ac",
+   "measured": -0.01,
+   "predicted": -0.008972549019607843,
+   "error": 0.0010274509803921573,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "x_ac_ahead",
+   "measured": 2.0,
+   "predicted": -0.8035377621457507,
+   "error": -2.8035377621457505,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 884000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "cl_alpha",
+   "measured": 0.098,
+   "predicted": 0.11241290806754231,
+   "error": 0.014412908067542307,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 8240000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "cl_max",
+   "measured": 1.72,
+   "predicted": 1.9253,
+   "error": 0.20530000000000004,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 8240000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "cl_opt",
+   "measured": 0.14,
+   "predicted": 0.3296,
+   "error": 0.1896,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 8240000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "cd_min",
+   "measured": 0.0071,
+   "predicted": 0.00514,
+   "error": -0.001960000000000001,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 8240000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "x_ac_ahead",
+   "measured": 0.5,
+   "predicted": -0.08442722143029832,
+   "error": -0.5844272214302983,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 8240000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    6.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "cl_alpha",
+   "measured": 0.097,
+   "predicted": 0.11177786116322712,
+   "error": 0.014777861163227116,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "cl_max",
+   "measured": 1.68,
+   "predicted": 1.8863,
+   "error": 0.20630000000000015,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "cl_opt",
+   "measured": 0.14,
+   "predicted": 0.4416,
+   "error": 0.3016,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "cd_min",
+   "measured": 0.008,
+   "predicted": 0.00509,
+   "error": -0.0029100000000000003,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.1,
+   "predicted": 0.028423604614909337,
+   "error": -1.0715763953850908,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "cl_alpha",
+   "measured": 0.098,
+   "predicted": 0.11177733583489688,
+   "error": 0.013777335834896876,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3420000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "cl_max",
+   "measured": 1.53,
+   "predicted": 1.7882,
+   "error": 0.2582,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 3420000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "cl_opt",
+   "measured": 0.15,
+   "predicted": 0.4662,
+   "error": 0.31620000000000004,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3420000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "cd_min",
+   "measured": 0.0079,
+   "predicted": 0.00507,
+   "error": -0.002830000000000001,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3420000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.1,
+   "predicted": 0.03611563427153903,
+   "error": -1.0638843657284611,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3420000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -4.25
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "cl_alpha",
+   "measured": 0.096,
+   "predicted": 0.11231703564727963,
+   "error": 0.016317035647279626,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1730000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "cl_max",
+   "measured": 1.33,
+   "predicted": 1.6501,
+   "error": 0.32009999999999983,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "stall"
+   },
+   "reynolds": 1730000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "cl_opt",
+   "measured": 0.3,
+   "predicted": 0.4301,
+   "error": 0.1301,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1730000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "cd_min",
+   "measured": 0.0089,
+   "predicted": 0.00519,
+   "error": -0.0037099999999999998,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1730000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "x_ac_ahead",
+   "measured": 0.9,
+   "predicted": -0.027153476387663997,
+   "error": -0.927153476387664,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1730000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "alpha_l0",
+   "measured": -2.1,
+   "predicted": -2.207875457875458,
+   "error": -0.10787545787545794,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "cl_alpha",
+   "measured": 0.096,
+   "predicted": 0.1126366979362102,
+   "error": 0.0166366979362102,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "cl_max",
+   "measured": 1.16,
+   "predicted": 1.4947,
+   "error": 0.3347,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "stall"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "cl_opt",
+   "measured": 0.22,
+   "predicted": 0.3134,
+   "error": 0.09340000000000001,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "cd_min",
+   "measured": 0.0085,
+   "predicted": 0.00558,
+   "error": -0.0029200000000000007,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "cm_ac",
+   "measured": -0.054,
+   "predicted": -0.05446630036630037,
+   "error": -0.00046630036630036786,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.8,
+   "predicted": 0.016484725468846214,
+   "error": -1.7835152745311538,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 879000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.25,
+    -4.75,
+    6.0,
+    24.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "cl_alpha",
+   "measured": 0.098,
+   "predicted": 0.11467334119728696,
+   "error": 0.01667334119728696,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 7920000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "cl_max",
+   "measured": 1.74,
+   "predicted": 1.9723,
+   "error": 0.23229999999999995,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 7920000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "cl_opt",
+   "measured": 0.32,
+   "predicted": 0.7973,
+   "error": 0.4773,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 7920000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "cd_min",
+   "measured": 0.0082,
+   "predicted": 0.00532,
+   "error": -0.0028800000000000006,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 7920000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "x_ac_ahead",
+   "measured": 0.8,
+   "predicted": -0.45043432441174097,
+   "error": -1.250434324411741,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 7920000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -3.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "cl_alpha",
+   "measured": 0.096,
+   "predicted": 0.11428624987125349,
+   "error": 0.01828624987125349,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "cl_max",
+   "measured": 1.7,
+   "predicted": 1.9407,
+   "error": 0.24070000000000014,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "cl_opt",
+   "measured": 0.22,
+   "predicted": 0.9032,
+   "error": 0.6832,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "cd_min",
+   "measured": 0.0085,
+   "predicted": 0.00518,
+   "error": -0.003320000000000001,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "x_ac_ahead",
+   "measured": 0.9,
+   "predicted": -0.40683489680422913,
+   "error": -1.3068348968042292,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 6100000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -5.75
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "cl_alpha",
+   "measured": 0.098,
+   "predicted": 0.11312904315196998,
+   "error": 0.015129043151969973,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3270000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -8.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "cl_max",
+   "measured": 1.61,
+   "predicted": 1.8432,
+   "error": 0.23319999999999985,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "stall"
+   },
+   "reynolds": 3270000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -8.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "cl_opt",
+   "measured": 0.3,
+   "predicted": 0.7829,
+   "error": 0.48290000000000005,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3270000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -8.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "cd_min",
+   "measured": 0.0087,
+   "predicted": 0.00508,
+   "error": -0.003619999999999999,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "drag"
+   },
+   "reynolds": 3270000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -8.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.0,
+   "predicted": -0.21609215742948973,
+   "error": -1.2160921574294896,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "3e6<=Re<1e7",
+    "regime": "linear"
+   },
+   "reynolds": 3270000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -8.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "alpha_l0",
+   "measured": -4.2,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ],
+   "refused": "rule 3: zero crossing not between adjacent converged angles"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "cl_alpha",
+   "measured": 0.097,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ],
+   "refused": "rule 3: zero crossing not between adjacent converged angles"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "cl_max",
+   "measured": 1.46,
+   "predicted": 1.7277,
+   "error": 0.26770000000000005,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "stall"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "cl_opt",
+   "measured": 0.37,
+   "predicted": 0.6609,
+   "error": 0.29090000000000005,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "cd_min",
+   "measured": 0.0095,
+   "predicted": 0.00547,
+   "error": -0.00403,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "drag"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ]
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "cm_ac",
+   "measured": -0.095,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ],
+   "refused": "rule 3: zero crossing not between adjacent converged angles"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.2,
+   "predicted": NaN,
+   "error": NaN,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "1e6<=Re<3e6",
+    "regime": "linear"
+   },
+   "reynolds": 1680000.0,
+   "use": "reference_only",
+   "missing_alpha_deg": [
+    -7.0,
+    -6.5,
+    -6.0,
+    -4.0
+   ],
+   "refused": "rule 3: zero crossing not between adjacent converged angles"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "alpha_l0",
+   "measured": -4.3,
+   "predicted": -4.286231884057971,
+   "error": 0.013768115942029091,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "cl_alpha",
+   "measured": 0.096,
+   "predicted": 0.11035752345215757,
+   "error": 0.014357523452157572,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "cl_max",
+   "measured": 1.36,
+   "predicted": 1.6042,
+   "error": 0.24419999999999997,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "stall"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "cl_opt",
+   "measured": 0.36,
+   "predicted": 0.5733,
+   "error": 0.21330000000000005,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "cd_min",
+   "measured": 0.0091,
+   "predicted": 0.00604,
+   "error": -0.0030600000000000002,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "drag"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "cm_ac",
+   "measured": -0.097,
+   "predicted": -0.10501449275362318,
+   "error": -0.008014492753623176,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "x_ac_ahead",
+   "measured": 1.1,
+   "predicted": 0.3667723949512957,
+   "error": -0.7332276050487043,
+   "u_measured": null,
+   "u_kind": "not_stated",
+   "tags": {
+    "re_band": "Re<1e6",
+    "regime": "linear"
+   },
+   "reynolds": 874000.0,
+   "use": "reference_only"
   }
  ],
  "unscored": [
@@ -9627,6 +12064,70 @@
    "name": "y_ac",
    "use": "not_scored",
    "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-6.280e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-3.540e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-1.740e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.449e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.449e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.449e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.449e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca0012.vdt",
+   "dataset": "naca0012.re-0.449e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   },
   {
    "case": "jacobs1937.naca23012.vdt",
@@ -9651,6 +12152,438 @@
    "name": "y_ac",
    "use": "not_scored",
    "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-3.400e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-1.760e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.884e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.449e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.449e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.449e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.449e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.449e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.221e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.221e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.221e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.221e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.221e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.112e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.112e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.112e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca23012.vdt",
+   "dataset": "naca23012.re-0.112e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-8.240e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-6.100e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-3.420e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-1.730e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.879e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.438e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.438e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.438e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.438e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.438e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.218e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.218e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.218e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.218e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.218e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.110e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.110e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca2412.vdt",
+   "dataset": "naca2412.re-0.110e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-7.920e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-6.100e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-3.270e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-1.680e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.874e6",
+   "quantity": "y_ac_above",
+   "name": "y_ac",
+   "use": "not_scored",
+   "reason": "no solver output for the a.c. height above the chord"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.433e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.433e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.433e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.433e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.433e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.219e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.219e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.219e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.219e6",
+   "quantity": "cl_opt",
+   "name": "cl_opt",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.219e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.111e6",
+   "quantity": "alpha_l0",
+   "name": "alpha_l0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.111e6",
+   "quantity": "cl_alpha",
+   "name": "a0",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.111e6",
+   "quantity": "cl_max",
+   "name": "cl_max",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
+  },
+  {
+   "case": "jacobs1937.naca4412.vdt",
+   "dataset": "naca4412.re-0.111e6",
+   "quantity": "cd_min",
+   "name": "cd0_min",
+   "use": "excluded",
+   "reason": "effective Re < 0.8 M: R586 p.4 calls drag and moment results there 'relatively inaccurate', and c_lmax already departs from TM-4074 at R_e 1.74 M (1.18 vs 1.41 at 2.0 M)"
   }
  ],
  "diagnostics": {

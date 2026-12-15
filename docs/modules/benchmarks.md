@@ -167,6 +167,29 @@ Derived section characteristics (Report 586 definitions approximated):
 - c_dmin is the minimum over α ∈ [−10°, 12°], and c_lopt is c_l at that minimum;
 - c_lmax is the sweep maximum.
 
+**Incomplete sweeps (#241).** An angle of the sweep is *missing* when the solver returns a
+non-finite c_l, c_d or c_m there (XFOIL: not converged after its retries). The characteristics
+are computed from the converged angles under these rules, which were fixed before any re-score
+with them:
+
+1. **Coverage.** If more than 5 % of the sweep's 137 angles are missing (7 or more), no
+   characteristic is computed.
+2. **Isolation.** If two consecutive sweep angles are missing, no characteristic is computed.
+3. **Zero crossing.** α_L0 and c_m,ac need the crossing to lie between two converged angles
+   0.25° apart (adjacent in the sweep). Otherwise both are failed, and so are c_lα and x_ac,
+   whose fit window α_L0 sets.
+4. **Fits.** c_lα and x_ac are least-squares fits over the converged angles in
+   [α_L0 − 2°, α_L0 + 8°]. The window contains 40 or 41 grid angles depending on α_L0. More than two missing angles fail the fit.
+5. **Extrema.** c_dmin and c_lopt (over −10…12°) and c_lmax (the whole sweep) are failed if a
+   missing angle lies within 1° (4 sweep steps) of the angle of the converged extremum: near
+   the extremum the missing angle could carry it. Further away, an isolated missing angle
+   (rule 2) could carry it only through a second, sharper extremum within ±0.25° of that angle.
+   This is the same smoothness assumption under which any extremum is taken on a 0.25° grid.
+
+A failed characteristic is recorded as a point with a non-finite prediction: it is counted under
+`failed`, not dropped. Under rules 1 and 2 every compared value of the dataset is failed. Every
+point of a sweep with missing angles lists them (`missing_alpha_deg`).
+
 Report 586 lists the VDT test Mach number on pages that were not read, so Mach 0 is used. Report
 586 rows marked with footnote 3 (values from another report) are excluded.
 

@@ -54,9 +54,10 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from aeroforge.portable.files import change_time_ns
 from aeroforge.portable.limits import (
@@ -281,6 +282,122 @@ def make_run_dir(project_dir: Path | str, adapter_id: str, run_id: str | None = 
     return d
 
 
+@dataclass(frozen=True)
+class OutputLimit:
+    """Bounded capture of a child's standard output (issue #235).
+
+    With an ``OutputLimit``, :func:`run_subprocess` reads stdout from a pipe as it is written
+    instead of capturing it to ``stdout.txt``: it keeps the first ``head_bytes`` and the last
+    ``tail_bytes`` (the rest is counted and discarded, so memory and disk stay bounded
+    whatever the child writes), stops the process once it has written more than
+    ``max_bytes`` (the byte budget), and passes each complete line to ``stop_on``, which stops
+    the process by returning True (for example when a solver reports a diverged state).
+    Reading ends at a stop: the child, which is then terminated, blocks on the full pipe or
+    gets ``EPIPE``/``SIGPIPE``, so what it writes after the stop is neither read nor counted.
+    A stop is reported in :attr:`SubprocessResult.output_stop` and is not an error of the
+    runner. stderr is still captured to ``stderr.txt``."""
+
+    max_bytes: int
+    head_bytes: int = 1 << 20
+    tail_bytes: int = 1 << 20
+    stop_on: Callable[[str], bool] | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_bytes <= 0 or self.head_bytes < 0 or self.tail_bytes < 0:
+            raise ValueError("OutputLimit: max_bytes must be > 0 and head/tail sizes >= 0")
+
+
+#: Longest line passed to :attr:`OutputLimit.stop_on`; a longer one is passed in pieces.
+_MAX_WATCH_LINE = 1 << 16
+
+
+class BoundedText:
+    """The first ``head`` and the last ``tail`` bytes of a stream appended in pieces, with the
+    total count; :meth:`text` marks the omitted middle."""
+
+    def __init__(self, head: int, tail: int) -> None:
+        self.head_max, self.tail_max = head, tail
+        self.head = bytearray()
+        self.tail = bytearray()
+        self.total = 0
+
+    def append(self, data: bytes) -> None:
+        self.total += len(data)
+        room = self.head_max - len(self.head)
+        if room > 0:
+            self.head += data[:room]
+            data = data[room:]
+        if data and self.tail_max:
+            self.tail += data
+            if len(self.tail) > 2 * self.tail_max:  # amortised trim
+                del self.tail[:len(self.tail) - self.tail_max]
+
+    @property
+    def omitted(self) -> int:
+        return self.total - len(self.head) - min(len(self.tail), self.tail_max)
+
+    def text(self) -> str:
+        tail = bytes(self.tail[-self.tail_max:]) if self.tail_max else b""
+        mid = (f"\n[... {self.omitted} bytes of output not kept ...]\n".encode()
+               if self.omitted else b"")
+        return (bytes(self.head) + mid + tail).decode(errors="replace")
+
+
+class _OutputReader:
+    """Drains a child's stdout pipe on a daemon thread under an :class:`OutputLimit`."""
+
+    def __init__(self, fd: int, limit: OutputLimit) -> None:
+        self.fd, self.limit = fd, limit
+        self.buf = BoundedText(limit.head_bytes, limit.tail_bytes)
+        self.stop_reason: str | None = None
+        self.stop_event = threading.Event()
+        self.error: BaseException | None = None
+        self.thread = threading.Thread(target=self._run, name="stdout-reader", daemon=True)
+        self.thread.start()
+
+    def _stop(self, why: str) -> None:
+        if self.stop_reason is None:
+            self.stop_reason = why
+            self.stop_event.set()
+
+    def _run(self) -> None:
+        pend = b""
+        watch = self.limit.stop_on
+        try:
+            while True:
+                chunk = os.read(self.fd, 1 << 16)
+                if not chunk:
+                    break
+                self.buf.append(chunk)
+                if self.buf.total > self.limit.max_bytes:
+                    self._stop("max_bytes")
+                    break
+                if watch is None:
+                    continue
+                pend += chunk
+                lines = pend.split(b"\n")
+                pend = lines.pop()
+                if len(pend) > _MAX_WATCH_LINE:
+                    lines.append(pend)
+                    pend = b""
+                if any(watch(ln.decode(errors="replace")) for ln in lines):
+                    self._stop("stop_on")
+                    break
+            if pend and watch is not None and self.stop_reason is None \
+                    and watch(pend.decode(errors="replace")):
+                self._stop("stop_on")
+        except BaseException as e:  # reported by join(); the child is stopped meanwhile
+            self.error = e
+            self._stop("reader_error")
+        finally:
+            os.close(self.fd)
+
+    def join(self, timeout_s: float) -> None:
+        self.thread.join(timeout_s)
+        if self.error is not None:
+            raise self.error
+
+
 @dataclass
 class SubprocessResult:
     """Outcome of :func:`run_subprocess`."""
@@ -299,6 +416,12 @@ class SubprocessResult:
     (POSIX reports ``SIGXCPU`` instead, see :attr:`cpu_exceeded`)."""
     peak_rss_bytes: int | None = None
     """Largest sampled resident set of the process tree [bytes]; ``None`` if not sampled."""
+    stdout_bytes: int | None = None
+    """With an :class:`OutputLimit`: bytes the child wrote to stdout (``stdout`` keeps at most
+    the head and tail); ``None`` without one."""
+    output_stop: str | None = None
+    """With an :class:`OutputLimit`: why the runner stopped the child for its output
+    (``"max_bytes"``: the byte budget; ``"stop_on"``: the line watch), else ``None``."""
 
     @property
     def killed_by_signal(self) -> int | None:
@@ -431,6 +554,39 @@ def _feed_stdin(proc: subprocess.Popen[str], text: str) -> threading.Thread:
     return th
 
 
+class _NoSink:
+    """``stdout=subprocess.PIPE`` in place of an open file (bounded capture)."""
+
+    def __enter__(self) -> int:
+        return subprocess.PIPE
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def _stdout_sink(path: Path, limit: OutputLimit | None) -> Any:
+    return open(path, "w") if limit is None else _NoSink()
+
+
+def _start_reader(proc: subprocess.Popen[str], limit: OutputLimit) -> _OutputReader:
+    stream = proc.stdout
+    assert stream is not None
+    fd = os.dup(stream.fileno())  # read raw bytes; the text wrapper is closed unused
+    stream.close()
+    return _OutputReader(fd, limit)
+
+
+def _stdout_text(path: Path, reader: _OutputReader | None) -> str:
+    return path.read_text(errors="replace") if reader is None else reader.buf.text()
+
+
+def _stdout_facts(reader: _OutputReader | None) -> dict[str, Any]:
+    if reader is None:
+        return {}
+    return {"stdout_bytes": reader.buf.total,
+            "output_stop": reader.stop_reason if reader.stop_reason != "reader_error" else None}
+
+
 def run_subprocess(
     args: Sequence[str | os.PathLike[str]],
     *,
@@ -441,6 +597,7 @@ def run_subprocess(
     env: Mapping[str, str] | None = None,
     poll_interval_s: float = 0.05,
     kill_grace_s: float = 2.0,
+    output_limit: OutputLimit | None = None,
 ) -> SubprocessResult:
     """Run an external solver in ``cwd`` with timeout, cancellation and resource limits.
 
@@ -448,7 +605,8 @@ def run_subprocess(
     tree it spawns can be killed. stdout and stderr are captured to files inside ``cwd``
     (``stdout.txt``/``stderr.txt``) to avoid pipe dead-locks for chatty solvers, then read back.
     ``stdin_text`` is fed from a background thread, so timeout and cancellation are enforced
-    even while the child is not reading.
+    even while the child is not reading. With ``output_limit`` stdout is read from a pipe
+    instead, bounded and watched (:class:`OutputLimit`), and ``stdout.txt`` is not written.
 
     On every exit path — normal exit, timeout, cancellation, RSS limit — processes the child left
     behind in its group (POSIX) or job (Windows) are killed before the call returns. With
@@ -465,7 +623,7 @@ def run_subprocess(
     argv = [os.fspath(a) for a in args]
     if sys.platform == "win32":  # pragma: no cover - coverage is measured on POSIX only
         return _run_subprocess_windows(argv, cwd, limits, cancel, stdin_text, env,
-                                       poll_interval_s, kill_grace_s)
+                                       poll_interval_s, kill_grace_s, output_limit)
     plan = plan_limits(sys.platform, cpu_seconds=limits.cpu_seconds,
                        address_space_bytes=limits.address_space_bytes,
                        max_rss_bytes=limits.max_rss_bytes)
@@ -475,7 +633,8 @@ def run_subprocess(
     timed_out = cancelled = rss_exceeded = False
     feeder: threading.Thread | None = None
     monitor: TreeMonitor | None = None
-    with open(out_path, "w") as fo, open(err_path, "w") as fe:
+    reader: _OutputReader | None = None
+    with _stdout_sink(out_path, output_limit) as fo, open(err_path, "w") as fe:
         proc = subprocess.Popen(
             argv,
             cwd=cwd,
@@ -491,6 +650,8 @@ def run_subprocess(
         process_started(proc.pid)
         os.close(notes_w)
         try:
+            if output_limit is not None:
+                reader = _start_reader(proc, output_limit)
             if plan.rss is not None:
                 monitor = TreeMonitor(proc.pid, fallback_rss=_rss_bytes)
             if stdin_text is not None:
@@ -513,7 +674,13 @@ def run_subprocess(
                         rss_exceeded = True
                         _terminate_group(proc, kill_grace_s)
                         break
-                time.sleep(poll_interval_s)
+                if reader is not None:
+                    if reader.stop_reason is not None:
+                        _terminate_group(proc, kill_grace_s)
+                        break
+                    reader.stop_event.wait(poll_interval_s)  # wakes at once on a stop
+                else:
+                    time.sleep(poll_interval_s)
         finally:
             # Leader has exited (or was just killed) but is still an unreaped zombie, so its
             # group ID cannot have been recycled: kill any stragglers, then reap.
@@ -526,13 +693,15 @@ def run_subprocess(
             proc.wait()
             if feeder is not None:
                 feeder.join(timeout=1.0)
+            if reader is not None:  # the group is dead: the pipe reaches EOF
+                reader.join(timeout_s=max(kill_grace_s, 1.0))
     wall = time.monotonic() - t0
     with os.fdopen(notes_r) as fn:
         notes = [line.strip() for line in fn.read().splitlines() if line.strip()]
     return SubprocessResult(
         args=argv,
         returncode=proc.returncode,
-        stdout=out_path.read_text(errors="replace"),
+        stdout=_stdout_text(out_path, reader),
         stderr=err_path.read_text(errors="replace"),
         wall_time_s=wall,
         timed_out=timed_out,
@@ -540,6 +709,7 @@ def run_subprocess(
         rss_exceeded=rss_exceeded,
         limit_notes=[*plan.notes, *notes],
         peak_rss_bytes=monitor.peak_rss if monitor is not None else None,
+        **_stdout_facts(reader),
     )
 
 
@@ -552,6 +722,7 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     env: Mapping[str, str] | None,
     poll_interval_s: float,
     kill_grace_s: float,
+    output_limit: OutputLimit | None = None,
 ) -> SubprocessResult:
     """Windows variant: a Job Object
     kills the tree and carries the CPU-time and committed-memory limits; the resident-set
@@ -584,9 +755,10 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
     job = WinJob(limits.cpu_seconds, limits.address_space_bytes)
     feeder: threading.Thread | None = None
     monitor: TreeMonitor | None = None
+    reader: _OutputReader | None = None
     next_rss_check = t0
     try:
-        with open(out_path, "w") as fo, open(err_path, "w") as fe:
+        with _stdout_sink(out_path, output_limit) as fo, open(err_path, "w") as fe:
             proc = subprocess.Popen(
                 argv,
                 cwd=cwd,
@@ -602,6 +774,8 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
             except OSError as e:
                 notes.append(f"job object not applied ({e}); only the direct child is killed "
                              "and the CPU-time and memory limits are not enforced")
+            if output_limit is not None:
+                reader = _start_reader(proc, output_limit)
             if plan.rss is not None:
                 monitor = TreeMonitor(proc.pid, fallback_rss=_rss_bytes)
             if stdin_text is not None:
@@ -612,6 +786,8 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
                     break
                 except subprocess.TimeoutExpired:
                     pass
+                if reader is not None and reader.stop_reason is not None:
+                    break  # the job is terminated below
                 if cancel.cancelled:
                     cancelled = True
                     break
@@ -651,14 +827,17 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
                              "after TerminateJobObject + TerminateProcess; exit status unknown")
             if feeder is not None:
                 feeder.join(timeout=1.0)
-            if not (timed_out or cancelled or rss_exceeded) and proc.returncode not in (0, None):
+            if reader is not None:
+                reader.join(timeout_s=max(kill_grace_s, 1.0))
+            if not (timed_out or cancelled or rss_exceeded) and proc.returncode not in (0, None) \
+                    and (reader is None or reader.stop_reason is None):
                 cpu_hit = job.cpu_limit_hit()
     finally:
         job.close()
     return SubprocessResult(
         args=argv,
         returncode=proc.returncode,
-        stdout=out_path.read_text(errors="replace"),
+        stdout=_stdout_text(out_path, reader),
         stderr=err_path.read_text(errors="replace"),
         wall_time_s=time.monotonic() - t0,
         timed_out=timed_out,
@@ -667,4 +846,5 @@ def _run_subprocess_windows(  # pragma: no cover - exercised only on Windows
         limit_notes=notes,
         cpu_limit_hit=cpu_hit,
         peak_rss_bytes=monitor.peak_rss if monitor is not None else None,
+        **_stdout_facts(reader),
     )

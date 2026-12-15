@@ -85,6 +85,14 @@ LADSON_XFAIL = {
     ("ladson1988.naca0012.m015.free", "cm_c4"):
         "NeuralFoil cm_c/4 RMS 0.0244 vs XFOIL 0.0040 against TM-4074 Table I (margin 0.006); "
         "from AeroSandbox's post-stall blend near stall",
+    # Since #235 XFOIL also converges Re 3.99e6 at 15.27, 16.15 and 17.26 deg (its boundary
+    # layer no longer stays NaN after the divergence at 14.25-14.75 deg), so the paired check
+    # compares 39 points instead of 36. On the 36 it passed (0.0060 vs 0.0023 + 0.006).
+    ("ladson1988.naca0012.m015.grit80", "cm_c4"):
+        "NeuralFoil cm_c/4 RMS 0.0124 vs XFOIL 0.0030 on the 39 points both predict, against "
+        "TM-4074 Table IX (margin 0.006). The excess is at Re 3.99e6, 15.3-17.3 deg: measured "
+        "+0.020/+0.023/+0.027, XFOIL +0.024/+0.031/+0.036, NeuralFoil -0.003/-0.009/-0.029 "
+        "(AeroSandbox's post-stall blend)",
 }
 
 
@@ -110,9 +118,9 @@ ALL_POINTS_XFAIL: dict[tuple[str, str], str] = {
         "NeuralFoil cm_c/4 RMS 0.0244 over all 85 pre-stall points vs XFOIL 0.0040 against "
         "TM-4074 Table I (margin 0.006); from AeroSandbox's post-stall blend near stall",
     ("ladson1988.naca0012.m015.grit80", "cm_c4"):
-        "NeuralFoil cm_c/4 RMS 0.0163 over all 45 pre-stall points vs XFOIL 0.0023 on its 36 "
+        "NeuralFoil cm_c/4 RMS 0.0163 over all 45 pre-stall points vs XFOIL 0.0030 on its 39 "
         "converged points against TM-4074 Table IX (margin 0.006); from AeroSandbox's post-stall "
-        "blend (RMS 0.033 on the 10 points it moves); the paired check leaves out the 9 points "
+        "blend (RMS 0.033 on the 10 points it moves); the paired check leaves out the 6 points "
         "where XFOIL does not converge",
 }
 

@@ -613,9 +613,11 @@ carries no camber flag. For the panel-mean rule, the sum of the two estimates ag
 actual difference of the two solves to < 5 % on NACA 2412 and E387 at 10, 64 and 128 panels
 (`test_panel_mean_estimate_matches_the_collocation_solve`). The former h = 1e-6 difference of
 the piecewise-linear camber had the wrong sign on NACA 2412 from 64 panels (+0.0019 against
-−0.0011). The default stays `"panel_mean"`: changing
-it changes asb.vlm results and benchmark scores, and needs a criterion fixed in advance and
-judged on wings not yet run (#118).
+−0.0011). The default stays `"panel_mean"` (#118, #265). A flap encoded in the
+airfoil coordinates can introduce a jump in camber slope at the hinge. Sampling a single
+point can assign the entire panel to one side of that jump and bias control derivatives.
+Use the panel mean for those sections and check chordwise convergence. Explicit control
+deflections remain unsupported by `asb.vlm`.
 
 ## Low-aspect-ratio, V-surface, junction and near-plane flags
 These flags mark geometries where a method's coefficients can differ from a refined vortex-lattice
