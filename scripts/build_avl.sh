@@ -6,16 +6,19 @@
 # * Replaces the Xplot11 X11 screen driver with patches/plotlib/Xnull.c (no libX11, no display
 #   needed; AeroForge runs AVL from command files with graphics off). PostScript hardcopy code
 #   is untouched.
-# * Applies patches/avl/*.patch (if any) with `patch -p1` in the source root.
+# * Applies the pinned AVL numerical patch for batched and Accelerate builds.
 # * Builds plotlib, EISPACK and AVL (double precision, upstream Makefile.gfortranDP) with
 #   `make -j8`; installs the binary as <tools>/bin/avl.
 #
 # AVL is used by AeroForge strictly as a separate program driven through files and pipes
-# (aggregation); it is never linked into AeroForge, and AeroForge does not redistribute the
-# binary. See licenses/policy.toml and docs/licensing-compliance.md.
+# (aggregation). The desktop installer bundles this separate program with its sources
+# and licences. See licenses/policy.toml and docs/release/third-party.md.
 #
 # Requirements: bash, curl, tar, make, gfortran (tested: GNU Fortran 16.2 Homebrew, arm64
 # macOS) and a C compiler (cc). Environment overrides: AEROFORGE_TOOLS_DIR, FC, CC, JOBS.
+# AVL_BACKEND=reference selects the original bundled LAPACK. The local macOS
+# build uses Accelerate and GNU OpenMP. Staged builds default to reference.
+# AVL_BACKEND=batched uses the same patch with AVL's portable double-precision BLAS.
 #
 # Windows: run this script from an MSYS2 shell. x64: "UCRT64", after
 # `pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran`. arm64: "CLANGARM64",
@@ -46,6 +49,25 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe"; LDFLAGS_EXTRA="${LDFLAGS
 if "$FC" --version 2>/dev/null | head -n1 | grep -qi flang; then MISMATCH=""
 else MISMATCH="-fallow-argument-mismatch"; fi
 LDFLAGS_EXTRA="${LDFLAGS_EXTRA:-}"
+kernel="$ROOT/patches/avl/accelerate/0001-batch-unit-solves.patch"
+KERNEL_SHA256="429f8b0da996b448a9977dd5836f3ca1dfa0ba7f36dcd670ffef21eea94748fa"
+backend="${AVL_BACKEND:-auto}"
+if [[ "$backend" == auto ]]; then
+  backend=reference
+  if [[ "$(uname -s)" == Darwin && "$TOOLS" == "$ROOT/.tools" && -n "$MISMATCH" && -f "$kernel" ]]; then
+    backend=accelerate
+  fi
+fi
+case "$backend" in
+  reference|batched) ;;
+  accelerate)
+    if [[ "$(uname -s)" != Darwin || -z "$MISMATCH" ]]; then
+      echo "AVL_BACKEND=accelerate requires macOS and gfortran" >&2
+      exit 1
+    fi ;;
+  *) echo "AVL_BACKEND must be auto, reference, batched or accelerate" >&2; exit 1 ;;
+esac
+echo "AVL numerical backend: $backend"
 # flang follows Fortran 2018, where procedures are recursive by default, and keeps their local
 # arrays on the stack (GNU Fortran makes large ones static). A Windows program's main thread
 # gets a 1 MiB stack unless the executable asks for more; the flang AVL build overflowed it
@@ -88,12 +110,13 @@ rm -rf "$src/binw32"
 
 # Headless screen driver.
 cp "$ROOT/patches/plotlib/Xnull.c" "$src/plotlib/xwin11/Xwin2.c"
-shopt -s nullglob
-for p in "$ROOT"/patches/avl/*.patch; do
-  echo "applying $(basename "$p")"
-  patch -d "$src" -p1 --forward --batch < "$p"
-done
-shopt -u nullglob
+if [[ "$backend" != reference ]]; then
+  if [[ ! -f "$kernel" || "$(sha256 "$kernel")" != "$KERNEL_SHA256" ]]; then
+    echo "Missing or incorrect numerical patch: $kernel" >&2
+    exit 1
+  fi
+  patch -d "$src" -p1 --forward --batch < "$kernel"
+fi
 
 t0=$(date +%s)
 # 1) plotlib (double precision config), no X11 include/link.
@@ -107,6 +130,22 @@ t0=$(date +%s)
 #    upstream Makefile does not declare that dependency, so build it first, then in parallel.
 ( cd "$src/bin"
   mk=(make -f Makefile.gfortranDP FC="$FC" GFIX="$MISMATCH" PLTLIB="$LDFLAGS_EXTRA" )
+  if [[ "$backend" == accelerate ]]; then
+    # Use the upstream LP64 DGETRF/DGETRS interface. Keep OpenMP confined
+    # to independent matrix columns in aic.f, away from COMMON-block code.
+    omp=-fopenmp
+    if [[ " $LDFLAGS_EXTRA " == *" -static-libgfortran "* ]]; then
+      # Desktop installers cannot depend on the builder's Homebrew runtime.
+      # Link the archive explicitly. -fopenmp at link time adds a dylib.
+      omp="$("$FC" -print-file-name=libgomp.a)"
+      [[ -f "$omp" ]] || { echo "missing static libgomp.a" >&2; exit 1; }
+      omp="'$omp'"
+    fi
+    mk+=(OPT=-O3 MLIB= "MLIBSYS=-framework Accelerate $omp")
+    "${mk[@]}" OPT="-O3 -fopenmp" aic.o
+  elif [[ "$backend" == batched ]]; then
+    mk+=(OPT=-O3)
+  fi
   "${mk[@]}" avl_heap_inc.o avl_heap.o
   "${mk[@]}" -j"$JOBS" avl )
 t1=$(date +%s)

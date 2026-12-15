@@ -1,11 +1,9 @@
 """M2 vertical slice on the Navion: the model, the fixed-wing template, the twelve steps through
-the Python API, the HTTP API and the MCP tools, and the pre-registered pipeline checks N1–N4 of
-``docs/slice/m2-validation.md``.
+the Python API, the HTTP API and the MCP tools, and the pre-registered pipeline checks N1–N4.
 
-The comparison with the published Navion data (derivatives, trim, modes) is reported, not
-asserted: it is a plausibility comparison whose disagreements are analysed in
-``docs/slice/m2-validation.md`` Part 2. What is asserted here is that the pipeline computes what
-it claims (N1–N4) and that every step works end to end.
+The published comparisons are plausibility checks. Compare the corrected run with a live
+baseline under the original bands, alongside the N1–N4 pipeline checks. See
+``docs/modules/avl-corrections.md``.
 """
 
 from __future__ import annotations
@@ -155,10 +153,10 @@ def test_twelve_steps_through_the_python_api(slice_run: dict[str, Any]) -> None:
     der = st["4_aerodynamics"]["derivatives"]
     assert st["4_aerodynamics"]["solvers"]["derivatives"]["id"] == "avl"
     assert st["4_aerodynamics"]["solvers"]["aero"]["id"] == "asb.aerobuildup"
-    # the AVL trim point: lift = weight and C_m = 0 about the CG within the linear step's
-    # residual (the node warns above 1 % / 0.005)
-    assert der["CL_trim"] == pytest.approx(der["cl_required"], rel=1e-2)
-    assert abs(der["Cm_trim"]) < 5e-3
+    # Iterated algebraic residual target, four decades below the AVL study
+    # floor. This tests the selected mesh, not discretisation or model error.
+    assert abs(der["CL_trim"] - der["cl_required"]) <= 1e-8
+    assert abs(der["Cm_trim"]) <= 1e-8
     assert st["5_mass_propulsion"]["mass"] == pytest.approx(1246.319310837, rel=1e-12)
     perf = st["6_performance"]
     assert perf["mission_range"] > 0 and perf["service_ceiling"] > 0
@@ -192,6 +190,49 @@ def test_n3_incremental_recompute_after_the_tail_chord_edit(slice_run: dict[str,
         assert deltas[n]["same_key"] is True
         assert all(o["delta"] == 0 for o in deltas[n]["outputs"])
     assert deltas["dynamics"]["same_key"] is False
+
+
+@needs_avl
+@pytest.mark.slow
+def test_n3_edited_outputs_match_empty_cache(slice_run: dict[str, Any], tmp_path: Path) -> None:
+    """Compare every output with an independent project containing only revision B."""
+    from aeroforge.service import AeroForgeService
+
+    prov = slice_run["provenance"]
+    warm = AeroForgeService(home=slice_run["home"])
+    pid, rev = prov["project"], prov["revision_b"]
+    model = warm.get_model(pid, rev)["model"]
+    cold = AeroForgeService(home=tmp_path / "cold")
+    me = cold.local_session()
+    new = cold.create_project("edited", model=model, template="auto", by=me)
+    cold.set_graph_definition(new["id"], warm.get_graph_definition(pid)["definition"], by=me)
+    run = cold.run_analyses(new["id"], new["head"], by=me, wait=True, timeout=1800)
+    assert run["result"]["ok"] and not run["result"]["cached"]
+    expected = {r["node"]: r for r in warm.get_results(pid, rev)["results"]}
+    actual = {r["node"]: r for r in cold.get_results(new["id"], new["head"])["results"]}
+    assert set(run["result"]["executed"]) == actual.keys() == expected.keys()
+    # Same machine, seed, model and graph. As in N4 only provenance and
+    # timings may differ. Compare complete outputs, including arrays, exactly.
+    for node, record in actual.items():
+        assert record["state"] == expected[node]["state"] == "fresh"
+        assert record["outputs"] is not None
+        assert record["outputs"] == expected[node]["outputs"], node
+    print(f"N3: {len(actual)} edited outputs match a cold run exactly")
+
+
+@needs_avl
+def test_navion_corrected_neutral_points(slice_run: dict[str, Any]) -> None:
+    """A3 and A3-S on the corrected run, retaining the campaign's 2% MAC band."""
+    from aeroforge.model import load_aircraft, mac_leading_edge, mean_aerodynamic_chord
+
+    wing = load_aircraft(slice_run["model"]).geometry.wings["wing"]
+    le, mac = mac_leading_edge(wing)[0], mean_aerodynamic_chord(wing)
+    for node in ("static_stability", "derivatives"):
+        x = (slice_run["results"][node]["outputs"]["neutral_point_x"] - le) / mac
+        print(f"{node} x_np = {x:.6f} MAC")
+        # Suit TN D-6643 Table VII(a) and Teper CR-96008 Table X-B, as in
+        # verify_analyses_campaign_navion._near_published (different loading).
+        assert min(abs(x - 0.428), abs(x - 0.449)) <= 0.02
 
 
 @needs_avl
@@ -508,3 +549,36 @@ def test_slice_through_the_mcp_tools(navion: dict[str, Any], tmp_path: Path) -> 
     assert cmp_["changes"][0]["new"] == pytest.approx(4.3 * 0.3048, rel=1e-15)
     rep = gw.call("generate_report", {"project": pid, "revision": rev_b, "compare_to": rev_a})
     assert len(rep["content_sha256"]) == 64
+
+
+@needs_avl
+@pytest.mark.slow
+@pytest.mark.oracle
+def test_navion_corrections_vs_same_run_baseline(
+    slice_mod: Any, slice_run: dict[str, Any], tmp_path: Path,
+) -> None:
+    """Preserve every baseline agreement and gain new ones under the same Teper/Suit bands."""
+    base = slice_mod.run_slice(tmp_path, baseline=True)
+    raw = base["summary"]["validation"]["rows"]
+    adjusted = slice_run["summary"]["validation"]["rows"]
+    gains = []
+    for old, new in zip(raw, adjusted, strict=True):
+        for key in ("quantity", "kind", "teper", "suit", "rule", "band"):
+            assert new.get(key) == old.get(key), (key, old, new)
+        if old["status"] != "disagree":
+            assert new["status"] == old["status"], new["quantity"]
+        elif new["status"] == "agree":
+            gains.append(new["quantity"])
+    print("Additional agreements:", gains)
+    # Guard all six observed improvements under the existing reference bands.
+    assert {"Cm_α", "CL_δe", "Cm_δe", "Cl_δa", "Cn_r", "short-period ζ"} <= set(gains)
+    for run in (base, slice_run):
+        v = run["summary"]["validation"]
+        passes = [r for r in v["rows"] if r["status"] == "agree"]
+        # Teper-only diagnostic removes Suit's extra allowance, retaining
+        # the same signs, modes and trim test and the registered primary score.
+        dependent = [r["quantity"] for r in passes if r["kind"] == "derivative"
+                     and abs(r["slice"] / r["teper"] - 1) > 0.25]
+        assert v["suit_dependent"] == dependent
+        assert v["teper_only_agreements"] == len(passes) - len(dependent)
+        assert "At ±25%" in slice_mod.validation_markdown(v)

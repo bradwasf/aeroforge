@@ -23,7 +23,7 @@ distributions, 7 npm packages, CPython, the solvers — and no violation or unac
 | Python runtime | CPython 3.13 (python-build-standalone) and the libraries built into it (OpenSSL, SQLite, libedit, …, as its licence file lists) | PSF-2.0 and the texts in that file | the interpreter's own `LICENSE.txt`, reproduced verbatim |
 | Python packages | AeroForge (with its Rust extension) and the locked dependencies of every extra | mostly BSD, MIT, Apache-2.0; each judged against the policy | each installed `dist-info`, judged by `scripts/license_audit.py` |
 | web IDE | React, three.js, uPlot, openapi-fetch | MIT | npm production closure + the bundle's emitted licence file |
-| solvers | XFOIL 6.99, AVL 3.52 (M. Drela, H. Youngren) with the statically linked GCC runtime (libgfortran, libgcc, libquadmath) | GPL-2.0-or-later; plotlib LGPL-2.0-or-later; GCC runtime GPL-3.0 with the GCC Runtime Library Exception, libquadmath LGPL-2.1 | `runtime/tools/SOLVERS.json` |
+| solvers | XFOIL 6.99, AVL 3.52 (M. Drela, H. Youngren) with the statically linked GCC runtime (libgfortran, libgcc, libquadmath where available, plus libgomp for macOS AVL) | GPL-2.0-or-later; plotlib LGPL-2.0-or-later; GCC runtime GPL-3.0 with the GCC Runtime Library Exception, libquadmath LGPL-2.1 | `runtime/tools/SOLVERS.json` |
 
 AeroForge is GPL-3.0-or-later (no additional permissions), so GPL-2.0-*or-later* solvers and LGPL libraries combine
 with it; permissive licences are compatible.
@@ -79,6 +79,12 @@ build** when the installer carries copyleft object code that nothing covers (det
 | libimagequant, FriBiDi, xz tools (Pillow); libgfortran (numpy) | not in these wheels | GPL/LGPL | none | **absent**, checked: their files must not exist, in RECORD or on disk, and the runtime's `PIL.features` must report libimagequant not compiled in |
 | XFOIL, AVL | `runtime/tools/` | GPL-2.0-or-later, plotlib LGPL | GPL-2.0 §3(a) | source **in the installer** (`runtime/tools/source/`) |
 | AeroForge | everything else | GPL-3.0-or-later | GPL-3.0 §6 | the tagged commit; covered by the written offer |
+
+The macOS desktop build of AVL uses the operating system's Accelerate framework
+and statically links GNU OpenMP (libgomp). The Linux desktop build uses the
+upstream bundled BLAS and LAPACK. Both ship the batched-solve patch alongside
+the upstream sources and the BSD-3-Clause notice in `tools/licenses/LAPACK-3.10.txt`.
+The selected backend is in `SOLVERS.json`.
 
 The solvers' statically linked GCC runtime is covered by the GCC Runtime Library Exception (the
 solver code is compiled by GCC, an eligible compilation process), and libquadmath's LGPL-2.1 text

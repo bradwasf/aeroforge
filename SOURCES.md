@@ -705,6 +705,20 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   (`src/aoper.f` 1625, 1648) for `options["vortex_core"]`; SgnDup
   semantics (avl_doc "CONTROL") for channel-fixed mirrored control parity (`docs/conventions.md`); licence status of every compiled file
   (licenses/policy.toml). — Verified: pinned by tests/test_solvers_avl_parity_lattice.py.
+  The LAPACK licence in `desktop/scripts/notices/LAPACK-3.10.txt` was checked on
+  2026-12-15 against https://raw.githubusercontent.com/Reference-LAPACK/lapack/v3.10.0/LICENSE
+  (SHA-256 `66246b7d3e6736aea46e63fd5e087659474d07edfe2f9b051d085d9b42aaac61`).
+  It requires retaining the copyright, conditions and disclaimer with source and
+  reproducing them in materials accompanying binaries.
+  Also verified on 2026-12-15 in the pinned 3.52 source for the local Accelerate build.
+  `src/aic.f` VVOR writes one velocity vector per point and vortex.
+  `src/ADIMEN.INC`, `src/AVL.INC` and `src/avl_heap_inc.f90` specify the six motion
+  columns, array strides and the 5,000-vortex limit. `src/aoper.f` resets the
+  influence matrices when Mach changes. `src/asetup.f` gives the unit right-hand
+  sides, rotation signs, circulation superposition and separate body contributions.
+  `src/matrix-lapackdp.f` uses DGETRF and DGETRS. `bin/Makefile.gfortranDP`
+  provides the bundled and system LAPACK link choices. The local patch and
+  numerical comparisons are documented in `validation/reports/avl-speed.md`.
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: command set (`xfoil_doc.txt`), PPAR paneling,
   polar accumulation (only converged points are written, `xoper.f`), polar file format
@@ -1596,3 +1610,47 @@ None of these is a project dependency or imported by the library; the scripts ru
   typed into `crates/aeroforge-core/tests/verify_core_atmos_sources.rs`.
 - [NIMA-TR8350.2] (above) — Tables 3.1, 3.3, 3.4 read again from the gis-lab.info mirror
   (sha256 831093a17398000d14c65197ea910843cc80522b7585278ec686b09c6bfcdd13); typed into the same test.
+
+## Experimental AVL corrections (accessed 2026-12-14)
+
+- [NACA-R824] Abbott, von Doenhoff and Stivers, *Summary of Airfoil Data* (1945),
+  https://ntrs.nasa.gov/citations/19930090976. Same PDF digest as above. Verified the discussion
+  on p. 30 and visually read Fig. 38(a), printed p. 32 (PDF p. 37). The solid smooth-section
+  trend for four- and five-digit airfoils at Re = 6 million supplies the approximate 2-D
+  slopes in `smooth_naca_claf`. This is a new chart reading, separate from the benchmark
+  transcription above. The original benchmark cases remain unchanged.
+- [NACA-R721] M. B. Ames Jr. and R. I. Sears, *Determination of Control-Surface Characteristics
+  from NACA Plain-Flap and Tab Data*, NACA Report 721 (1941),
+  https://ntrs.nasa.gov/citations/19930091799. PDF SHA-256
+  `1766d70664b461eac54d06e7e9b97eaa95720bb509a1b74dc0f9f69296c74bf3`.
+  Verified pp. 3–4 (PDF pp. 11–12) and the errata. Visually read Fig. 1(b), experimental
+  solid curve for the NACA 0009 sealed plain flap, at fixed normal force. Used for
+  `plain_flap_gain`. Both chart readings are estimates from plots, with no blind second read.
+- [NACA-R184] M. M. Munk, *The Aerodynamic Forces on Airship Hulls*, NACA Report 184 (1924),
+  https://ntrs.nasa.gov/citations/19930091249. PDF SHA-256
+  `722bda95a777d2adf7cced6214c2274806babc9a9b039002917dca8b607c360d`.
+  Verified Eq. (19) on p. 11, the equal-length, equal-volume ellipsoid approximation on
+  p. 12 and the finite length/diameter rows of the k₂ − k₁ column on p. 20 (PDF pp. 12, 13,
+  21). Used for the isolated pitching couple. NTRS marks R184 and R721 PUBLIC,
+  GOV_PUBLIC_USE_PERMITTED.
+- [AVL-3.52] Rechecked `avl_doc-AVL350-04242025.txt` on CLAF, `src/ainput.f` on its parser
+  bounds and `src/amake.f` on the chord-weighted CLAFC passed to CSPACER.
+- [NACA-R721] Additional verification of Eq. (1), p. 2 (PDF p. 10), the measured
+  NACA 0009 section normal-force slope 0.095 per degree on p. 6 (PDF p. 14) and
+  the constant-circulation explanation following Eq. (11) on p. 7 (PDF p. 15).
+  The transfer to other sections is an AeroForge assumption.
+- [AVL-3.52] Verified the COMPONENT guidance on composite tails and finite cores
+  in `avl_doc-AVL350-04242025.txt`, the trailing-leg force default change in
+  `version_notes.txt` (3.51), its false initialization in `src/avl.f`, the T toggle
+  in `src/aoper.f`, and the 5000-vortex limit in `src/ADIMEN.INC`.
+- [TEPER-CR96008] G. L. Teper, *Aircraft Stability and Control Data* (1969),
+  https://ntrs.nasa.gov/citations/19690022405. PDF SHA-256
+  `125f2096677d1dd0d69558b817252d94c7836e955c756d527967f9713f4b9625`.
+  Rechecked Tables X-A through X-G (printed pp. 101–103), the aileron convention
+  on p. A-4, the normal-force rate term on p. A-8, and the longitudinal and lateral
+  equations and characteristic coefficients on pp. C-1, C-3 and C-4. The independent
+  test uses the printed aileron yaw-rate numerator factors in X-G as a sign check.
+- [LADSON-TM4074] Rechecked the free-transition NACA 0012 blocks in Table I
+  (printed pp. 6–7, PDF pp. 8–9), Mach 0.15 and Re 3.94, 5.97 and 8.86 million.
+  Verified the selected angle and lift cells against the registered PDF for the
+  R824 section comparison. Same source and digest as the benchmark entry above.

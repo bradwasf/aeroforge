@@ -11,7 +11,7 @@ Self-contained binaries: the Fortran runtime is linked statically
 (``-static-libgfortran -static-libgcc``, plus ``-static-libquadmath`` where the toolchain has
 libquadmath: x86_64 GCC and Homebrew's Apple-silicon GCC do; GCC does not build it for aarch64
 Linux, whose driver then rejects the flag. Its absence is recorded in ``SOLVERS.json``), and the
-result is checked to depend only on the OS C library (macOS ``otool -L``: libSystem only; Linux
+result is checked to depend only on the OS C library (macOS ``otool -L``: libSystem and Accelerate; Linux
 ``readelf -d`` NEEDED entries and ``ldd``: glibc family only). The OS floor is measured
 (``os_floor.py``) on each binary **and on the GCC runtime archives it links statically** (their
 objects' floor is the binary's real floor even when its own ``minos`` says less); ``--strict`` (release) fails if anything needs more than the
@@ -62,6 +62,10 @@ MAX_GLIBC = MINIMUMS["glibc"]
 #: always linked statically; ``-static-libquadmath`` is added only where the toolchain has it
 STATIC_ALWAYS = "-static-libgfortran -static-libgcc"
 STATIC_QUADMATH = "-static-libquadmath"
+# Same upstream v3.10.0 licence as packaging/components/avl.json. All desktop
+# bundles include the upstream AVL source, even if the solver uses Accelerate.
+LAPACK_NOTICE = DESKTOP / "scripts" / "notices" / "LAPACK-3.10.txt"
+LAPACK_SHA256 = "66246b7d3e6736aea46e63fd5e087659474d07edfe2f9b051d085d9b42aaac61"
 SOLVERS = {
     # name: (script, tarball glob under <tools>/dl/<name>/, smoke-test banner)
     "xfoil": ("build_xfoil.sh", "xfoil*.tgz", r"XFOIL\s+Version"),
@@ -70,7 +74,7 @@ SOLVERS = {
 # Linux: libraries a bundled binary may load from the system (glibc and the dynamic loader)
 LINUX_OK = re.compile(r"^(linux-vdso|ld-linux|libc\.so|libm\.so|libpthread|libdl|librt|/lib)")
 #: the GCC runtime libraries that must never be a dynamic dependency (macOS and Linux names)
-GCC_RUNTIME_DYLIB = re.compile(r"(^|/)lib(gfortran|gcc_s|quadmath)[.-]")
+GCC_RUNTIME_DYLIB = re.compile(r"(^|/)lib(gfortran|gcc_s|quadmath|gomp)[.-]")
 #: what each bundled licence text must be: (title, version line, closing words); the title must
 #: open the file and the closing words must appear (the exception's must close it), so a whole
 #: Debian copyright file or another licence under the same name is refused
@@ -171,9 +175,21 @@ def min_macos(binary: Path) -> str | None:
     return m.group(1) if m else None
 
 
-def runtime_archives(fc: str) -> list[Path]:
+def runtime_archives(fc: str, *, openmp: bool = False) -> list[Path]:
     """The GCC runtime archives the static link can use, as the compiler resolves them."""
-    return [p for a in ("libgfortran.a", "libquadmath.a", "libgcc.a") if (p := print_file(fc, a))]
+    names = ["libgfortran.a", "libquadmath.a", "libgcc.a"]
+    if openmp:
+        names.append("libgomp.a")
+    return [p for a in names if (p := print_file(fc, a))]
+
+
+def avl_backend(platform_id: str) -> str:
+    """Desktop AVL build. The portable kernel needs no system BLAS."""
+    if platform_id == "darwin":
+        return "accelerate"
+    if platform_id.startswith("linux"):
+        return "batched"
+    return "reference"
 
 
 def licence_problem(name: str, data: bytes) -> str | None:
@@ -283,6 +299,8 @@ def main() -> int:
         raise SystemExit(f"{fc} not found: a Fortran compiler is needed to build XFOIL/AVL")
     build_tools = DESKTOP / ".cache" / "solver-tools"
     env = {**os.environ, "AEROFORGE_TOOLS_DIR": str(build_tools)}
+    backend = avl_backend(sys.platform)
+    env["AVL_BACKEND"] = backend
     quadmath = has_libquadmath(fc)
     if os.name != "nt":
         env["LDFLAGS_EXTRA"] = env.get("LDFLAGS_EXTRA", static_flags(quadmath))
@@ -313,7 +331,8 @@ def main() -> int:
         b = build_tools / "bin" / exe(name)
         dst = tools_out / "bin" / exe(name)
         shutil.copy2(b, dst)
-        floors = os_floor.measure([dst, *runtime_archives(fc)])
+        openmp = name == "avl" and backend == "accelerate"
+        floors = os_floor.measure([dst, *runtime_archives(fc, openmp=openmp)])
         over = os_floor.exceeding(floors, {"macos": MIN_MACOS, "glibc": MAX_GLIBC})
         if over:
             worst = max(over, key=lambda f: os_floor.vkey(f.version))
@@ -324,6 +343,13 @@ def main() -> int:
             problems.append(f"{name}: depends on non-system libraries {foreign}")
         dependencies = deps(dst)
         runtime = static_runtime(env.get("LDFLAGS_EXTRA", ""), dependencies, quadmath)
+        if openmp:
+            if not any("/Accelerate.framework/" in path for path in dependencies):
+                problems.append("avl: missing Accelerate framework")
+            if not print_file(fc, "libgomp.a") or "-static-libgfortran" not in env["LDFLAGS_EXTRA"].split():
+                problems.append("avl: static GNU OpenMP runtime required")
+            elif not any("libgomp." in path for path in dependencies):
+                runtime["libgomp"] = "static"
         dynamic = [d for d in dependencies if GCC_RUNTIME_DYLIB.search(d)]
         if dynamic:
             problems.append(f"{name}: GCC runtime linked dynamically: {dynamic}")
@@ -340,9 +366,15 @@ def main() -> int:
             "measured_floor": {k: v["floor"] for k, v in os_floor.summary(floors).items()},
             "licence": "GPL-2.0-or-later AND LGPL-2.0-or-later (plotlib); statically linked GCC "
                        "runtime: libgfortran/libgcc GPL-3.0-or-later WITH GCC-exception-3.1"
+                       + (", libgomp GPL-3.0-or-later WITH GCC-exception-3.1" if openmp else "")
                        + (", libquadmath LGPL-2.1-or-later" if quadmath_linked else ""),
         })
-        if name == "avl":  # LGPL-2.0 text for plotlib (identical plotlib in XFOIL)
+        if name == "avl":
+            if sha256(LAPACK_NOTICE) != LAPACK_SHA256:
+                raise SystemExit("incorrect LAPACK 3.10 licence text")
+            shutil.copy2(LAPACK_NOTICE, lic_out / LAPACK_NOTICE.name)
+            manifest["bundled"][-1]["licence"] += ", LAPACK/BLAS BSD-3-Clause (LAPACK-3.10.txt)"
+            # LGPL-2.0 text for plotlib (identical plotlib in XFOIL)
             with tarfile.open(tgz) as t:
                 m = next(m for m in t.getmembers() if m.name.endswith("plotlib/GPL-library"))
                 (lic_out / "LGPL-2.0.txt").write_bytes(t.extractfile(m).read())
@@ -354,7 +386,7 @@ def main() -> int:
             shutil.copy2(p, d)
     for _, (script, _, _) in SOLVERS.items():
         shutil.copy2(root / "scripts" / script, src_out / script)
-    licence_sources: dict[str, str] = {}
+    licence_sources = {LAPACK_NOTICE.name: "https://raw.githubusercontent.com/Reference-LAPACK/lapack/v3.10.0/LICENSE"}
     for dst, (source, data) in compiler_licences(fc).items():
         (lic_out / dst).write_bytes(data)
         licence_sources[dst] = _public_path(source)
@@ -373,7 +405,7 @@ def main() -> int:
         if p.name in LICENCE_TEXTS and (why := licence_problem(p.name, p.read_bytes())):
             problems.append(f"licence text: {why} (from {licence_sources.get(p.name)})")
     fc_version = subprocess.run([fc, "--version"], capture_output=True, text=True).stdout.splitlines()[0]
-    manifest["build"] = {"fc": fc_version, "ldflags_extra": env.get("LDFLAGS_EXTRA", ""),
+    manifest["build"] = {"fc": fc_version, "avl_backend": backend, "ldflags_extra": env.get("LDFLAGS_EXTRA", ""),
                          "macosx_deployment_target": env.get("MACOSX_DEPLOYMENT_TARGET"),
                          "libquadmath_available": quadmath,
                          "licence_sources": licence_sources}
@@ -386,7 +418,8 @@ def main() -> int:
         "the exact build scripts. To rebuild: unpack this directory as `<dir>/scripts/` +\n"
         "`<dir>/patches/`, put the tarballs in `<tools>/dl/<name>/`, and run\n"
         f"`LDFLAGS_EXTRA=\"{env.get('LDFLAGS_EXTRA', '')}\" AEROFORGE_TOOLS_DIR=<tools> bash "
-        "build_xfoil.sh` (and build_avl.sh) with the compiler named in ../SOLVERS.json.\n"
+        "scripts/build_xfoil.sh` with the compiler named in ../SOLVERS.json.\n"
+        f"For AVL use the same command with `AVL_BACKEND={backend}` and `scripts/build_avl.sh`.\n"
         "Upstream: https://web.mit.edu/drela/Public/web/xfoil/ and .../avl/\n")
     (tools_out / "SOLVERS.json").write_text(json.dumps(manifest, indent=2) + "\n")
     size = sum(f.stat().st_size for f in tools_out.rglob("*") if f.is_file())

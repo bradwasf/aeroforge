@@ -68,7 +68,22 @@ def test_xfoil_patch_is_one_statement():
     code = [ln for ln in added if ln.strip() and not ln.upper().startswith("C")]
     assert [c.split() for c in code] == [["90", "BACKSPACE(LU)"], ["RETURN"]]
     assert [r.split() for r in removed] == [["90", "RETURN"]]
-    assert not list((ROOT / "patches").glob("avl/*.patch"))  # AVL: driver swap only
+
+
+def test_avl_numerical_patch_is_pinned_and_backend_specific():
+    # Portable source packages contain only the headless driver. They must
+    # still build without the local macOS patch or an OpenMP toolchain.
+    assert not list((ROOT / "patches").glob("avl/*.patch"))
+    script = SCRIPTS["avl"].read_text()
+    patch = ROOT / "patches/avl/accelerate/0001-batch-unit-solves.patch"
+    assert _script_var("avl", "KERNEL_SHA256") == hashlib.sha256(patch.read_bytes()).hexdigest()
+    assert 'backend=reference' in script
+    assert '&& -f "$kernel"' in script
+    apply = script.split('if [[ "$backend" != reference ]]; then')[1].split('\nfi')[0]
+    assert 'patch -d' in apply
+    build = script.split('if [[ "$backend" == accelerate ]]; then')[1].split('\n  fi')[0]
+    assert '-framework Accelerate $omp' in build and '-print-file-name=libgomp.a' in build
+    assert 'elif [[ "$backend" == batched ]]' in build
 
 
 @pytest.mark.parametrize("name", ["avl", "xfoil"])

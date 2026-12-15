@@ -113,6 +113,23 @@ def test_static_runtime_reports_what_the_binary_does():
     assert "override" in bs.static_runtime("-static-libgfortran", [], True)["libquadmath"]
 
 
+def test_desktop_avl_notice_matches_the_pinned_component_licence():
+    component = json.loads((REPO / "packaging/components/avl.json").read_text())
+    notice = component["build"]["licence_texts"]["licences/lapack/LICENSE"]
+    assert bs.sha256(bs.LAPACK_NOTICE) == bs.LAPACK_SHA256 == notice["sha256"]
+
+
+def test_desktop_avl_linkage_and_openmp_floor(tmp_path):
+    assert bs.avl_backend("darwin") == "accelerate"
+    assert bs.avl_backend("linux") == "batched"
+    assert bs.avl_backend("win32") == "reference"
+    omp = touch(tmp_path / "gcc" / "lib" / "libgomp.a")
+    fc = fake_fc(tmp_path / "bin", {"libgomp.a": omp})
+    assert bs.runtime_archives(fc) == []
+    assert bs.runtime_archives(fc, openmp=True) == [omp.resolve()]
+    assert bs.GCC_RUNTIME_DYLIB.search("/opt/homebrew/lib/libgomp.1.dylib")
+
+
 def test_gcc_runtime_dylib_pattern():
     hits = ["libgfortran.so.5", "/usr/lib/x86_64-linux-gnu/libquadmath.so.0", "libgcc_s.so.1",
             "/opt/homebrew/lib/gcc/current/libgfortran.5.dylib", "@rpath/libgcc_s.1.1.dylib"]
@@ -286,6 +303,8 @@ def test_strict_build_in_the_linux_image(tmp_path):
         assert libs <= {"libm.so.6", "libc.so.6", "ld-linux-aarch64.so.1", "ld-linux-x86-64.so.2"}, libs
     m = json.loads(next(ln for ln in out.splitlines() if ln.startswith("SOLVERS "))[len("SOLVERS "):])
     assert m["problems"] == []
+    assert m["build"]["avl_backend"] == "batched"
+    assert "LAPACK-3.10.txt" in m["build"]["licence_sources"]
     for b in m["bundled"]:
         assert b["gcc_runtime"]["libgfortran"] == b["gcc_runtime"]["libgcc"] == "static"
         q = b["gcc_runtime"]["libquadmath"]

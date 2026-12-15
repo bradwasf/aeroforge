@@ -18,13 +18,16 @@ and the web IDE make):
 12. report with provenance     HTML/Markdown/JSON evidence with a content hash
 
 It then compares the derivatives, trim and modes with the published Navion data using the
-tolerances in ``validation()`` below.
+tolerances in ``validation()`` below. The example configures experimental section slopes,
+a sealed flap response, joined tail and a fuselage pitch correction on both AVL nodes.
+It also iterates the derivative trim. Use ``--baseline``
+for the unmodified fixed-wing template. See docs/modules/avl-corrections.md.
 
 Usage (from a clean checkout)::
 
     uv sync --all-extras --all-groups
     JOBS=4 bash scripts/build_avl.sh          # project-local AVL 3.52 (.tools/bin/avl)
-    uv run python examples/navion_slice.py --out /tmp/navion-slice
+    uv run python examples/navion_slice.py --out runs/navion-slice
 
 Writes into ``--out``: ``summary.json`` (every result, deterministic: two runs give identical
 files), ``provenance.json`` (revision ids and report hashes, which carry commit times),
@@ -64,8 +67,12 @@ def _out(res: dict[str, dict[str, Any]], node: str) -> dict[str, Any]:
     return r["outputs"]
 
 
-def run_slice(out_dir: Path) -> dict[str, Any]:
+def run_slice(
+    out_dir: Path, *, baseline: bool = False, trailing_leg_forces: bool = False,
+) -> dict[str, Any]:
     """Run the twelve steps; return the summary (deterministic) and the timings."""
+    if baseline and trailing_leg_forces:
+        raise ValueError("the baseline uses the AVL 3.52 default trailing-leg setting")
     from aeroforge.service import AeroForgeService
 
     sys.path.insert(0, str(NAVION))
@@ -93,10 +100,29 @@ def run_slice(out_dir: Path) -> dict[str, Any]:
                               message="Navion from public data (Suit, Teper, Fig. X-1)")
     pid, rev_a = proj["id"], proj["head"]
     graph = svc.get_graph_definition(pid)
+    options: dict[str, Any] = {}
+    if not baseline:
+        # Resolve slope factors from the current airfoils on every edit.
+        # The 6410 substitute at the tip exceeds R824's 4% camber evidence.
+        options = {
+            "claf_by_airfoil": "smooth_naca",
+            "sealed_plain_flaps": "section_force",
+            "slender_body_pitch": True,
+            "join_partial_tails": True,
+        }
+        if trailing_leg_forces:
+            options["trailing_leg_forces"] = True
+        for node in graph["definition"]["nodes"]:
+            if node["solver"] == "avl":
+                node["settings"]["options"].update(options)
+                if node["type"] == "aero.derivatives":
+                    node["settings"]["refine_trim"] = True
+        graph = svc.set_graph_definition(pid, graph["definition"], by=me)
     prov.update(project=pid, revision_a=rev_a)
     s["steps"]["2_configuration"] = {
         "template": svc.open_project(pid)["graph"]["template"],
         "nodes": graph["order"],
+        "avl_corrections": options,
         "unavailable": graph["unavailable"],
     }
 
@@ -204,7 +230,7 @@ def run_slice(out_dir: Path) -> dict[str, Any]:
     }
     s["validation"] = validation(s, res)
     t["total"] = time.perf_counter() - t0
-    return {"summary": s, "provenance": prov, "timing": t, "results": res,
+    return {"home": home, "summary": s, "provenance": prov, "timing": t, "results": res,
             "model": svc.get_model(pid, rev_a)["model"]}
 
 
@@ -283,11 +309,13 @@ def validation(s: dict[str, Any], res: dict[str, dict[str, Any]]) -> dict[str, A
         sv = None
         if skey is not None:
             sv = ref[skey[1]] * (-1.0 if skey[0] == "-" else 1.0)
-        band = max(0.25 * abs(tv), abs(tv - sv) if sv is not None else 0.0)
+        teper_band = 0.25 * abs(tv)
+        band = max(teper_band, abs(tv - sv) if sv is not None else 0.0)
         val = float(stab[key])
         ok = abs(val - tv) <= band and math.copysign(1, val) == math.copysign(1, tv)
         rows.append({"kind": "derivative", "quantity": label, "slice": val, "teper": tv,
-                     "suit": sv, "band": band, "status": "agree" if ok else "disagree"})
+                     "suit": sv, "band": band, "teper_band": teper_band,
+                     "status": "agree" if ok else "disagree"})
     rows.append({"kind": "derivative", "quantity": "Cm_α̇", "slice": 0.0,
                  "teper": ref["deriv.teper.Cm_alphadot"], "suit": None, "band": None,
                  "status": "not comparable",
@@ -339,7 +367,16 @@ def validation(s: dict[str, Any], res: dict[str, dict[str, Any]]) -> dict[str, A
     counts: dict[str, int] = {}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
+    # A sensitivity diagnostic. Never substitute it for the registered rule.
+    suit_dependent = [r["quantity"] for r in rows if r["status"] == "agree"
+                      and r["kind"] == "derivative"
+                      and abs(r["slice"] - r["teper"]) > r["teper_band"]]
     return {"rows": rows, "counts": counts,
+            "suit_dependent": suit_dependent,
+            "teper_only_agreements": counts.get("agree", 0) - len(suit_dependent),
+            "trim_residuals": {"CL": d["CL_trim"] - d["cl_required"], "Cm": d["Cm_trim"]},
+            "corrections": s["steps"]["2_configuration"]["avl_corrections"],
+            "lattice_converged": d["lattice_converged"],
             "axes_note": "slice lateral derivatives rotated from AVL body axes to stability "
                          f"axes at α_trim = {math.degrees(d['alpha_trim']):.3f}°"}
 
@@ -350,7 +387,25 @@ def validation_markdown(v: dict[str, Any]) -> str:
             return "—"
         return f"{x:.4g}" if isinstance(x, float) else str(x)
 
-    lines = ["| Quantity | Slice | TEPER | SUIT | Band | Status |", "|---|---|---|---|---|---|"]
+    model = ("Experimental AVL with NACA R824 section slopes, R721 sealed plain flaps "
+             "with measured section response, R184 fuselage pitch and joined tail" if v["corrections"] else "Baseline AVL")
+    if v["corrections"].get("trailing_leg_forces"):
+        model += " (trailing-leg force sensitivity enabled)"
+    counts = v["counts"]
+    good = counts.get("agree", 0)
+    total = good + counts.get("disagree", 0)
+    residuals = v["trim_residuals"]
+    lines = [f"{model}. {good}/{total} comparisons in band "
+             "(17 derivatives, 8 modes, 1 trim angle).",
+             f"At ±25% on derivatives alone, {v['teper_only_agreements']}/{total} agree. "
+             f"Agreements relying on the Suit allowance include {', '.join(v['suit_dependent']) or 'none'}.",
+             f"Derivative trim residuals ΔCL = {residuals['CL']:+.3e}, Cm = {residuals['Cm']:+.3e}.",
+             f"Lattice study converged = {v['lattice_converged']}.", "",
+             "Teper Cm_δe derives from Table X-D. Aileron signs are reversed for "
+             "right trailing edge down, assuming per-side travel. The trim angle "
+             "assumes a shared datum. The quasi-steady model omits pitch damping "
+             "from α̇, which Teper includes in his modes.", "",
+             "| Quantity | Slice | TEPER | SUIT | Band | Status |", "|---|---|---|---|---|---|"]
     for r in v["rows"]:
         lines.append(f"| {r['quantity']} | {f(r['slice'])} | {f(r.get('teper'))} | "
                      f"{f(r.get('suit'))} | {f(r.get('band'))} | {r['status']} |")
@@ -363,9 +418,13 @@ def validation_markdown(v: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", type=Path, default=Path("navion-slice-out"))
+    selection = ap.add_mutually_exclusive_group()
+    selection.add_argument("--baseline", action="store_true", help="use the unmodified AVL template")
+    selection.add_argument("--trailing-leg-forces", action="store_true",
+                           help="sensitivity run with AVL 3.52 trailing-leg forces enabled")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
-    r = run_slice(a.out.resolve())
+    r = run_slice(a.out.resolve(), baseline=a.baseline, trailing_leg_forces=a.trailing_leg_forces)
     s = r["summary"]
     (a.out / "summary.json").write_text(json.dumps(s, indent=1, sort_keys=True) + "\n")
     (a.out / "provenance.json").write_text(json.dumps(r["provenance"], indent=1, sort_keys=True) + "\n")

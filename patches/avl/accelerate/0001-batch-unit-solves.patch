@@ -1,0 +1,231 @@
+AVL 3.52 numerical kernel changes for AeroForge, 2026-12-15.
+GPL-2.0-or-later, as in the original AVL sources.
+
+--- a/src/avl_heap_inc.f90
++++ b/src/avl_heap_inc.f90
+@@ -1,2 +1,3 @@
++! Modified by AeroForge on 2026-12-15 for batched AVL solves.
+ ! Declarations for heap memory storage for AVL
+ ! Harold Youngren 6/21/2023
+@@ -20,3 +21,5 @@
+ 
+ 
++! Cached six-column unit solutions, valid only for the current AIC matrices.
++  logical :: af_units = .false., af_velocity = .false.
+ end module avl_heap_inc
+--- a/src/aic.f
++++ b/src/aic.f
+@@ -1,2 +1,3 @@
++! Modified by AeroForge on 2026-12-15 for batched AVL solves.
+ C***********************************************************************
+ C    Module:  aic.f
+@@ -73,4 +74,5 @@
+ C     
+       LOGICAL LBOUND
++!$    INTEGER OMP_GET_MAX_THREADS
+ C     
+ C     
+@@ -78,19 +80,15 @@
+       FZSYM = FLOAT(IZSYM)
+ C     
+-C...  Nested pair of loops to calculate the normalwash influence matrix
+-C     the outer loop runs over all the control points
+-C     the inner loop runs over all the vortex elements 
+-C     
+-      DO 200 I = 1, NC
+-C...  Control point location
+-         X = RC(1,I)
+-         Y = RC(2,I)
+-         Z = RC(3,I)
+-C     
+-         U = 0.
+-         V = 0.
+-         W = 0.
+-C     
+-         DO 100 J = 1, NV
++C---- One writer per contiguous Fortran column. VORVELC only
++C     reads the vortex coordinates and its constant PI4INV.
++!$OMP PARALLEL DO IF(NC*NV.GE.262144) SCHEDULE(STATIC)
++!$OMP& NUM_THREADS(MIN(8,OMP_GET_MAX_THREADS()))
++!$OMP& PRIVATE(I,X,Y,Z,U,V,W,DSYZ,RCORE,UI,VI,WI,YOFF,ZOFF,
++!$OMP& LBOUND,XAVE,YAVE,ZAVE,UII,VII,WII,US,VS,WS)
++      DO 200 J = 1, NV
++         DO 100 I = 1, NC
++            X = RC(1,I)
++            Y = RC(2,I)
++            Z = RC(3,I)
+ C--------- set vortex core
+             DSYZ = SQRT(  (RV2(2,J)-RV1(2,J))**2
+--- a/src/asetup.f
++++ b/src/asetup.f
+@@ -1,2 +1,3 @@
++! Modified by AeroForge on 2026-12-15 for batched AVL solves.
+ C***********************************************************************
+ C    Module:  asetup.f
+@@ -48,4 +49,8 @@
+ C
+ C
++      IF(.NOT.LAIC .OR. .NOT.LVEL) THEN
++        AF_UNITS = .FALSE.
++        AF_VELOCITY = .FALSE.
++      ENDIF
+       IF(.NOT.LAIC) THEN
+        WRITE(*,*) ' Building normalwash AIC matrix...'
+@@ -56,10 +61,10 @@
+      &           WC_GAM,NVMAX)
+ C
+-       DO I = 1, NVOR
+-         DO J = 1, NVOR
++       LVNC(1:NVOR) = .TRUE.
++       DO J = 1, NVOR
++         DO I = 1, NVOR
+            AICN(I,J) = WC_GAM(1,I,J)*ENC(1,I)
+      &               + WC_GAM(2,I,J)*ENC(2,I)
+      &               + WC_GAM(3,I,J)*ENC(3,I)
+-           LVNC(I) = .TRUE.
+ ccc           write(*,*) i, j, aicn(i,j)  !@@@
+          ENDDO
+@@ -149,4 +154,5 @@
+       INCLUDE 'AVL.INC'
+       REAL RROT(3), VUNIT(3), WUNIT(3)
++      REAL, SAVE :: PREV(NVMAX,NUMAX), UNITG(NVMAX,NUMAX)
+ C
+ C---- setup BC's at control points for unit freestream,rotation vectors,
+@@ -194,11 +200,4 @@
+         ENDDO
+ 
+-        CALL BAKSUB(NVMAX,NVOR,AICN,IAPIV,GAM_U_0(1,IU))
+-        DO N = 1, NCONTROL
+-          CALL BAKSUB(NVMAX,NVOR,AICN,IAPIV,GAM_U_D(1,IU,N))
+-        ENDDO
+-        DO N = 1, NDESIGN
+-          CALL BAKSUB(NVMAX,NVOR,AICN,IAPIV,GAM_U_G(1,IU,N))
+-        ENDDO
+  10   CONTINUE
+ C
+@@ -245,13 +244,34 @@
+           ENDIF
+         ENDDO
+-        CALL BAKSUB(NVMAX,NVOR,AICN,IAPIV,GAM_U_0(1,IU))
+-        DO N = 1, NCONTROL
+-          CALL BAKSUB(NVMAX,NVOR,AICN,IAPIV,GAM_U_D(1,IU,N))
+-        ENDDO
+-        DO N = 1, NDESIGN
+-          CALL BAKSUB(NVMAX,NVOR,AICN,IAPIV,GAM_U_G(1,IU,N))
+-        ENDDO
+    20 CONTINUE
+-C
++C---- Only a fixed lattice with no controls or design variables
++C     needs just the six rigid-motion columns. Compare every RHS
++C     to cover changes in center of rotation and body terms.
++      IF(NCONTROL.EQ.0 .AND. NDESIGN.EQ.0) THEN
++        IF(AF_UNITS) THEN
++          IF(ALL(PREV(1:NVOR,:).EQ.GAM_U_0(1:NVOR,:))) THEN
++            GAM_U_0(1:NVOR,:) = UNITG(1:NVOR,:)
++            RETURN
++          ENDIF
++        ENDIF
++        PREV(1:NVOR,:) = GAM_U_0(1:NVOR,:)
++      ENDIF
++      AF_UNITS = .FALSE.
++      AF_VELOCITY = .FALSE.
++C---- Solve the six independent columns together with the same LU.
++      CALL DGETRS('N',NVOR,NUMAX,AICN,NVMAX,IAPIV,
++     &            GAM_U_0,NVMAX,INFO)
++      IF(NCONTROL.EQ.0 .AND. NDESIGN.EQ.0) THEN
++        UNITG(1:NVOR,:) = GAM_U_0(1:NVOR,:)
++        AF_UNITS = .TRUE.
++      ENDIF
++      DO N = 1, NCONTROL
++        CALL DGETRS('N',NVOR,NUMAX,AICN,NVMAX,IAPIV,
++     &              GAM_U_D(1,1,N),NVMAX,INFO)
++      ENDDO
++      DO N = 1, NDESIGN
++        CALL DGETRS('N',NVOR,NUMAX,AICN,NVMAX,IAPIV,
++     &              GAM_U_G(1,1,N),NVMAX,INFO)
++      ENDDO
+       RETURN
+       END ! GUCALC
+@@ -457,37 +477,51 @@
+ C---------------------------------------------------------
+ C
++C---- Each velocity matrix has 3*NVOR active rows in each
++C     column. Pack the active circulations for two BLAS-3 products.
++      INTEGER, PARAMETER :: NR=1+NUMAX+NDMAX+NGMAX
++      REAL, SAVE :: RHS(NVMAX,NR), PROD(3,NVMAX,NR)
++      REAL MOTION(NUMAX)
++C---- GAM = GAM_U * (VINF,WROT). By linearity the same six
++C     coefficients give both induced velocities. Reuse only
++C     after matching the AIC matrices and every unit RHS.
++      IF(AF_UNITS) THEN
++        IF(.NOT.AF_VELOCITY) THEN
++          CALL DGEMM('N','N',3*NVOR,NUMAX,NVOR,1.0,WC_GAM,
++     &               3*NVMAX,GAM_U,NVMAX,0.0,VC_U,3*NVMAX)
++          CALL DGEMM('N','N',3*NVOR,NUMAX,NVOR,1.0,WV_GAM,
++     &               3*NVMAX,GAM_U,NVMAX,0.0,VV_U,3*NVMAX)
++          AF_VELOCITY = .TRUE.
++        ENDIF
++        MOTION(1:3) = VINF
++        MOTION(4:6) = WROT
++        VC(:,1:NVOR) = 0.0
++        VV(:,1:NVOR) = 0.0
++        DO N = 1, NUMAX
++          VC(:,1:NVOR) = VC(:,1:NVOR)+VC_U(:,1:NVOR,N)*MOTION(N)
++          VV(:,1:NVOR) = VV(:,1:NVOR)+VV_U(:,1:NVOR,N)*MOTION(N)
++        ENDDO
++      ELSE
++        ND = 1 + NUMAX
++        NG = ND + NCONTROL
++        NCOL = NG + NDESIGN
++        RHS(1:NVOR,1) = GAM(1:NVOR)
++        RHS(1:NVOR,2:ND) = GAM_U(1:NVOR,:)
++        RHS(1:NVOR,ND+1:NG) = GAM_D(1:NVOR,1:NCONTROL)
++        RHS(1:NVOR,NG+1:NCOL) = GAM_G(1:NVOR,1:NDESIGN)
++        CALL DGEMM('N','N',3*NVOR,NCOL,NVOR,1.0,WC_GAM,
++     &           3*NVMAX,RHS,NVMAX,0.0,PROD,3*NVMAX)
++        VC(:,1:NVOR) = PROD(:,1:NVOR,1)
++        VC_U(:,1:NVOR,:) = PROD(:,1:NVOR,2:ND)
++        VC_D(:,1:NVOR,1:NCONTROL) = PROD(:,1:NVOR,ND+1:NG)
++        VC_G(:,1:NVOR,1:NDESIGN) = PROD(:,1:NVOR,NG+1:NCOL)
++        CALL DGEMM('N','N',3*NVOR,NCOL,NVOR,1.0,WV_GAM,
++     &           3*NVMAX,RHS,NVMAX,0.0,PROD,3*NVMAX)
++        VV(:,1:NVOR) = PROD(:,1:NVOR,1)
++        VV_U(:,1:NVOR,:) = PROD(:,1:NVOR,2:ND)
++        VV_D(:,1:NVOR,1:NCONTROL) = PROD(:,1:NVOR,ND+1:NG)
++        VV_G(:,1:NVOR,1:NDESIGN) = PROD(:,1:NVOR,NG+1:NCOL)
++      ENDIF
+       DO I = 1, NVOR
+         DO K = 1, 3
+-          VC(K,I) = 0.0
+-          VV(K,I) = 0.0
+-C--- h.v. velocity at control points and vortex midpoints
+-          DO J = 1, NVOR
+-            VC(K,I) = VC(K,I) + WC_GAM(K,I,J)*GAM(J)
+-            VV(K,I) = VV(K,I) + WV_GAM(K,I,J)*GAM(J)
+-          ENDDO
+-          DO N = 1, NUMAX
+-            VC_U(K,I,N) = 0.0
+-            VV_U(K,I,N) = 0.0
+-            DO J = 1, NVOR
+-              VC_U(K,I,N) = VC_U(K,I,N) + WC_GAM(K,I,J)*GAM_U(J,N)
+-              VV_U(K,I,N) = VV_U(K,I,N) + WV_GAM(K,I,J)*GAM_U(J,N)
+-            ENDDO
+-          ENDDO
+-          DO N = 1, NCONTROL
+-            VC_D(K,I,N) = 0.0
+-            VV_D(K,I,N) = 0.0
+-            DO J = 1, NVOR
+-              VC_D(K,I,N) = VC_D(K,I,N) + WC_GAM(K,I,J)*GAM_D(J,N)
+-              VV_D(K,I,N) = VV_D(K,I,N) + WV_GAM(K,I,J)*GAM_D(J,N)
+-            ENDDO
+-          ENDDO
+-          DO N = 1, NDESIGN
+-            VC_G(K,I,N) = 0.0
+-            VV_G(K,I,N) = 0.0
+-            DO J = 1, NVOR
+-              VC_G(K,I,N) = VC_G(K,I,N) + WC_GAM(K,I,J)*GAM_G(J,N)
+-              VV_G(K,I,N) = VV_G(K,I,N) + WV_GAM(K,I,J)*GAM_G(J,N)
+-            ENDDO
+-          ENDDO
+ C--- velocity contribution from body sources and doublets
+           WCSRD(K,I) = WCSRD_U(K,I,1)*VINF(1)

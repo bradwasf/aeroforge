@@ -27,3 +27,6 @@ patches/** -text
 # Verbatim third-party licence and notice texts shipped in components: byte-exact (their SHA-256
 # is recorded in PROVENANCE.tsv and in the component's build fragment), never converted.
 packaging/components/*/notices/** -text
+
+# Upstream licence bytes are verified in the desktop solver build.
+desktop/scripts/notices/** -text

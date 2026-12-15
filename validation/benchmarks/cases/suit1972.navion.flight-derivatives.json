@@ -4,7 +4,7 @@
  "title": "Navion (Princeton N91566) flight-extracted stability derivatives, flight condition I (V = 73.2 m/s, flap 0), NASA TN D-6643",
  "category": "aircraft",
  "status": "reference_only",
- "status_note": "No canonical AeroForge Navion geometry exists on this branch (the vertical-slice model is separate work), so no solver can be run; values are referenced, not copied, from data/reference/navion/source-data.json (transcribed there with page references).",
+ "status_note": "The Navion example runs at Teper’s flight condition. Suit used a different speed and body axes, and the test CG is uncertain. These flight estimates inform the comparison bands in validation/reports/avl-corrections.md. The transcriptions and page references are in data/reference/navion/source-data.json.",
  "source": {
   "key": "SUIT-TND6643",
   "citation": "W. T. Suit, Aerodynamic Parameters of the Navion Airplane Extracted from Flight Data, NASA TN D-6643 (L-7910), March 1972",

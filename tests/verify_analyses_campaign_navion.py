@@ -1,7 +1,7 @@
 """Navion M2 slice: where its disagreements with the published data come from.
 
-The slice (``examples/navion_slice.py``) compares AVL-derived derivatives, the 6-DOF trim and
-modes with Teper (NASA CR-96008, Section X) and Suit (NASA TN D-6643) and reports 10 of 27
+The uncorrected template baseline (``examples/navion_slice.py``) compares AVL-derived derivatives, the 6-DOF trim and
+modes with Teper (NASA CR-96008, Section X) and Suit (NASA TN D-6643) and reports 10 of 26
 quantities outside their bands. These tests separate defects of the comparison chain from
 conflicts between the two published sets and from model-form limits of the lattice:
 
@@ -73,7 +73,8 @@ def ex() -> Any:
 
 @pytest.fixture(scope="module")
 def run(ex: Any, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
-    return ex.run_slice(tmp_path_factory.mktemp("slice"))
+    # N-D1 and A3-T compare with unmodified AVL, N-M1/M3 add corrections themselves.
+    return ex.run_slice(tmp_path_factory.mktemp("slice"), baseline=True)
 
 
 @pytest.fixture(scope="module")

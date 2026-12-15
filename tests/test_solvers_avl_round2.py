@@ -185,11 +185,23 @@ _FT_NAN = """\
 """
 
 
-def test_nan_totals_map_to_solver_error():
-    case = AvlCase.__new__(AvlCase)  # _normalize_one fails before it reads the case
+@pytest.mark.parametrize("flagged", [False, True])
+def test_nan_totals_map_to_solver_error(flagged):
+    case = AvlCase.__new__(AvlCase)
+    fin2 = {"role": "vertical_tail", "symmetric": False,
+            "sections": [_sec((0, 1e-12, 0), 1.0), _sec((0.3, 1e-12, 1.5), 0.7)]}
+    ac = _fin_aircraft(0.0, sym=False, extra={"fin2": fin2} if flagged else None)
+    case.geometry = aircraft_to_avl(ac)
     fc = FlightCondition(velocity=30.0, alpha=R(2.0), beta=R(2.0))
-    with pytest.raises(SolverError, match=r"no finite value for CXtot.*printed NaN"):
+    with pytest.raises(SolverError, match=r"no finite value for CXtot.*printed NaN") as err:
         _normalize_one({"ft": _FT_NAN}, fc, case, None)
+    assert type(err.value) is (SolverInputError if flagged else SolverError)
+    if flagged:
+        assert "non-physical coefficients" in str(err.value)
+        assert case.geometry.flags[0].message in str(err.value)
+    with pytest.raises(SolverError, match="no finite value") as err:
+        _normalize_one({"ft": ""}, fc, case, None)
+    assert type(err.value) is SolverError
 
 
 @needs_avl
@@ -218,6 +230,20 @@ def test_round_off_floor_applies_to_monotone_sequences_and_uses_the_scale():
     err, p, ok = lattice_error(*f, 1e-4, 1e-3)
     assert float(p) == pytest.approx(0.0) and np.isnan(err) and not ok
     assert ROUND_OFF_REL == 1e-10
+
+
+def test_order_is_undefined_when_both_changes_are_roundoff():
+    # The same monotone 2:1 differences are unresolved at scale 1, but
+    # resolvable at the smaller scale. Exact binary fractions give p = 1
+    # where resolved. The error and convergence tests keep their old rules.
+    step = 2.0**-38
+    f = np.array([3.0, 3.0]) * step
+    mid = np.array([step, step])
+    zero = np.zeros(2)
+    err, order, ok = lattice_error(f, mid, zero, step, scale=np.array([1.0, 1e-3]))
+    np.testing.assert_array_equal(order, [np.nan, 1.0])
+    np.testing.assert_array_equal(err, [2 * step, step])
+    np.testing.assert_array_equal(ok, [False, True])
 
 
 def test_indicator_never_assumes_better_than_first_order():

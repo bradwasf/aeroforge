@@ -43,7 +43,10 @@ def avl_binary() -> Path | None:
 
 
 _NUM = r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?"
-_PAIR = re.compile(r"([A-Za-z][A-Za-z0-9_']*)\s*=\s*(" + _NUM + r"|[-+]?\*+)")
+# Preserve nonfinite entries so comparisons fail instead of silently dropping them.
+_PAIR = re.compile(
+    r"([A-Za-z][A-Za-z0-9_']*)\s*=\s*(" + _NUM + r"|[-+]?(?:\*+|NaN|Infinity))", re.I
+)
 
 
 def _ulp(text: str) -> float:

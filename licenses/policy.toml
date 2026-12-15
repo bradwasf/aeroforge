@@ -1206,7 +1206,7 @@ header identifies as 'LAPACK and BLAS routines from lapack-release-lapack-3.10' 
 DGETRF, DGETRS and helpers; 'LAPACK is a software package provided by Univ. of Tennessee').
 LAPACK's licence (https://www.netlib.org/lapack/LICENSE.txt, read 2026-12-10) is the 3-clause
 BSD licence, copyright University of Tennessee / UT Research Foundation, UC Berkeley, UC Denver:
-so the AVL binary also contains BSD-3-Clause code. Bundled Xplot11 plotlib (compiled in): 26
+so builds using bundled LAPACK also contain BSD-3-Clause code. Bundled Xplot11 plotlib (compiled in): 26
 members carry 'GNU Library General Public License ... version 2 ... or (at your option) any
 later version', LGPL-2.0 text in plotlib/GPL-library. Compiled plotlib files without a
 header: the include files CHAR.INC, MATH.INC, SLAN.INC, SYMB.INC (included by plt_font.f) and
@@ -1217,16 +1217,19 @@ Used in place of LIBHARU library for linking'. No libHaru code is compiled or li
 compiled, also unheaded: util-ops.f (OBJMISC = util-ops.o is commented out) and version.inc
 (included by no source). Counts from a scan of every
 tarball member (licence-statement text match), 2026-12-10. The expression lists the licences of the program
-and its plotlib; BSD-3-Clause (LAPACK) is recorded here and does not restrict a separate
-program that AeroForge neither links nor redistributes.
+and its plotlib. Desktop bundles also carry the BSD-3-Clause LAPACK 3.10 notice in
+tools/licenses/LAPACK-3.10.txt alongside the upstream source.
 """
 notes = """
 Used strictly as a separate program: AeroForge writes .avl/.mass/command files and parses
-AVL's output files (aeroforge.solvers.aero.avl); no AVL code is linked into or shipped with
-AeroForge. AeroForge's only modification is the headless screen driver
-patches/plotlib/Xnull.c (LGPL-2.0-or-later, replaces plotlib's Xwin2.c in the local build).
-GPL-2.0-or-later is also compatible with AeroForge's GPL-3.0-or-later licence, so
-distribution of the binary would be possible with source, but it is not planned.
+AVL's output files (aeroforge.solvers.aero.avl). No AVL code is linked into AeroForge.
+All builds use patches/plotlib/Xnull.c (LGPL-2.0-or-later) for headless output.
+The accelerated macOS and batched Linux desktop builds also apply
+patches/avl/accelerate/0001-batch-unit-solves.patch (GPL-2.0-or-later).
+The former uses system BLAS/LAPACK and statically linked GNU OpenMP in desktop bundles.
+The reference build retains the upstream numerical sources. The desktop installer
+bundles the external program, its corresponding source and licence texts. The separately
+versioned component is covered by the component override below.
 """
 
 [[override]]

@@ -78,7 +78,7 @@ class StabilityOutput(Frozen):
 
 class StaticStabilityNode(AnalysisNode):
     type_id = "stability.static"
-    version = "6"
+    version = "7"
     needs = ("aero_sweep", "mass")
     reads = ("/geometry/wings/*", "/geometry/bodies/*", "/geometry/reference")
     produces = StabilityOutput
@@ -141,7 +141,10 @@ class StaticStabilityNode(AnalysisNode):
                 "sweep that models the wake (e.g. aero.sweep with solver 'avl')",
             )
         bodies = sorted(p.rsplit("/", 1)[-1] for p in ctx.match("/geometry/bodies/*"))
-        if solver_id in NO_BODY_SOLVERS and bodies:
+        body_slope = getattr(ctx.input("aero_sweep"), "body_cm_alpha", None)
+        if body_slope is not None:
+            basis += f"; isolated fuselage pitch slope {body_slope:.6g}/rad, no interference"
+        elif solver_id in NO_BODY_SOLVERS and bodies:
             msg = (
                 f"the aero_sweep solver {solver_id!r} models lifting surfaces only: the "
                 f"bodies {bodies} are not in the sweep. A fuselage's C_m,α is usually "
