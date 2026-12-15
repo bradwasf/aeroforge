@@ -20,7 +20,13 @@ password held in memory only, and kill the server's process tree when the turn e
 
 then ``POST /session`` (deny-all/allow-AeroForge permission rules), ``POST
 /session/{id}/message`` and ``GET /event`` (server-sent events), with HTTP basic auth
-``opencode:<password>`` and the ``x-opencode-directory`` header.
+``opencode:<password>`` and the ``x-opencode-directory`` header. Text is streamed from
+``message.part.delta`` events; the message POST can return before the last of them arrive
+(#260). After it returns, the stream is read on until its text covers the message's text
+parts, the session reports idle (``session.status`` idle or ``session.idle``, which follow
+the session's deltas on the stream), or ``V1_STREAM_DRAIN_S`` passes. Then streaming stops
+and the part of the final text not yet streamed is sent, so the streamed text equals the
+message's text and none is sent twice.
 
 **2.x** (``OPENCODE_PASSWORD``; the inherited 1.x ``OPENCODE_SERVER_PASSWORD`` is dropped;
 ``OPENCODE_CONFIG_CONTENT={}``) — ``GET /api/info`` proves readiness (JSON with ``version``),
@@ -97,6 +103,9 @@ SUPPORTED_MAJORS = ("1", "2")
 #: Before 2.2.6 a newly added MCP server's tools load 100 ms after it connects (T3 adapter).
 MCP_SETTLE_BEFORE = "2.2.6"
 USERNAME = "opencode"
+#: 1.x: after the message POST returns, how long to keep reading the event stream for text
+#: deltas still in flight before the rest of the final text is sent from the response (#260).
+V1_STREAM_DRAIN_S = 2.0
 
 
 def parse_server_url(output: str) -> str | None:
@@ -138,6 +147,78 @@ def v2_permissions() -> list[dict[str, str]]:
     by its exact name (a user server called ``aeroforge_x`` gets no wildcard match)."""
     return [{"action": "*", "resource": "*", "effect": "deny"},
             *({"action": n, "resource": "*", "effect": "allow"} for n in sorted(allowed_tools()))]
+
+
+class _V1Stream:
+    """The 1.x turn's streamed text, shared by the event thread and the turn thread.
+
+    Deltas are recorded per part and sent on as they arrive until :meth:`finish` closes the
+    stream; after that none is sent, so the text it sends to finish the message is never
+    doubled."""
+
+    def __init__(self, turn: TurnContext) -> None:
+        self.turn = turn
+        self.cond = threading.Condition()
+        self.parts: dict[str, str] = {}  # part id -> text streamed for it
+        self.sent: list[str] = []  # every delta sent, in order
+        self.session: str | None = None
+        self.prompted = False
+        self.idle = False
+        self.ended = False  # the event stream is gone: nothing more can arrive
+        self.closed = False
+
+    def delta(self, part_id: str, text: str) -> None:
+        with self.cond:
+            if self.closed or not text:
+                return
+            self.parts[part_id] = self.parts.get(part_id, "") + text
+            self.sent.append(text)
+            self.turn.text(text)
+            self.cond.notify_all()
+
+    def status(self, session_id: Any, idle: bool) -> None:
+        with self.cond:
+            if idle and self.prompted and session_id == self.session:
+                self.idle = True
+                self.cond.notify_all()
+
+    def end(self) -> None:
+        with self.cond:
+            self.ended = True
+            self.cond.notify_all()
+
+    def finish(self, final: list[tuple[str | None, str]], text: str, timeout: float) -> None:
+        """Wait (at most ``timeout`` s) for the stream to deliver the text parts ``final`` of
+        the returned message, then stop streaming and send what it did not deliver."""
+        deadline = time.monotonic() + timeout
+        with self.cond:
+            while (not self.idle and not self.ended
+                   and _v1_missing(final, self.parts, self.sent) != ""):
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                self.cond.wait(left)
+            self.closed = True
+            rest = text if not self.sent else _v1_missing(final, self.parts, self.sent)
+        if rest:
+            self.turn.text(rest)
+
+
+def _v1_missing(final: list[tuple[str | None, str]], parts: dict[str, str],
+                sent: list[str]) -> str:
+    """The text of the message's text parts ``final`` (``(part id, text)``, in order) that the
+    stream has not delivered. The stream is ordered, so what is missing is a tail: the rest of
+    each part, by part id; without ids, the rest of the joined text. A part whose streamed
+    text is not a prefix of its final text gets nothing more (it cannot be unsent)."""
+    if final and all(pid for pid, _ in final):
+        out = []
+        for pid, t in final:
+            got = parts.get(str(pid), "")
+            if t.startswith(got):
+                out.append(t[len(got):])
+        return "".join(out)
+    full, got = "".join(t for _, t in final), "".join(sent)
+    return full[len(got):] if full.startswith(got) else ""
 
 
 def _basic(password: str) -> str:
@@ -239,7 +320,7 @@ class OpenCodeDriver(Driver):
         http = self._http(url, password,
                           {"x-opencode-directory": quote(str(turn.work_dir), safe="")})
         allowed = allowed_tools()
-        texts: dict[str, str] = {}
+        stream = _V1Stream(turn)
         violation: list[str] = []
         stop = threading.Event()
 
@@ -256,9 +337,11 @@ class OpenCodeDriver(Driver):
                         except ValueError:
                             continue
                         if isinstance(ev, dict):
-                            self._on_event_v1(ev, turn, texts, violation, allowed)
+                            self._on_event_v1(ev, turn, stream, violation, allowed)
             except Exception:  # the stream ends when the server is killed
                 return
+            finally:
+                stream.end()
 
         threading.Thread(target=events, daemon=True).start()
         try:
@@ -270,6 +353,8 @@ class OpenCodeDriver(Driver):
             if sess.status_code >= 400:
                 raise TurnAborted("error", f"OpenCode session.create failed ({sess.status_code})")
             sid = sess.json()["id"]
+            with stream.cond:
+                stream.session, stream.prompted = sid, True
             body: dict[str, Any] = {"parts": [{"type": "text",
                                                "text": f"{turn.system}\n\n{turn.prompt}"}]}
             if turn.model and "/" in turn.model:
@@ -293,9 +378,14 @@ class OpenCodeDriver(Driver):
                 if p.get("type") == "tool" and str(p.get("tool", "")) not in allowed:
                     raise TurnAborted("protocol", f"OpenCode used tool {p.get('tool')!r}; "
                                       "only AeroForge tools are allowed.")
-            text = "".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
-            if not texts and text:
-                turn.text(text)
+            final = [(str(p["id"]) if p.get("id") else None, str(p.get("text", "")))
+                     for p in parts if p.get("type") == "text"]
+            text = "".join(t for _, t in final).strip()
+            stream.finish(final, text, V1_STREAM_DRAIN_S)
+            if violation:
+                raise TurnAborted("protocol", violation[0])
+            if proc.killed or turn.cancelled.is_set():
+                raise TurnAborted("cancelled", "stopped")
             try:
                 http.delete(f"/session/{sid}", timeout=5)
             except Exception:
@@ -316,14 +406,17 @@ class OpenCodeDriver(Driver):
             http.close()
             proc.kill_tree()
 
-    def _on_event_v1(self, ev: dict[str, Any], turn: TurnContext, texts: dict[str, str],
+    def _on_event_v1(self, ev: dict[str, Any], turn: TurnContext, stream: _V1Stream,
                      violation: list[str], allowed: set[str]) -> None:
         t = ev.get("type")
         props = ev.get("properties") or {}
         if t == "message.part.delta" and props.get("field") == "text":
-            pid = str(props.get("partID"))
-            texts[pid] = texts.get(pid, "") + str(props.get("delta") or "")
-            turn.text(str(props.get("delta") or ""))
+            stream.delta(str(props.get("partID")), str(props.get("delta") or ""))
+        elif t == "session.idle":
+            stream.status(props.get("sessionID"), True)
+        elif t == "session.status":
+            stream.status(props.get("sessionID"),
+                          (props.get("status") or {}).get("type") == "idle")
         elif t == "message.part.updated":
             part = props.get("part") or {}
             if part.get("type") == "tool":
