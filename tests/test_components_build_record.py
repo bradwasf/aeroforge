@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -56,10 +55,15 @@ def _record(recipe: Path, *, header: str = "# scripts/build_xfoil.sh build recor
     return "\n".join([*lines, *extra]) + "\n"
 
 
+def _files(recipe: Path) -> list[dict[str, str]]:
+    return [{"path": p.relative_to(recipe).as_posix(), "sha256": _sha(p)}
+            for p in recipe.rglob("*") if p.is_file()]
+
+
 def _check(tmp_path: Path, recipe: Path, text: str) -> str:
     rec = tmp_path / "xfoil-build.txt"
     rec.write_text(text, encoding="utf-8")
-    return build_solver.checked_build_record(rec, recipe, DEFN["upstream"], B["binary"])
+    return build_solver.checked_build_record(rec, _files(recipe), DEFN["upstream"], B["binary"])
 
 
 def test_the_definition_ships_the_record_the_adapter_reads() -> None:
@@ -90,11 +94,20 @@ def test_a_record_of_the_recipe_is_shipped_unchanged_and_read_by_the_adapter(
 
 @pytest.mark.parametrize("case", ["missing", "unlisted_patch", "unknown_patch", "wrong_patch_sha",
                                   "wrong_tarball", "no_tarball", "absolute_header", "malformed",
-                                  "unknown_kind", "climbing_driver"])
+                                  "unknown_kind", "climbing_driver", "absolute_driver", "absolute_patch",
+                                  "embedded_path", "windows_path", "missing_driver", "duplicate_patch"])
 def test_a_record_that_does_not_match_the_recipe_is_refused(tmp_path: Path, recipe: Path, case: str) -> None:
     good = _record(recipe)
     zero = "0" * 64
+    external = tmp_path / "outside"
+    external.write_bytes(b"not part of the recipe")
     texts = {
+        "absolute_driver": good + f"driver {external} {_sha(external)}\n",
+        "absolute_patch": good + f"patch {external} {_sha(external)}\n",
+        "embedded_path": _record(recipe, header="# built at path=/Users/example"),
+        "windows_path": _record(recipe, header=r"# built in C:\Users\example"),
+        "missing_driver": "".join(x for x in good.splitlines(True) if not x.startswith("driver ")),
+        "duplicate_patch": good + f"patch {P0002[0]} {P0002[1]}\n",
         "unlisted_patch": _record(recipe, drop=P0002[0]),
         "unknown_patch": _record(recipe, extra=[f"patch 0003-not-in-recipe.patch {zero}"]),
         "wrong_patch_sha": good.replace(P0002[1], zero),
@@ -109,19 +122,18 @@ def test_a_record_that_does_not_match_the_recipe_is_refused(tmp_path: Path, reci
     if case != "missing":
         rec.write_text(texts[case], encoding="utf-8")
     with pytest.raises(SystemExit):
-        build_solver.checked_build_record(rec, recipe, DEFN["upstream"], B["binary"])
+        build_solver.checked_build_record(rec, _files(recipe), DEFN["upstream"], B["binary"])
 
 
 @pytest.mark.parametrize("plat", ["macos-aarch64", "linux-aarch64"])
-def test_the_xfoil_fragments_ship_patch_0002_with_its_record(plat: str) -> None:
+def test_the_xfoil_fragments_ship_patch_0002_with_its_record(plat: str, recipe: Path) -> None:
     """The committed fragments were built at the pinned recipe and record the record's patches:
     every in-repo XFOIL patch with its SHA-256 at that commit, 0002 among them."""
     frag = json.loads((ROOT / "packaging" / "components" / "built" / f"xfoil-{plat}.json").read_text())
     assert (frag["revision"], frag["provenance"]["recipe"]["git_commit"]) == (DEFN["revision"], B["recipe_ref"])
     rec = frag["provenance"]["facts"]["build_record"]
     assert rec["file"] == B["build_record"]
-    listed = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "--name-only", B["recipe_ref"], "patches/xfoil/"],
-                            capture_output=True, text=True, check=True).stdout.split()
-    assert sorted(rec["patches"]) == sorted(Path(p).name for p in listed if p.endswith(".patch"))
+    assert rec["sha256"] == hashlib.sha256(_record(recipe).encode("utf-8")).hexdigest()
+    assert rec["patches"] == {p.name: _sha(p) for p in (recipe / "patches/xfoil").glob("*.patch")}
     name, sha = P0002
     assert rec["patches"][name] == sha

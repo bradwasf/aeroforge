@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "3de36daf67c528f7eae0ead266ea8d11b225fca12020275052c7890f09036e6e",
-   "size": 403908,
-   "tree_sha256": "8aa13d33b7a4efa95dcd1368f086eb68477ab8e8840ee3f1cdc1dd7637506a50"
+   "sha256": "5030c5dc6c03602ac9d8bae82288ee47dd6ee4b84cfc97da1a18ebafd9c3ca4d",
+   "size": 403612,
+   "tree_sha256": "37d7ea9349cffd9afd5f46e2b936a2fbec57eb1455037f5e33684893c1f0cd15"
   },
   {
    "files": 12,
    "format": "tar.xz",
-   "installed_size": 4685996,
+   "installed_size": 4684685,
    "name": "xfoil-6.99.0-r2-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "f88c7ae548b5f389eef468f9f400a7c177b14fb375359c4b3321da35c9f994c0",
-   "size": 4533844,
-   "tree_sha256": "e11f3e4e29f0d4fdf2e25cfad34595846512f8dd0b1ee813ef82d5b0a850b930"
+   "sha256": "7653cdd7d2a88fc6f955e0c885056c95d1d0ddaf4793abf016f14581136d7e5f",
+   "size": 4533612,
+   "tree_sha256": "ab44b55fb9c1953cd5cf5bbb255df1f3cfee38ba4472fb1f0d3faa10fd1da381"
   },
   {
    "format": "file",
@@ -40,7 +40,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-15T00:35:50Z",
+ "built_at": "2026-12-15T00:57:52Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -75,7 +75,7 @@
     },
     "sha256": "54cc97db7991430b0992b0adb8a969fe8800805261cb5a6b5e14f0f4ff9f6e8d"
    },
-   "build_seconds": 1.7,
+   "build_seconds": 6.2,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -161,7 +161,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "b3c5b52f6c4bcba97e6e34abe7713dfc93629fa0733046083a7674782e382c4a"
+     "sha256": "435b205392d8be283c9e06830cddf6b2ef35143906576df9a8ba7f6118f0211c"
     },
     {
      "path": "scripts/components/_common.py",

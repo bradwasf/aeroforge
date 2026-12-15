@@ -12,20 +12,20 @@
     "os": "linux"
    },
    "role": "payload",
-   "sha256": "92c6fffbbd895a3470b82c60454e3c54b7318345efe0fc385f156b62e134bfb4",
-   "size": 482860,
-   "tree_sha256": "4778410b95ffc4eb7f05aae01a6f675eba85ef65404e5c4872bfdf7bea4cddf9"
+   "sha256": "fb7b957ec09cd1ac5c59dcc1d8e92e861823badc38c2a54d4598fd6667cadff8",
+   "size": 482788,
+   "tree_sha256": "341f568356ff692b846964bede06205ba3c101fcf670ebd535023e60f166e9a5"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 1935684,
+   "installed_size": 1934373,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "6398d04a3b852ae821696199359fa9130f854a5e93461fe2a967083e3136e9d8",
-   "size": 1809692,
-   "tree_sha256": "9c5779db5d82c896f6ac462ad8ff16f19058d4a3ca0e266572448f8a436e2b58"
+   "sha256": "4b5c98f2558b8017926be469c3a30a695b6beaf80b3cd016e29fa247ab8d52ab",
+   "size": 1809444,
+   "tree_sha256": "5cf362f9d802a73a497d38933ab4d6257b36fd52b9b7a9344b7e20ef8249d455"
   },
   {
    "format": "file",
@@ -41,7 +41,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-15T00:36:19Z",
+ "built_at": "2026-12-15T00:58:53Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -70,13 +70,13 @@
   "facts": {
    "binary_sha256": "2161af01420be8216af629a4a46f25f48b71bb80c9774d0f0940485cb3f9e867",
    "binary_size": 1296080,
-   "build_seconds": 5.3,
+   "build_seconds": 14.7,
    "compiler_wrapper": "scripts/components/ccwrap: gfortran and gcc with the x86-only flag -m64 removed (Xplot11 config.make.gfortranDP); every call logged for the static-link check",
    "dynamic_libraries": [
-    "linux-vdso.so.1 (0x0000ffffa0af7000)",
-    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffa0a00000)",
-    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffa0840000)",
-    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffa0ab0000)"
+    "linux-vdso.so.1 (0x0000ffffa7c6f000)",
+    "\tlibm.so.6 => /lib/aarch64-linux-gnu/libm.so.6 (0x0000ffffa7b70000)",
+    "\tlibc.so.6 => /lib/aarch64-linux-gnu/libc.so.6 (0x0000ffffa79b0000)",
+    "\t/lib/ld-linux-aarch64.so.1 (0x0000ffffa7c20000)"
    ],
    "gcc_source": {
     "file": "gcc-14.4.0.tar.xz",
@@ -141,7 +141,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "b3c5b52f6c4bcba97e6e34abe7713dfc93629fa0733046083a7674782e382c4a"
+     "sha256": "435b205392d8be283c9e06830cddf6b2ef35143906576df9a8ba7f6118f0211c"
     },
     {
      "path": "scripts/components/_common.py",

@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "b1050b5a9eefe2df42faaab60615378ff842ea7b51aace47216893d9212eba52",
-   "size": 408680,
-   "tree_sha256": "0143ab6a305c62917eb4a12640acfc8a711acb61db306d832ac43d6fd14a5017"
+   "sha256": "cdf8cf9629bda297e309e38d47386a345d10edcc5a73e364874e5b676be060c7",
+   "size": 408536,
+   "tree_sha256": "c0770cb0ec4e252b254cce0a2e23d8732e770d9782b893c93d06e16913edc15e"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 1935684,
+   "installed_size": 1934373,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "6398d04a3b852ae821696199359fa9130f854a5e93461fe2a967083e3136e9d8",
-   "size": 1809692,
-   "tree_sha256": "9c5779db5d82c896f6ac462ad8ff16f19058d4a3ca0e266572448f8a436e2b58"
+   "sha256": "4b5c98f2558b8017926be469c3a30a695b6beaf80b3cd016e29fa247ab8d52ab",
+   "size": 1809444,
+   "tree_sha256": "5cf362f9d802a73a497d38933ab4d6257b36fd52b9b7a9344b7e20ef8249d455"
   },
   {
    "format": "file",
@@ -40,7 +40,7 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-15T00:36:11Z",
+ "built_at": "2026-12-15T00:58:33Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
@@ -68,7 +68,7 @@
    "binary_minos": "26.0",
    "binary_sha256": "8b60a41ae9fc6f517b4ba6cc83a79d39c797ba580bd44dec67751f4e315dabfe",
    "binary_size": 1115920,
-   "build_seconds": 4.0,
+   "build_seconds": 12.6,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -147,7 +147,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "b3c5b52f6c4bcba97e6e34abe7713dfc93629fa0733046083a7674782e382c4a"
+     "sha256": "435b205392d8be283c9e06830cddf6b2ef35143906576df9a8ba7f6118f0211c"
     },
     {
      "path": "scripts/components/_common.py",
