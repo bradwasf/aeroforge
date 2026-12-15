@@ -185,11 +185,23 @@ _FT_NAN = """\
 """
 
 
-def test_nan_totals_map_to_solver_error():
-    case = AvlCase.__new__(AvlCase)  # _normalize_one fails before it reads the case
+@pytest.mark.parametrize("flagged", [False, True])
+def test_nan_totals_map_to_solver_error(flagged):
+    case = AvlCase.__new__(AvlCase)
+    fin2 = {"role": "vertical_tail", "symmetric": False,
+            "sections": [_sec((0, 1e-12, 0), 1.0), _sec((0.3, 1e-12, 1.5), 0.7)]}
+    ac = _fin_aircraft(0.0, sym=False, extra={"fin2": fin2} if flagged else None)
+    case.geometry = aircraft_to_avl(ac)
     fc = FlightCondition(velocity=30.0, alpha=R(2.0), beta=R(2.0))
-    with pytest.raises(SolverError, match=r"no finite value for CXtot.*printed NaN"):
+    with pytest.raises(SolverError, match=r"no finite value for CXtot.*printed NaN") as err:
         _normalize_one({"ft": _FT_NAN}, fc, case, None)
+    assert type(err.value) is (SolverInputError if flagged else SolverError)
+    if flagged:
+        assert "non-physical coefficients" in str(err.value)
+        assert case.geometry.flags[0].message in str(err.value)
+    with pytest.raises(SolverError, match="no finite value") as err:
+        _normalize_one({"ft": ""}, fc, case, None)
+    assert type(err.value) is SolverError
 
 
 @needs_avl

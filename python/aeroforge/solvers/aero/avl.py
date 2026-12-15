@@ -3343,12 +3343,16 @@ def coefficient_bounds(g: AvlGeometry) -> tuple[float, float, float]:
     return f, f * arm / g.reference.cbar, f * arm / g.reference.b
 
 
+def _coincident_causes(g: AvlGeometry) -> list[str]:
+    return [f.message for f in g.flags if f.code in (FLAG_NEAR_COINCIDENT, FLAG_NEAR_PLANE_MIRROR)]
+
+
 def _raise_bound(bad: Sequence[tuple[str, float, float]], g: AvlGeometry, what: str,
                  rule: str) -> None:
     listed = ", ".join(f"{k} = {v:.4g} (bound {b:.3g})" for k, v, b in bad)
     # When the translation already found (nearly) coincident sheets, the input is the cause:
     # SolverInputError (a SolverError) naming it. Otherwise a solver failure.
-    cause = [f.message for f in g.flags if f.code in (FLAG_NEAR_COINCIDENT, FLAG_NEAR_PLANE_MIRROR)]
+    cause = _coincident_causes(g)
     exc = SolverInputError if cause else SolverError
     raise exc(
         f"AVL returned non-physical {what}: {listed}. {rule}; the vortex-lattice system is "
@@ -3425,21 +3429,28 @@ _FT_REQUIRED = ("Alpha", "Beta", "CXtot", "CYtot", "CZtot", "Cltot", "Cmtot", "C
 def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
                    ref: Reference) -> dict[str, Any]:
     ft = parse_mrf_values(rec["ft"])
-    # AVL prints "NaN" when its system is singular (e.g. two coincident
-    # vortex sheets). Those tokens are not numbers, so the parser drops the lines and the
-    # totals are missing; report that as a solver failure rather than a KeyError.
+    # A singular solve can yield either enormous coefficients or NaNs depending
+    # on the factorization. Give both the same geometry diagnosis. Missing
+    # fields alone are evidence of incomplete output, not a bad input.
     missing = [k for k in _FT_REQUIRED if k not in ft or not math.isfinite(ft[k])]
     missing += [k for k, v in ft.items() if k not in missing
                 and not np.all(np.isfinite(np.asarray(v, dtype=float)))]
     if missing:
         nan_lines = [ln.strip() for ln in rec["ft"].splitlines()
                      if re.search(r"\bnan\b", ln, re.IGNORECASE)]
-        raise SolverError(
+        nonfinite = any(k in ft and not math.isfinite(ft[k]) for k in _FT_REQUIRED
+                        if k not in ("Alpha", "Beta", "e"))
+        cause = _coincident_causes(case.geometry) if nonfinite else []
+        message = (
             f"AVL returned no finite value for {', '.join(missing)}"
             + (f" (it printed NaN: {'; '.join(nan_lines[:3])})" if nan_lines else "")
             + ". The vortex-lattice system is singular or ill-conditioned, typically because "
             "two vortex sheets coincide (overlapping surfaces, or a surface on or next to its "
             "YDUPLICATE image). Check the geometry; no result is returned")
+        if cause:
+            raise SolverInputError(f"AVL returned non-physical coefficients. {message}. "
+                                   f"Cause found in the geometry: {' '.join(cause)}")
+        raise SolverError(message)
     a, b = fc.alpha, fc.beta
     # sanity: the run used the requested angles (AVL echoes them in degrees)
     if abs(ft["Alpha"] - math.degrees(a)) > 1e-6 or abs(ft["Beta"] - math.degrees(b)) > 1e-6:

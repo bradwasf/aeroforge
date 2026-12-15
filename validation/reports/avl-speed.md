@@ -120,6 +120,24 @@ are unreliable across builds. The checker exits nonzero and prints each miss.
 | Dynamics trim residual | 2.50401 × 10⁻¹⁵ | 2.47734 × 10⁻¹⁵ | −0.0137915 | 0.517506 |
 | Maximum quaternion norm error | 1.97420 × 10⁻¹² | 1.97442 × 10⁻¹² | 0.137555 | 0.137427 |
 
+## Geometry and singular systems
+
+The import/export oracle previously compared a deck containing a fuselage
+and an empty Pod with an export that explicitly reported the body loss.
+On the reference build the empty Pod produced NaNs, which the verifier
+silently omitted. The verifier now retains nonfinite values and requires
+matching labels. It checks the exported surfaces alone and again with
+the same valid fuselage appended to both decks. Both comparisons passed
+on the reference and accelerated binaries at the original tolerance of
+two units of the last printed digit. At 3° incidence and 2° sideslip the
+two builds printed Cm = −0.08185 without the body and −0.07336 with it.
+The body remains an export limitation.
+
+For the two fins whose coordinates collapse to one sheet at AVL file
+precision, the reference build returned extreme loads and the accelerated
+build returned NaNs. Both now raise SolverInputError with the overlap
+diagnosis. Missing output alone still raises SolverError.
+
 ## Reproduction
 
 Use a macOS checkout with the aero and oracle dependencies installed.

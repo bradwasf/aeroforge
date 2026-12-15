@@ -253,16 +253,27 @@ def _explicit_from_avl_doc(src: str) -> str:
 
 @pytest.mark.oracle
 @needs_avl
-def test_a4_export_with_hints_round_trip_identical(tmp_path):
+@pytest.mark.parametrize("restore_fuse", [False, True])
+def test_a4_export_with_hints_round_trip_identical(tmp_path, restore_fuse):
     w = _copy(tmp_path)
     r = import_geometry(w / "roundtrip.avl")
     ex = export_avl(r.model, hints=r.solver_hints["avl"], units="in")
-    (w / "rt_exp.avl").write_text(ex.avl_text)
-    o = run_st(w, "roundtrip.avl", deflections={"flap": 3.0, "aileron": 2.0, "elevator": -2.0})
+    assert any("body Fuse" in s for s in ex.losses)
+    assert "\nBODY\n" not in ex.avl_text
+    # Compare identical body configurations. The exporter reports the Fuse
+    # loss, and the empty Pod (no BFILE) can give an all-NaN ST in stock AVL.
+    # Test the exported surfaces alone and with the original Fuse on both.
+    surfaces, fuse, pod = (w / "roundtrip.avl").read_text().split("\nBODY\n")
+    assert fuse.startswith("Fuse\n") and pod.startswith("Pod\n") and "BFILE" not in pod
+    body = "BODY\n" + fuse if restore_fuse else ""
+    (w / "rt_ref.avl").write_text(surfaces + "\n" + body)
+    (w / "rt_exp.avl").write_text(ex.avl_text.rstrip() + "\n" + body)
+    o = run_st(w, "rt_ref.avl", deflections={"flap": 3.0, "aileron": 2.0, "elevator": -2.0})
     e = run_st(w, "rt_exp.avl", deflections={"flap": 3.0, "aileron": 2.0, "elevator": -2.0})
+    assert {"tot:CLtot", "tot:Cmtot", "CLa", "CLd[flap]", "CLg01"} <= o.keys()
+    assert o.keys() == e.keys()
     bad = [(k, o[k][0], e.get(k)) for k in o if k not in e or not _within(o[k], e[k])]
     assert not bad, bad
-    assert any("body Fuse" in s for s in ex.losses)  # the BODY loss is reported
 
 
 @pytest.mark.oracle
