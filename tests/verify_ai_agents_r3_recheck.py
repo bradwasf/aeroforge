@@ -32,6 +32,7 @@ from ai_fakes import (
 from aeroforge.ai.assistant import _binary_changed
 from aeroforge.ai.probe import fingerprint
 from aeroforge.ai.providers.acp import acp_tool_violation
+from aeroforge.project.fsutil import replace
 from aeroforge.service import AeroForgeService
 
 PY = sys.executable
@@ -129,7 +130,7 @@ def test_r3_f1_rename_replacement_with_same_size_and_mtime_is_seen(svc, fakes):
     new.write_bytes(agy.read_bytes().replace(b"# build AAAA", b"# build BBBB"))
     new.chmod(st0.st_mode)
     os.utime(new, ns=(st0.st_atime_ns, st0.st_mtime_ns))
-    os.replace(new, agy)
+    replace(new, agy)
     assert os.stat(agy).st_size == st0.st_size and os.stat(agy).st_ino != st0.st_ino
     ev = run_chat(a)
     assert not done(ev)["ok"] and errors(ev)[0]["reason"] == "no_provider", ev

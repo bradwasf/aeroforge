@@ -422,3 +422,28 @@ def test_the_chat_stream_ends_with_exactly_one_done(svc, events, exc, want_error
     assert any(e["type"] == "error" for e in ev) == want_error, ev
     if DONE not in events:
         assert ev[-1]["ok"] is False, ev
+
+
+def test_turn_waits_for_both_directories_to_be_released(svc, fakes, monkeypatch):
+    from aeroforge.project import fsutil
+
+    a = _endpoint(svc, fakes)
+    _driver_raises(a, monkeypatch, TurnAborted("error", "endpoint error"))
+    remove = assistant_mod.shutil.rmtree
+    attempts = {}
+
+    def busy_once(path, *args, **kwargs):
+        if os.path.basename(path).startswith("aeroforge-agent-"):
+            attempts[path] = attempts.get(path, 0) + 1
+            if attempts[path] == 1:
+                error = PermissionError(13, "still in use")
+                error.winerror = 32
+                raise error
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(fsutil, "_WINDOWS", True)
+    monkeypatch.setattr(assistant_mod.shutil, "rmtree", busy_once)
+    _one_done(_run(a))
+    _idle(a)
+    assert len(attempts) == 2
+    assert all(n >= 2 and not os.path.exists(p) for p, n in attempts.items())
