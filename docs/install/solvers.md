@@ -17,6 +17,21 @@ and needs no administrator rights.
 
 (The Solvers section shows the exact path for your installation.)
 
+## Which AVL build is installed?
+
+The desktop build from this checkout selects the following numerical backends.
+Existing installations keep the binary they shipped with until updated.
+The separately versioned AVL 3.52.0 r1 component retains its own reference build.
+
+| Platform | Desktop AVL backend | What the recipient needs |
+|---|---|---|
+| macOS | Accelerate with batched solves and OpenMP | A supported macOS version. Accelerate comes with macOS and the compiler runtimes are linked into AVL. |
+| Linux | Batched solves with the bundled double-precision BLAS and LAPACK | A supported Linux distribution. The solver needs no extra BLAS package. |
+| Windows | Guided source build with the reference backend | The build tools below. |
+
+The [timing study](../../validation/reports/avl-speed.md) covers one Apple M5 Pro.
+Performance varies with mesh, controls, processor and math library.
+
 ## 1. Prerequisites
 
 - **macOS**: a Fortran compiler — `brew install gcc` (Homebrew), or any gfortran.

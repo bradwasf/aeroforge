@@ -1,7 +1,7 @@
 # Navion and Neely comparisons with experimental AVL corrections
 
 Local runs on 2026-12-14 used the reference build of AVL 3.52 on AeroForge 9ae2b3b0.
-See the
+A later [accelerated build comparison](avl-speed.md) checks numerical agreement. See the
 [method, sources and applicability](../../docs/modules/avl-corrections.md).
 Neither Teper derivatives nor Neely lift measurements enter the prediction.
 The original bands were retained. Model choices were investigated with the discrepancies

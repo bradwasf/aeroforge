@@ -21,7 +21,7 @@ Both scripts:
 3. Delete prebuilt objects shipped in the tarball.
 4. Replace plotlib's X11 screen driver (`Xwin2.c`) with `patches/plotlib/Xnull.c`, a no-op
    driver, so no libX11 or display is needed.
-5. Apply `patches/<prog>/*.patch`.
+5. Apply the selected patches after checking their SHA-256 digests.
 6. Build with the upstream gfortran makefiles (`make -j8`) and run a banner smoke test.
 
 XFOIL's plotlib config (`config.make.gfortranDP`) hard-codes `-m64` in FFLAGS and CFLAGS.
@@ -34,6 +34,48 @@ upstream, so AVL needs no change.
 
 Requirements are bash, curl, tar, make, gfortran and a C compiler. `FC`, `CC`, `JOBS` and
 `AEROFORGE_TOOLS_DIR` override the defaults. Nothing is installed outside the repository.
+
+### AVL numerical backends
+
+For a local macOS build with GNU Fortran and the numerical patch present,
+`scripts/build_avl.sh` selects `AVL_BACKEND=accelerate`. It links the external
+solver to Apple's LP64 BLAS and LAPACK and uses GNU OpenMP for independent
+columns of the velocity influence matrices. OpenMP uses at most eight workers
+and respects a lower `OMP_NUM_THREADS`. Below 262,144 point–vortex pairs the
+loop runs serially. This cap applies to the OpenMP loop only. To run many
+analyses concurrently, set a smaller per-process thread budget.
+
+Other platforms, staged tool directories and builds without the optional
+patch default to `reference`, which uses the original bundled LAPACK.
+`AVL_BACKEND=reference scripts/build_avl.sh` also selects that version locally.
+The desktop packager explicitly selects `accelerate` on macOS and `batched`
+on Linux. The latter applies the same six-column patch with AVL's bundled
+BLAS and LAPACK and serial column assembly. On macOS, desktop builds link
+libgomp statically and check its deployment floor alongside the other runtime
+archives. The signed r1 component uses its own pinned reference recipe.
+Each binary has a separate solver identity through its SHA-256. Timing and
+numerical differences are recorded in the [paired validation report](../../validation/reports/avl-speed.md).
+
+The [AVL-3.52] routines SETUP, GUCALC, GAMSUM and VELSUM define the calculation.
+For a fixed lattice let A be the normalwash matrix and B the six unit boundary
+conditions for translation and rotation. The accelerated solver factors A once
+and solves A G = B with six right-hand sides. For a wing without control or
+design variables, let u contain AVL's freestream and rotation components.
+The circulation is G u. For each velocity influence matrix W the induced
+velocity W (G u) equals (W G) u by linearity. The two products W G are reused
+within that solver process only. Rebuilding either influence matrix, including
+a Mach change, or changing any unit boundary condition invalidates reuse.
+Body source and doublet contributions are added separately as in AVL.
+
+With controls or design variables, the solver instead multiplies each W by
+the current block of actual circulation, unit solutions and active derivatives.
+All products use double precision. Library reduction order can change the last
+digits, especially in ratios of tiny residuals. The accelerated build remains
+experimental. No lattice or convergence criterion changes with the backend.
+
+During one adapter translation, identical float64 airfoil contours share
+GETCAM results across mesh levels. Decks and their interpolated airfoil files
+are still built separately. A new translation starts with an empty cache.
 
 **Windows** (no Windows builds are provided yet):
 - Run the same scripts from an MSYS2 UCRT64 or MINGW64 shell, after
@@ -521,12 +563,14 @@ The regime of each row is checked on every run (`benchmark_point`).
   coupled step does. No estimate from one sequence refined in both directions at once is then
   a bound.
 - Indicator of the reported (finest) value, d1 = f₁ − f₂, d2 = f₂ − f₄ (`lattice_error`):
-  - Round-off first: if both changes are ≤ 1e-10 × S, the error is the larger change and the
-    quantity counts as converged, whatever the sign pattern. S =
+  - When both changes are ≤ 1e-10 × S, use the larger change as the error
+    regardless of sign. S =
     max(reference scale, |f₁|, |f₂|, |f₄|), with reference scale 1 for coefficients and
     derivatives (normalised by q S, S c̄ or S b) and c̄ for neutral points. A quantity that
     vanishes by symmetry (AVL prints 1e-17 … 2e-16) therefore does not get a zero floor.
     1e-10 is six orders above that round-off and six below `abs_floor` (1e-4).
+    The order is undefined (NaN) when both changes lie at or below this floor.
+    Their ratio only reflects roundoff. The requested tolerance still applies.
   - Monotone: observed order p = log₂(d1/d2). For p < 0.5, NaN: not in the asymptotic range.
     For p ≥ 0.5, max(|d2|, |d2|/(2^min(p,4) − 1)), i.e. never an order better than 1, because
     the coarse study lattices (3 chordwise panels at the default) are often pre-asymptotic and

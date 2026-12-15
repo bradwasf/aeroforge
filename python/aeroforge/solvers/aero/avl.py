@@ -56,6 +56,7 @@ import time
 from collections.abc import Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -122,7 +123,8 @@ SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 #: blended mean lines formed from AVL's own reading of the end airfoils (GETCAM), and one
 #: ``AFILE`` per airfoil key even when keys shorten to the same file name (#208).
 #: Version 4 adds optional section slopes, plain flap effectiveness and fuselage pitch.
-TRANSLATION_VERSION = "4"
+#: Version 5 marks observed orders below the existing round-off floor undefined.
+TRANSLATION_VERSION = "5"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -380,7 +382,7 @@ def _avl_spline(x: np.ndarray, s: np.ndarray) -> np.ndarray:
 def _avl_spline_eval(ss: float, x: np.ndarray, xs: np.ndarray, s: np.ndarray
                      ) -> tuple[float, float, float]:
     """spline.f SEVAL, DEVAL, D2VAL at ``ss``: (X, dX/dS, d²X/dS²)."""
-    i = min(max(int(np.searchsorted(s, ss, side="right")), 1), len(s) - 1)
+    i = min(max(int(s.searchsorted(ss, side="right")), 1), len(s) - 1)
     ds = s[i] - s[i - 1]
     t = (ss - s[i - 1]) / ds
     cx1 = ds * xs[i - 1] - x[i] + x[i - 1]
@@ -1481,6 +1483,7 @@ def aircraft_to_avl(
     *,
     mach: float = 0.0,
     xfoil_naca5: Any = None,
+    _camber_cache: dict[bytes, tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> AvlGeometry:
     """Translate a canonical :class:`aeroforge.model.Aircraft` to :class:`AvlGeometry`.
 
@@ -1627,6 +1630,12 @@ def aircraft_to_avl(
     # GETCAM's stations (unit chord, LE at 0): AVL's camber of every AFILE is defined there
     x_cam = 0.5 * (1.0 - np.cos(np.pi * np.arange(_GETCAM_N) / (_GETCAM_N - 1)))
 
+    # Local names can refer to different blends at different resolutions.
+    # Share only bit-identical (N, 2) float64 contours across this study.
+    # Neither cache escapes the translation or contains mutable deck objects.
+    contours = {} if _camber_cache is None else _camber_cache
+
+    @cache
     def mean_line(ref: tuple[str, str]) -> tuple[np.ndarray, np.ndarray]:
         # The camber AVL uses for a deck airfoil at x_cam, and its thickness: the analytic mean
         # line for the NACA keyword (ainput.f), AVL's own GETCAM reading of an AFILE
@@ -1637,8 +1646,12 @@ def aircraft_to_avl(
             if m > 0.0 and p == 0.0:
                 raise AirfoilError(f"NACA {name}: camber without a camber position")
             return naca4_camber(x_cam, m, p)[0], 2.0 * naca_thickness(x_cam, th)
-        _, yc, tc = avl_camber(afiles[name])
-        return yc, tc
+        coords = afiles[name]
+        key = coords.tobytes()
+        if key not in contours:
+            _, yc, tc = avl_camber(coords)
+            contours[key] = yc, tc
+        return contours[key]
 
     def blended_airfoil(key_a: str, key_b: str, t: float) -> tuple[str, str]:
         # The neighbours' mean lines as AVL reads them (mean_line) are blended linearly at the
@@ -2650,7 +2663,12 @@ class AvlAdapter:
             from aeroforge.solvers.aero.xfoil import naca_coordinates
 
             n5 = naca_coordinates
-        geom = aircraft_to_avl(aircraft, mref, options, xfoil_naca5=n5)
+        contours: dict[bytes, tuple[np.ndarray, np.ndarray]] = {}
+
+        def deck(opts: Mapping[str, Any]) -> AvlGeometry:
+            return aircraft_to_avl(aircraft, mref, opts, xfoil_naca5=n5, _camber_cache=contours)
+
+        geom = deck(options)
         wids = list(aircraft.geometry.wings)
         conv_in = settings.get("convergence", True)
         conv: dict[str, Any] | None = None
@@ -2676,7 +2694,7 @@ class AvlAdapter:
                     if adj:  # raise nspan so that nspan / 4 places the sections
                         options = {**options, "nspan_by_surface": {
                             **dict(options.get("nspan_by_surface") or {}), **adj}}
-                        geom = aircraft_to_avl(aircraft, mref, options, xfoil_naca5=n5)
+                        geom = deck(options)
                         msg = ("AVL lattice adjusted for the lattice study: nspan of "
                                + ", ".join(f"{w!r} raised to {v}" for w, v in sorted(adj.items()))
                                + " (strips per half), the smallest multiple of 4 whose quarter, "
@@ -2688,8 +2706,7 @@ class AvlAdapter:
                         geom.warnings.append(msg)
                         geom.flags.append(ResultFlag(FLAG_LATTICE_ADJUSTED, msg, (),
                                                      status="warning"))
-                    study = [aircraft_to_avl(aircraft, mref, _coarsened(options, fc, fs),
-                                             xfoil_naca5=n5) for fc, fs in STUDY_LEVELS]
+                    study = [deck(_coarsened(options, fc, fs)) for fc, fs in STUDY_LEVELS]
         _check_placeable(geom, wids)
         _check_array_limits(geom)
         for g in study:
@@ -2813,8 +2830,10 @@ class AvlAdapter:
             limits = RunLimits(timeout_s=remaining, cpu_seconds=limits.cpu_seconds,
                                address_space_bytes=limits.address_space_bytes,
                                max_rss_bytes=limits.max_rss_bytes)
+        # Small coarse meshes often finish well inside the default 50 ms poll.
         res = run_subprocess([case.executable], cwd=wd, limits=limits, cancel=ctx.cancel,
-                             stdin_text=script, env={**os.environ, "DISPLAY": ""})
+                             stdin_text=script, env={**os.environ, "DISPLAY": ""},
+                             poll_interval_s=0.003 if case.geometry.n_vortex < 1500 else 0.01)
         raise_for_subprocess(res, "AVL", limits)
         _check_avl_log(res.stdout)
         recs = []
@@ -3086,8 +3105,8 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
 
     * round-off: if both changes d1 = f1 − f2 and d2 = f2 − f4 are at most
       :data:`ROUND_OFF_REL` × S, with S = max(``scale``, |f1|, |f2|, |f4|), the quantity is
-      unchanged to round-off (e.g. it vanishes by symmetry). The error is the larger change and
-      it counts as converged, whatever the sign pattern. ``scale`` is the reference scale
+      unchanged to round-off (e.g. it vanishes by symmetry). The order is undefined
+      (NaN) and the error is the larger change, tested against the supplied tolerance. ``scale`` is the reference scale
       of the quantity (1 for coefficients and derivatives, which are normalised by q S, S c̄ or
       S b; c̄ for lengths), so a quantity that is zero does not get a zero floor.
     * monotone (d1, d2 of one sign): observed order p = log2(d1/d2). For p < 0.5 the sequence
@@ -3113,8 +3132,11 @@ def lattice_error(f1: np.ndarray, f2: np.ndarray, f4: np.ndarray, tol: np.ndarra
     big = np.maximum.reduce([np.broadcast_to(np.asarray(scale, dtype=float), f4.shape),
                              np.abs(f1), np.abs(f2), np.abs(f4)])
     noise = np.maximum(a1, a2) <= ROUND_OFF_REL * big
+    # Dividing two unresolvable differences cannot establish an order,
+    # even if their last bits happen to give the same sign.
+    resolved = mono & ~noise
     with np.errstate(divide="ignore", invalid="ignore"):
-        p = np.where(mono, np.log2(np.where(mono, d1 / d2, 1.0)), np.nan)
+        p = np.where(resolved, np.log2(np.where(resolved, d1 / d2, 1.0)), np.nan)
         p_eff = np.minimum(p, 4.0)
         rich = np.where(p >= 0.5, np.maximum(a2, a2 / (2.0**p_eff - 1.0)), np.nan)
         alt = np.where(a2 < a1, a2, np.nan)

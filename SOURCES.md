@@ -705,6 +705,20 @@ a ±5 % band in tests/test_solvers_xfoil.py.
   (`src/aoper.f` 1625, 1648) for `options["vortex_core"]`; SgnDup
   semantics (avl_doc "CONTROL") for channel-fixed mirrored control parity (`docs/conventions.md`); licence status of every compiled file
   (licenses/policy.toml). — Verified: pinned by tests/test_solvers_avl_parity_lattice.py.
+  The LAPACK licence in `desktop/scripts/notices/LAPACK-3.10.txt` was checked on
+  2026-12-15 against https://raw.githubusercontent.com/Reference-LAPACK/lapack/v3.10.0/LICENSE
+  (SHA-256 `66246b7d3e6736aea46e63fd5e087659474d07edfe2f9b051d085d9b42aaac61`).
+  It requires retaining the copyright, conditions and disclaimer with source and
+  reproducing them in materials accompanying binaries.
+  Also verified on 2026-12-15 in the pinned 3.52 source for the local Accelerate build.
+  `src/aic.f` VVOR writes one velocity vector per point and vortex.
+  `src/ADIMEN.INC`, `src/AVL.INC` and `src/avl_heap_inc.f90` specify the six motion
+  columns, array strides and the 5,000-vortex limit. `src/aoper.f` resets the
+  influence matrices when Mach changes. `src/asetup.f` gives the unit right-hand
+  sides, rotation signs, circulation superposition and separate body contributions.
+  `src/matrix-lapackdp.f` uses DGETRF and DGETRS. `bin/Makefile.gfortranDP`
+  provides the bundled and system LAPACK link choices. The local patch and
+  numerical comparisons are documented in `validation/reports/avl-speed.md`.
 - [XFOIL-6.99] M. Drela, H. Youngren, XFOIL 6.99 source, https://web.mit.edu/drela/Public/web/xfoil/
   (xfoil6.99.tgz sha256 5c0250…be40). — Used for: command set (`xfoil_doc.txt`), PPAR paneling,
   polar accumulation (only converged points are written, `xoper.f`), polar file format
