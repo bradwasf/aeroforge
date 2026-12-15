@@ -447,8 +447,10 @@ def test_cancel_kills_the_whole_process_tree(svc, fakes, provider):
     t.join(30)
     assert not t.is_alive()
     assert errors(out)[-1]["reason"] == "cancelled"
-    # the stream ends after the turn's cleanup has killed the tree, and kill_tree waits for
-    # every process of it (on Windows the CLI is the launcher's grandchild; #251, #257)
+    # the cancelled tree must not outlive the turn (on Windows the CLI is the launcher's
+    # grandchild; #251, #257). wait_gone allows 10 s, so this catches only a process that
+    # never dies: that kill_tree has waited for every process before the stream ends is
+    # checked, with no allowance, in test_ai_kill_tree.py
     pids = {r["pid"] for r in fakes.log() if r.get("cli")}
     assert wait_gone([sleeper, *pids]) == [], "still running after the cancelled turn ended"
 
