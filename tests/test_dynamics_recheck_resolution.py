@@ -9,7 +9,7 @@ Expectations (written before the first run):
 * R4: a fixed-step run whose step leaves the stability region along the trajectory raises
   ``RuntimeError``/``ValueError`` from ``simulate`` instead of returning wrong telemetry.
 * ``PHYSICS_REVISION`` is the core's revision (2 after this change; 3 since the rotor
-  zero-thrust profile-power fix).
+  zero-thrust profile-power fix, 4 with airspeed-scaled velocity steps).
 """
 
 from __future__ import annotations
@@ -82,4 +82,4 @@ def test_r4_late_instability_raises() -> None:
 
 
 def test_physics_revision() -> None:
-    assert dyn.PHYSICS_REVISION == 3
+    assert dyn.PHYSICS_REVISION == 4

@@ -210,7 +210,7 @@ class DynamicStabilityNode(AnalysisNode):
     """Trim (core Newton solver, all forces incl. drag and thrust) and linear modes."""
 
     type_id = "stability.dynamic"
-    version = "2"  # Pressure-height scale for the vertical Jacobian column.
+    version = "3"  # Physics revision 4 scales body velocity steps by airspeed.
     reads = DYNAMICS_READS
     needs = DYNAMICS_NEEDS
     produces = DynamicStabilityOutput
@@ -341,7 +341,7 @@ class Simulation6DofNode(AnalysisNode):
     """Fixed-step RK4 simulation from trim with one control input (default elevator doublet)."""
 
     type_id = "simulation.six_dof"
-    version = "1"
+    version = "2"  # Telemetry records physics revision 4.
     reads = DYNAMICS_READS
     needs = DYNAMICS_NEEDS
     produces = SimulationOutput

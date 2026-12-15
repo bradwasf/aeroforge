@@ -15,7 +15,10 @@
 //! `β̇ = (V v̇_r − v_r V̇)/(V² cos β)` with `v̇_r` from the model evaluation (constant wind).
 //!
 //! Jacobians by central differences with step `h_j = ε_rel·max(|x_j|, scale_j)`.
-//! Scale is one except for pD, which uses the environment's altitude scale (m).
+//! Heading uses an analytic column when gravity and wind have no horizontal
+//! component at the linearisation point (rotation about NED down).
+//! Body velocities share the trim airspeed scale (at least 1 m/s), pD uses
+//! the environment's altitude scale (m), and other coordinates use one.
 //! Default
 //! `ε_rel = ε^{1/3}` (core numdiff rationale). Inputs are the control *positions* (actuators
 //! bypassed) unless `include_actuators`, in which case inputs are commands and the lagged
@@ -344,7 +347,7 @@ pub fn linearize_at(
     let mut y0 = vec![0.0; ny];
     let mut xd0 = vec![0.0; n];
     lin.f(&xe, u0, &mut xd0, &mut y0)?;
-    let (a, b, c, d) = jacobians(&lin, &xe, u0, opts.step)?;
+    let (a, b, c, d) = jacobians(&lin, &xe, u0, &xd0, y0[0], opts.step)?;
     let step_study = if opts.step_study {
         let mut st = StepStudy {
             steps: [opts.step / 10.0, opts.step, opts.step * 10.0],
@@ -356,7 +359,7 @@ pub fn linearize_at(
         };
         let ev0 = a.clone().complex_eigenvalues();
         for h in [opts.step / 10.0, (opts.step * 10.0).min(0.09)] {
-            let (a2, b2, _, _) = jacobians(&lin, &xe, u0, h)?;
+            let (a2, b2, _, _) = jacobians(&lin, &xe, u0, &xd0, y0[0], h)?;
             let da = (&a2 - &a).abs().max();
             let db = (&b2 - &b).abs().max();
             st.a_max_abs = st.a_max_abs.max(da);
@@ -399,7 +402,14 @@ pub fn linearize_at(
 
 type Mats = (DMatrix<f64>, DMatrix<f64>, DMatrix<f64>, DMatrix<f64>);
 
-fn jacobians(lin: &Lin<'_>, xe: &[f64], u0: &[f64], step: f64) -> Result<Mats> {
+fn jacobians(
+    lin: &Lin<'_>,
+    xe: &[f64],
+    u0: &[f64],
+    xd0: &[f64],
+    airspeed: f64,
+    step: f64,
+) -> Result<Mats> {
     let n = lin.n;
     let m = u0.len();
     let ny = OUTPUT_NAMES.len();
@@ -411,10 +421,31 @@ fn jacobians(lin: &Lin<'_>, xe: &[f64], u0: &[f64], step: f64) -> Result<Mats> {
     let (mut yp, mut ym) = (vec![0.0; ny], vec![0.0; ny]);
     let mut xw = xe.to_vec();
     for j in 0..n {
+        if j == 8 {
+            let pos = Vec3::new(xe[0], xe[1], xe[2]);
+            let g = lin.env.gravity_ned(&pos);
+            let wind = lin.env.wind_ned(0.0, &pos);
+            if g.x == 0.0 && g.y == 0.0 && wind.x == 0.0 && wind.y == 0.0 {
+                // Changing ψ rotates NED velocity about down, so dV/dψ =
+                // e_D × V. Body forces see no heading change in a vertical
+                // field, and only ψ itself changes among the outputs.
+                // Differencing the quaternion rotation here would introduce
+                // spurious feedback from an otherwise cyclic coordinate.
+                a[(0, j)] = -xd0[1];
+                a[(1, j)] = xd0[0];
+                c[(5, j)] = 1.0;
+                continue;
+            }
+        }
         // Pressure and density change over kilometres. At sea level,
         // differencing over micrometres loses precision in the slow modes.
         let scale = if j == 2 {
             lin.env.altitude_scale()
+        } else if (3..6).contains(&j) && lin.opts.velocity == VelocityStates::Body {
+            // The angle change from a transverse velocity increment is
+            // approximately h/V. Match the angular step in wind coordinates
+            // even for a nearly axial flow where v and w approach zero.
+            airspeed.max(1.0)
         } else {
             1.0
         };

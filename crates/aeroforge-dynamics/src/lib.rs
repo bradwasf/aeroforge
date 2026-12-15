@@ -44,7 +44,10 @@ pub mod trim;
 /// * 3 — rotor element: when the blade-element theory gives no positive thrust
 ///   (`θe − λ_c/2 ≤ 0`, thrust set to zero), power and torque are the profile power
 ///   `ρA(ΩR)³σc_d0/8` and `P_0/Ω` (they were 0; docs/modules/dynamics.md §6).
-pub const PHYSICS_REVISION: u32 = 3;
+/// * 4 — scale body-velocity perturbations by airspeed to resolve transverse
+///   derivatives near axial flight. Use exact heading symmetry when
+///   gravity and wind have no horizontal components.
+pub const PHYSICS_REVISION: u32 = 4;
 
 pub use element::{ElementOutput, EvalContext, ForceElement, flags};
 pub use environment::{Environment, StandardEnvironment};
