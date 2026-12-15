@@ -14,7 +14,8 @@ and the glibc floor is measured from the binary's versioned symbol references.
 
 Outputs (in ``.tools/components-build/release/``, git-ignored):
 * ``<id>-<version>-r<rev>-<platform>.tar.xz``: ``bin/<id>``, ``COPYING``, ``COPYING.LIB``,
-  ``NOTICE.txt``.
+  ``NOTICE.txt`` and, where the definition names one (``build.build_record``), the recipe's
+  build record beside the binary, checked against the recipe (issue #246).
 * ``<id>-<version>-r<rev>-source.tar.xz``: the verified upstream tarball, the recipe files, these
   build scripts and ``BUILD.txt`` (corresponding source for the GPL binary, design §7).
 and a measured fragment ``packaging/components/built/<id>-<platform>.json`` (committed).
@@ -110,6 +111,57 @@ def _check_commit(commit: str, what: str = "--recipe-commit") -> str:
     if kind != "commit":
         raise SystemExit(f"{commit} is not a commit in this repository ({kind or 'unknown'})")
     return commit
+
+
+def checked_build_record(record: Path, recipe: Path, upstream: dict[str, Any], binary: str) -> str:
+    """The text of the build record ``record`` (written by the recipe beside the binary, e.g.
+    ``bin/xfoil-build.txt``; issue #246), checked against what this build used, so a payload
+    never claims a patch it was not built with: the solver adapter reads the record to decide
+    which patches the binary carries (``aeroforge.solvers.aero.xfoil.build_record``).
+
+    Every line is a ``#`` comment or ``KIND NAME SHA256``:
+    * ``tarball``: the upstream tarball, by the definition's file name and pinned SHA-256;
+    * ``driver`` and ``patch``: a file of the recipe's ``patches/`` tree, by its SHA-256
+      (``driver`` names it relative to ``patches/``, ``patch`` by its base name in
+      ``patches/<solver>/``), and every ``patches/<solver>/*.patch`` of the recipe is listed.
+    A comment naming an absolute path is refused: the record ships in the payload."""
+    if not record.is_file():
+        raise SystemExit(f"the recipe wrote no build record {record.name} beside {binary}")
+    text = record.read_text(encoding="utf-8")
+    solver = Path(binary).stem
+    tarball = upstream["url"].rsplit("/", 1)[-1]
+    seen_tarball = False
+    listed: set[str] = set()
+    for n, line in enumerate(text.splitlines(), 1):
+        where = f"{record.name} line {n}"
+        if line.startswith("#"):
+            if re.search(r"(^|\s)/", line):
+                raise SystemExit(f"{where} names an absolute path: {line!r}")
+            continue
+        parts = line.split()
+        if len(parts) != 3 or not re.fullmatch(r"[0-9a-f]{64}", parts[2]):
+            raise SystemExit(f"{where} is not 'KIND NAME SHA256': {line!r}")
+        kind, name, sha = parts
+        if kind == "tarball":
+            if (name, sha) != (tarball, upstream["sha256"]):
+                raise SystemExit(f"{where}: tarball {name} {sha} is not the pinned {tarball} {upstream['sha256']}")
+            seen_tarball = True
+            continue
+        if kind == "driver":
+            path = recipe / "patches" / name
+        elif kind == "patch":
+            path = recipe / "patches" / solver / name
+            listed.add(name)
+        else:
+            raise SystemExit(f"{where}: unknown kind {kind!r}")
+        if "/.." in f"/{name}" or not path.is_file() or file_sha256(path) != sha:
+            raise SystemExit(f"{where}: {name} {sha} is not a file of the recipe with that SHA-256")
+    if not seen_tarball:
+        raise SystemExit(f"{record.name} does not record the upstream tarball")
+    unlisted = sorted(p.name for p in (recipe / "patches" / solver).glob("*.patch") if p.name not in listed)
+    if unlisted:
+        raise SystemExit(f"{record.name} does not list the recipe's patches {unlisted}")
+    return text
 
 
 def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
@@ -300,6 +352,12 @@ def build(defn: dict[str, Any], args: argparse.Namespace, commit: str) -> None:
     (tree / "bin").mkdir()
     shutil.copy2(exe, tree / b["binary"])
     os.chmod(tree / b["binary"], 0o755)
+    if "build_record" in b:  # issue #246: the patches the binary carries, read by its adapter
+        rec = checked_build_record(work / "tools" / b["build_record"], recipe, defn["upstream"], b["binary"])
+        (tree / b["build_record"]).write_text(rec, encoding="utf-8")
+        facts["build_record"] = {
+            "file": b["build_record"], "sha256": file_sha256(tree / b["build_record"]),
+            "patches": {p[1]: p[2] for p in map(str.split, rec.splitlines()) if p and p[0] == "patch"}}
     for name, p in texts.items():
         (tree / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(p, tree / name)

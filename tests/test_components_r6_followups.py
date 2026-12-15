@@ -8,8 +8,8 @@
   the link's output (``out_sha256=``); the shipped binary is tied to that hash, so a binary
   overwritten after its checked link is refused.
 * **Pinned recipe commits** (#89): the definitions name the commits their fragments record
-  (AVL/XFOIL e649fd1, benchmarks 9732251), and a builder refuses a definition whose ref is
-  not a full commit id.
+  (AVL e649fd1, XFOIL fd7c630 from revision 2, benchmarks 9732251), and a builder refuses a
+  definition whose ref is not a full commit id.
 * **O5** (#54): a ``$ORIGIN/…`` audit module that names a bundled file passes (real ld.so expands
   ``$ORIGIN`` in audit lists, round-4 verification A4.2); an all-empty list loads nothing.
 * **O2** (#54): a conflict after part of a multi-component update says what was already updated.
@@ -39,7 +39,9 @@ import linkcheck  # noqa: E402
 from linkcheck import check_static_links  # noqa: E402
 
 WRAP = str(SC / "ccwrap")
-AVL_XFOIL_COMMIT = "e649fd1d9a608d879274c9e4d69fbdd44fd49c02"
+AVL_XFOIL_COMMIT = "e649fd1d9a608d879274c9e4d69fbdd44fd49c02"  # AVL; XFOIL revision 1
+#: XFOIL from revision 2 (#246): the recipe with patch 0002 and the build record
+XFOIL_COMMIT = "fd7c630bc5385be7a1570e69336ce7b32216877e"
 BENCHMARKS_COMMIT = "973225167b1d45da21efa911be285ea7820a3df0"
 needs_ld64 = pytest.mark.skipif(sys.platform != "darwin" or shutil.which("cc") is None,
                                 reason="real ld64 links need macOS with cc")
@@ -231,10 +233,10 @@ def _frag_commit(name: str) -> str:
 
 
 def test_definitions_pin_the_commits_their_fragments_record() -> None:
-    for cid in ("avl", "xfoil"):
-        assert _defn(cid)["build"]["recipe_ref"] == AVL_XFOIL_COMMIT
+    for cid, commit in (("avl", AVL_XFOIL_COMMIT), ("xfoil", XFOIL_COMMIT)):
+        assert _defn(cid)["build"]["recipe_ref"] == commit
         for plat in ("macos-aarch64", "linux-aarch64"):
-            assert _frag_commit(f"{cid}-{plat}.json") == AVL_XFOIL_COMMIT
+            assert _frag_commit(f"{cid}-{plat}.json") == commit
     assert _defn("aeroforge-benchmarks")["build"]["source_ref"] == BENCHMARKS_COMMIT
     assert _frag_commit("aeroforge-benchmarks-any.json") == BENCHMARKS_COMMIT
 
@@ -262,7 +264,7 @@ def test_benchmarks_dataset_0_2_0_ships_the_tp1538_case() -> None:
     assert d["build"]["required_licence_marker"] in lic["evidence"]
 
 
-@pytest.mark.parametrize("commit", [AVL_XFOIL_COMMIT, BENCHMARKS_COMMIT])
+@pytest.mark.parametrize("commit", [AVL_XFOIL_COMMIT, XFOIL_COMMIT, BENCHMARKS_COMMIT])
 def test_pinned_commits_are_on_this_branchs_history(commit: str) -> None:
     """Reachable from HEAD (main's history), so no branch move or gc can lose them."""
     assert subprocess.run(["git", "merge-base", "--is-ancestor", commit, "HEAD"], cwd=ROOT,
