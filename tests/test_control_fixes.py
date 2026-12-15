@@ -265,3 +265,18 @@ def test_are_residual_is_scale_invariant():
     P = lqr(m, Q, R).P
     c = 2.0**20
     assert are_residual(m, c * Q, c * R, c * P) == are_residual(m, Q, R, P)
+
+
+@pytest.mark.parametrize("discrete", [False, True])
+def test_refinement_rounding_scale_retains_cancelled_terms(discrete):
+    from aeroforge.control.lti import _residual_rounding
+
+    # Scalar system. W = B + N = 1 in both cases. For the discrete equation
+    # G = R + B² = 1 too. The inputs to these sums are much larger in case 2.
+    one = np.ones((1, 1))
+
+    def estimate(b):
+        r = 1 - b * b if discrete else 1
+        return _residual_rounding(one, b * one, one, r * one, one, (1 - b) * one, one, discrete)
+
+    assert estimate(2**16) > estimate(1)

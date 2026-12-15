@@ -696,6 +696,10 @@ try:
         if not np.all(np.isfinite(m.vertices)):
             bad = bad or "reference mesh vertices"
         out["nv"] = int(len(m.vertices))
+        # the bytes the result's meshes hold (their stored arrays): resident at the peak on
+        # any platform, so a peak growth below it is a broken measurement (#267)
+        out["mesh_bytes"] = out.get("mesh_bytes", 0) + sum(
+            v.nbytes for v in vars(m).values() if isinstance(v, np.ndarray))
     out.update({"outcome": "ok_nonfinite" if bad else "ok", "exc": "", "msg": bad, "volume": vol})
 except GeometryImportError as e:
     out.update({"outcome": "typed", "exc": type(e).__name__, "msg": str(e)[:240]})

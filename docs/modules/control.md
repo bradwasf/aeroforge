@@ -66,8 +66,12 @@ float TF→SS conversion) is a modelling error, outside this computation.
   `(2^−k₁, 2^k₂)` (Cauchy bounds). It splits geometrically at powers of two first, so roots
   spread over thousands of binades cost a logarithmic number of steps, and then bisects each
   octave dyadically (Vincent–Collins–Akritas). Roots are refined by exact bisection. **No crossing can be missed:** every
-  real root of the polynomial is isolated. `w = 0` and the Nyquist frequency are phase
-  crossings when `L` is finite, real and negative there, decided exactly. Boundary poles
+  real root of the polynomial is isolated. `w = 0`, the Nyquist frequency (discrete) and
+  `w = ∞` (continuous, where `L(∞) = D`) are phase crossings when `L` is finite, real and
+  negative there, decided exactly. At `w = ∞` the leading coefficient of the closed-loop
+  polynomial `den + g·num` vanishes at `g = −1/D`, where a closed-loop pole passes through
+  infinity, so `−1/D` is a gain margin (the eq. 2 loop of Seiler, Packard & Gahinet 2020 has
+  `gU = 2.11` there; python-control's `stability_margins` does not report it). Boundary poles
   (`Crossovers.axis_poles`) are excluded (Nyquist indentation).
 - **Brackets and margin intervals**.
   - Frequency brackets are `√x` of the isolating interval, rounded outwards. This is proven
@@ -203,10 +207,18 @@ power-of-two shifts, so it does not under- or overflow.
 
 The estimate is **not a bound**.
 
-**Remaining limit.** The computed adjoint and the correction are accurate in equilibrated
-units, not componentwise. A point where both are wrong componentwise (for example, `M` ill
-conditioned in those units) can still be missed, and `G` itself can be wrong there. The fix is
-componentwise refinement, a follow-up.
+**Componentwise check (issue #124).** Every solve of `M x = b` with finite data is checked
+for a componentwise (Oettli–Prager) backward error of at most `32 n u`, that is
+`|b − M x̂|ᵢ ≤ 32 n u (|b| + |M||x̂|)ᵢ` in box moduli. A column that fails is re-solved in units
+scaled by its current solution (`Dr M Dx z = Dr b` with `Dx = 2^e(x)` and each row scaled by
+its largest term; partial pivoting is normwise backward stable in those units, which is
+componentwise in the original ones when `Dx` matches `|x|`). At most two such steps are
+taken, each kept only where the backward error drops. A column that still fails is replaced
+by the exact solution of the binary64 data, correctly rounded (fraction-free Gauss–Jordan
+elimination over the Gaussian integers, Bareiss 1968 [BAREISS1968]), for `n ≤ 64` and within
+a 1 s budget per call. Beyond those limits the solver keeps the best floating-point
+candidate. Ill-conditioned systems can have a large forward error even when the residual
+passes this check. In such cases the estimate for `G` can also miss the error.
 
 The grid search of this path can miss a crossing, and the H∞ `upper` is a floating-point pencil
 result, so a sharp resonance can be missed. Every result of this path therefore carries the flag `unverified` (severity `error`, so
@@ -228,7 +240,8 @@ flag `peak_failed`, not raised.
   exception.
 - **Gain margin**: `1/|L(w_pc)|`; the phase crossover closest to 1 in log terms is reported
   (`< 1` ⇒ a gain *reduction* destabilises, typical of conditionally stable loops with
-  integrators). Exact ties go to the lowest frequency.
+  integrators). Exact ties go to the lowest frequency. `omega_pc = inf` is the `w = ∞`
+  crossing of a continuous loop with `D < 0`.
 - **Phase margin**: `180° + arg L(w_gc)` wrapped to (−180°, 180°]. The crossover with the
   smallest `|PM|` is reported. Crossovers whose `|PM|` is within `PM_TIE_DEG = 1e-9` of the
   smallest are ties, and go to the lowest frequency. A negative value means the
@@ -285,7 +298,12 @@ which is the Newton iteration of Kleinman (1968) [KLEINMAN1968] for the CARE and
 [HEWER1971] for the DARE. With `K` from the current `P` and `Ac = A − BK`, the correction
 solves `Acᵀ Δ + Δ Ac = −res` (continuous) or `Acᵀ Δ Ac − Δ = −res` (discrete), where `res` is
 the Riccati residual. That operator is the Fréchet derivative of the Riccati map. A step is
-accepted only while the backward error decreases (at most 4 steps). `K` and the closed-loop
+accepted only if the scaled residual decreases by more than the estimated rounding error of both
+computed residuals, for at most four steps. The estimate uses absolute factors before forming
+matrix products (Higham 2002 eq. 3.13) and includes the sensitivity of the gain solve to
+rounding in both inputs. It can stop before a useful correction on an ill-conditioned problem.
+The estimate cannot guarantee a smaller exact residual or forward error. The inverse
+Lyapunov operator can amplify rounding noise in the correction. `K` and the closed-loop
 poles are recomputed from the refined `P`. The cross term `N` is supported.
 `are_residual` is the **scaled residual**
 `‖Σ Tᵢ‖_F / Σ ‖Tᵢ‖_F` over the residual's terms (`AᵀP, PA, −(PB+N)R⁻¹(BᵀP+Nᵀ), Q`, or their

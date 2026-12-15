@@ -90,12 +90,18 @@ class Fakes:
 
     def wait_log(self, key: str, timeout: float = 30) -> dict[str, Any]:
         end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        while True:  # looked at least once, also with timeout=0
             for r in self.log():
                 if key in r:
                     return r
+            if time.monotonic() >= end:
+                break
             time.sleep(0.05)
-        raise AssertionError(f"no {key!r} in the fake agent log")
+        # what the fakes did get to, with their times: a turn ended before this step shows
+        raise AssertionError(f"no {key!r} in the fake agent log: " + json.dumps(
+            [{k: v for k, v in r.items() if k in ("pid", "t", "cli", "probe", "stdin",
+                                                  "mcp_ready", "exiting")} for r in self.log()],
+            default=str)[:2000])
 
 
 def make_assistant(svc: Any, fakes: Fakes, **kw: Any) -> Assistant:

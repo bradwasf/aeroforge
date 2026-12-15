@@ -842,7 +842,7 @@ on users' machines.
 
 | Script | Produces |
 |---|---|
-| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE] [--macos-min V] [--allow-floor-above-policy]` (default `--macos-min`: the policy's macOS floor) | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt, `NOTICES.json`, `licences/gcc/`), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source). Fails on an undeclared static library or an OS floor above the platform policy; `--allow-floor-above-policy` keeps such a payload for local tests only (`release_eligible: false`) |
+| `build_solver.py --solver xfoil\|avl [--recipe-ref REF] [--docker IMAGE] [--macos-min V] [--allow-floor-above-policy]` (default `--macos-min`: the policy's macOS floor) | payload `tar.xz` (binary, COPYING, COPYING.LIB, NOTICE.txt, `NOTICES.json`, `licences/gcc/` and, where the definition names one in `build.build_record`, the recipe's build record checked against the recipe: XFOIL `bin/xfoil-build.txt`, #246), the platform-independent source `tar.xz` (upstream tarball, recipe, these scripts, BUILD.txt) and the GNU-signature-checked GCC tarball (toolchain source). Fails on an undeclared static library or an OS floor above the platform policy; `--allow-floor-above-policy` keeps such a payload for local tests only (`release_eligible: false`) |
 | `build_wheelset.py --component neuralfoil [--allow-blocked] [--test-policy-ref REF --test-accept NAMES]` | `wheelset.tar` from `uv.lock`, licence verdict per wheel, excluded data removed |
 | `build_dataset.py [--component aeroforge-benchmarks] [--source-ref REF]` | dataset `tar.xz` with `LICENCE-EVIDENCE.json` (per-case source licence) |
 | `make_index.py --out DIR --version N [--expires DAYS] [--allow-blocked] [--test] [--urls github\|relative] [--keyset-version N]` | release directory: unsigned `index.json`, the artifacts it names and `release-plan.json` (§10.1); artifact URLs are GitHub release-asset URLs (default without `--test`) or names relative to the index (default with `--test`, for a local server); fragments with `release_eligible: false` are left out unless `--test` |
@@ -874,9 +874,9 @@ Coordination with other branches:
 - The XFOIL and AVL recipes are `scripts/build_xfoil.sh`, `scripts/build_avl.sh` and
   `patches/` on `feat/avl-xfoil`. `build_solver.py` takes them from a commit with `git archive`,
   so they are not duplicated. The default is the definition's `build.recipe_ref`, which must be a
-  full commit id (e649fd1, the commit the fragments record; it is on main's history), so a
-  branch that moves never changes what a build uses (issue #89). Moving to another recipe is a
-  definition edit and a rebuild. Their blob hashes are recorded in provenance.
+  full commit id (AVL e649fd1, XFOIL fd7c630 from revision 2: the commits the fragments
+  record; both are on main's history), so a branch that moves never changes what a build uses
+  (issue #89). Moving to another recipe is a definition edit and a rebuild. Their blob hashes are recorded in provenance.
 - The benchmark dataset is taken the same way, from `build.source_ref` (9732251 since 0.2.0;
   0.1.0 was built at 404d5b7).
 

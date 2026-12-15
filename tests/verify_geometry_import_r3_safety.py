@@ -128,10 +128,18 @@ def test_r3_b3_per_triangle_cost_claim_after_49(tmp_path):
     and was lowered to 250 B in PR #143: reading through file descriptors (the import read
     policy) shifted the allocator's layout so that this file's peak fell from ~110 MiB
     (331-335 B) to ~93 MiB (281-283 B), with the same mesh and the same result (measured four
-    times each, before and after). A cheaper import only makes the ceilings more conservative."""
+    times each, before and after). A cheaper import only makes the ceilings more conservative.
+
+    The floor is no longer a figure measured on macOS: on Windows the peak is the peak working
+    set (``PeakWorkingSetSize``), which the memory manager trims and the Windows heap lays out
+    differently, and Windows arm64 measured 244-246 B here (#267). It is now the bytes the
+    result's meshes hold, all written and so resident at the peak on every platform (28 B per
+    triangle here: int64 triangles and int32 components); a reading below it means the
+    measurement is broken. The ceiling, the documented claim, is unchanged."""
     row = _b3("tri_ubyte_1.0MB", tmp_path, 1500)
     assert row["outcome"] == "ok", row
-    assert 250 <= row["rss_mb"] * MB / row["tris"] <= 500, row
+    assert row["mesh_bytes"] >= 28 * row["tris"], row  # the result holds what it should
+    assert row["mesh_bytes"] <= row["rss_mb"] * MB <= 500 * row["tris"], row
 
 
 def test_r3_b3_stored_triangle_can_be_one_byte():

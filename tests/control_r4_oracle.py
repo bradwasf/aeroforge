@@ -525,6 +525,13 @@ class Oracle:
                 lv = fval(self.num, z) / dv
                 if lv < 0:
                     out["phase"].append({"w": w, "v": None, "gm": -1 / lv, "endpoint": True})
+        # continuous: w -> inf, L -> D (ratio of the leading coefficients); D < 0 is a phase
+        # crossing with GM -1/D
+        if not self.dt and len(trim(self.num)) == len(trim(self.den)):
+            lv = trim(self.num)[-1] / trim(self.den)[-1]
+            if lv < 0:
+                out["phase"].append({"w": math.inf, "v": None, "gm": -1 / lv,
+                                     "endpoint": True})
         out["gain"].sort(key=lambda e: e["w"])
         out["phase"].sort(key=lambda e: e["w"])
         return out
