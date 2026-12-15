@@ -92,11 +92,12 @@ class SpanLoadNode(AnalysisNode):
     """Spanwise lift distribution of one wing from a span-loading solver adapter (asb.vlm)."""
 
     type_id = "aero.span_load"
-    #: 3: AeroSandbox adapter v7 (#118: asb.vlm default camber_normals="collocation");
+    #: 4: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
+    #: 3: adapter v7 (#118: asb.vlm default camber_normals="collocation");
     #: 2: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning)
-    version = "3"
+    version = "4"
     #: what the AeroSandbox translation uses (rotors, gear and engines are ignored by it)
     reads = ("/meta", "/geometry/reference", "/geometry/wings", "/geometry/bodies", "/airfoils")
     produces = SpanLoadOutput

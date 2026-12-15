@@ -69,6 +69,16 @@ a graph that switches its `aero_lattice` or `aero_derivatives` adapter from `avl
 AeroSandbox adapter still passes them, so they are accepted, ignored and named in a warning.
 The same holds for the setting `convergence = False` (AVL's lattice study switched off).
 
+**Settings keys (#275).** The AeroSandbox 3-D adapters read the top-level settings
+`conditions`, `controls`, `control_surfaces`, `options`, `steps`, `derivatives`,
+`derivative_vars` and `convergence` (`asb3d.SETTINGS_KEYS`). Any other key is refused with
+`SolverInputError` naming it and the accepted keys. Before adapter v8 such a key was
+ignored, so an option placed at the top level (`{"camber_normals": "panel_mean"}` instead of
+`{"options": {"camber_normals": "panel_mean"}}`) ran the default without a word; the error
+now says when a refused key is a solver option. AVL's other settings `mach`, `strips` and
+`hinge_moments` (`asb3d.AVL_SETTINGS`) are accepted, ignored and named in a warning, as AVL's
+lattice options are.
+
 ### AeroBuildup (`asb.aerobuildup`)
 Workbook-style component buildup. Per wing section: geometric angle from the local velocity
 (freestream + rotation about the reference point), an empirical finite-wing reduction of the

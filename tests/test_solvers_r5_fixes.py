@@ -95,14 +95,14 @@ def test_copying_a_raw_output_leaves_the_fingerprint_unchanged():
     assert implementation_fingerprint(AsbVlmAdapter()) == fresh  # ... and is not hashed
 
 
-def test_adapter_version_is_7():
+def test_adapter_version_is_8():
     """Round 5: v3 (Q1–Q7); fix round 6: v4 (R5-6 stations, R5-1 core radius change outputs);
     #81: v5 (hinge-axis deflection changes swept-hinge control outputs for native input);
     #118: v6 (camber-discretisation estimate and flag, camber_normals option); v7 (asb.vlm
-    default camber_normals="collocation")."""
+    default camber_normals="collocation"); #275: v8 (unknown top-level settings refused)."""
     from aeroforge.solvers.aero._asb import ADAPTER_VERSION
 
-    assert ADAPTER_VERSION == 7
+    assert ADAPTER_VERSION == 8
 
 
 # ============================================================================ lean VLM

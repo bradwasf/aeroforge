@@ -217,11 +217,12 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
-    #: 5: AeroSandbox adapter v7 (#118: asb.vlm default camber_normals="collocation");
+    #: 6: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
+    #: 5: adapter v7 (#118: asb.vlm default camber_normals="collocation");
     #: 4: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 3 was #238, 2 #234
-    version = "5"
+    version = "6"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -393,11 +394,12 @@ class AeroDerivativesNode(AnalysisNode):
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
-    #: 4: AeroSandbox adapter v7 (#118: asb.vlm default camber_normals="collocation");
+    #: 5: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
+    #: 4: adapter v7 (#118: asb.vlm default camber_normals="collocation");
     #: 3: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 2 was #238
-    version = "4"
+    version = "5"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput

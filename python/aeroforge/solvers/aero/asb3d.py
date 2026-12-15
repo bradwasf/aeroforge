@@ -169,6 +169,15 @@ _EXTRA_OPTIONS = ("allow_uncored_overlap",)
 #: adapter still passes them; they are accepted, ignored and named in a warning instead of
 #: refused like any other unknown key.
 AVL_LATTICE_OPTIONS = ("nchord", "cspace", "nspan", "sspace", "nspan_by_surface", "vortex_core")
+#: The top-level settings keys the AeroSandbox adapters read (``translate``); any other key is
+#: refused, so a misplaced or misspelt setting no longer runs the default (#275).
+#: ``convergence`` is AVL's lattice-study switch, read here only to warn when it is False.
+SETTINGS_KEYS = ("conditions", "controls", "control_surfaces", "options", "steps", "derivatives",
+                 "derivative_vars", "convergence")
+#: AVL's other top-level settings (``avl.AvlAdapter.translate``). As for AVL_LATTICE_OPTIONS, a
+#: caller that switches its adapter from avl still passes them; they are accepted, ignored and
+#: named in a warning.
+AVL_SETTINGS = ("mach", "strips", "hinge_moments")
 
 
 class _AsbAdapterBase:
@@ -199,7 +208,9 @@ class _AsbAdapterBase:
         or Mach, ΔISA and fixed deflections from the model), ``controls`` ({role or canonical
         surface id: δ [rad]}), ``control_surfaces`` ({role: [AeroSandbox surface names]};
         derived automatically from a canonical model), ``derivatives`` (bool),
-        ``derivative_vars``, ``steps`` (dict), ``options`` (solver options).
+        ``derivative_vars``, ``steps`` (dict), ``options`` (solver options). Any other key is
+        refused (:data:`SETTINGS_KEYS`), except AVL's (``convergence``, :data:`AVL_SETTINGS`),
+        which are ignored with a warning.
         """
         try:
             import aerosandbox as asb
@@ -215,6 +226,17 @@ class _AsbAdapterBase:
             aircraft = model_view.get("aircraft")
             mref = model_view.get("moment_ref_struct")
         warnings: list[str] = []
+        unknown = sorted(str(k) for k in set(settings) - {*SETTINGS_KEYS, *AVL_SETTINGS})
+        if unknown:
+            opts = sorted(set(unknown) & {*self.default_options(), *_EXTRA_OPTIONS})
+            raise SolverInputError(
+                f"{self.manifest.id}: unknown setting(s) {unknown}; accepted: {sorted(SETTINGS_KEYS)}"
+                + (f" ({opts} {'is a solver option' if len(opts) == 1 else 'are solver options'}: "
+                   f"pass {'it' if len(opts) == 1 else 'them'} in settings['options'])" if opts else ""))
+        avl_settings = sorted(set(settings) & set(AVL_SETTINGS))
+        if avl_settings:
+            warnings.append(f"{self.manifest.id}: setting(s) {avl_settings} are AVL settings and "
+                            "do not apply here; ignored")
         tr_flags: list[ResultFlag] = []
         roles: dict[str, str] = {}
         translation_version: int | None = None

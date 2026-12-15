@@ -667,8 +667,9 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: ``camber_normals = "collocation"`` (by the pre-registered criterion in
 #: docs/modules/aero-adapters.md), falling back to "panel_mean" with a warning and flag where a
 #: section's camber slope is undefined; a NACA section mirrored about its chord line (a −y
-#: surface) takes the negated NACA mean line, as its +y image takes the mean line.
-ADAPTER_VERSION = 7
+#: surface) takes the negated NACA mean line, as its +y image takes the mean line; 8: #275 the
+#: 3-D adapters refuse unknown top-level settings keys (AVL's are ignored with a warning).
+ADAPTER_VERSION = 8
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
 #: an imported module, function or class) is added transitively (e.g.
