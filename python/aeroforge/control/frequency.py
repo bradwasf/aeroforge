@@ -395,8 +395,9 @@ def _unscaled_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
     inf semantics are main's); a non-finite ``X`` from finite data is not kept.
 
     The componentwise test uses the same shifted residual ``v`` row by row, against
-    ``(|R| + |M| |x|)_i 2^-top`` formed in the same units. It is decided only where that
-    denominator is at least ``2^-1000``, so that what underflowed in forming the row (below
+    ``(|R| + |M| |x|)_i 2^-top`` formed in the same units. It is decided only where the
+    shifted solution entries stay normal or zero and the denominator is at least
+    ``2^-1000``, so that what underflowed in forming the row (below
     ``n 2^-1074``) is negligible against it; other columns are left to
     :func:`_componentwise_accepted`.
     """
@@ -418,7 +419,8 @@ def _unscaled_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
         rmag = np.maximum(np.abs(Rs.real), np.abs(Rs.imag))
         xmag = np.maximum(np.abs(Xs.real), np.abs(Xs.imag))
         rex = np.where(rmag > 0, np.frexp(rmag)[1] - er[:, :, None], _NO_EXP)
-        xex = np.where(xmag > 0, np.frexp(xmag)[1] + ec[:, :, None], _NO_EXP)
+        xe = np.frexp(xmag)[1]
+        xex = np.where(xmag > 0, xe + ec[:, :, None], _NO_EXP)
         rtop, xtop = rex.max(axis=1), xex.max(axis=1)  # (k, m)
         top = np.maximum(rtop, xtop)
         top = np.where(top == _NO_EXP, 0, top)
@@ -435,7 +437,10 @@ def _unscaled_accepted(M: np.ndarray, R: np.ndarray, X: np.ndarray,
         small = np.abs(res).max(axis=1) <= _RESID_FACTOR * n * _U * scale
         den = _boxabs(Rt) + np.einsum("kij,kjm->kim", mag, _boxabs(Xt))
         num = _boxabs(v)
-        cw = np.all((den >= 2.0**-1000) & (num <= _CW_FACTOR * n * _U * den), axis=1)
+        # A large M_ij can amplify a term lost when shifting x_j before
+        # multiplication. Defer such columns to the row-scaled check.
+        safe_shift = (xmag == 0) | (xe - top >= -1021)
+        cw = np.all(safe_shift & (den >= 2.0**-1000) & (num <= _CW_FACTOR * n * _U * den), axis=1)
     return ~fin | (xfin & small), fin & xfin & cw
 
 
@@ -646,11 +651,12 @@ def _cw_omega(M: np.ndarray, R: np.ndarray, X: np.ndarray, mag: np.ndarray,
             P = np.where(P <= _NO_EXP, 0, P)
             exs = np.where(ex > _NO_EXP, ex, 0)
             xn = _shift(Xs, -exs)  # |xn|_box in [1/2, 1) or 0
-            T = (_shift(Ms[:, :, :, None], exs[:, None, :, :] - P[:, :, None, :])
-                 * xn[:, None, :, :])  # M_ij x_j 2^-P_i
-            T = np.where(pe > _NO_EXP, T, 0.0)  # M_ij or x_j zero (no inf * 0)
+            scaled = _shift(Ms[:, :, :, None], exs[:, None, :, :] - P[:, :, None, :])
+            scaled = np.where(pe > _NO_EXP, scaled, 0.0)  # no inf * 0
+            T = scaled * xn[:, None, :, :]  # M_ij x_j 2^-P_i
+            den = (_boxabs(scaled) * _boxabs(xn)[:, None, :, :]).sum(axis=2)
             bs = _shift(Rs, -P)
-            omega[sel] = ratio(_boxabs(bs - T.sum(axis=2)), _boxabs(bs) + _boxabs(T).sum(axis=2))
+            omega[sel] = ratio(_boxabs(bs - T.sum(axis=2)), _boxabs(bs) + den)
     return np.where(fin, omega, np.inf)
 
 

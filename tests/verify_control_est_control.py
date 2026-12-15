@@ -146,7 +146,15 @@ def test_seiler2020_example6_loop_one_over_s():
 
 
 def _close(a: float, b: float, rel: float, abs_: float = 0.0) -> bool:
-    return a == b or abs(a - b) <= max(rel * abs(b), abs_)
+    return a == b or (math.isfinite(a) and math.isfinite(b) and abs(a - b) <= max(rel * abs(b), abs_))
+
+
+def test_crossing_at_infinity_requires_an_infinite_frequency():
+    from control_r3_oracle import _near
+
+    for a, b in [(math.inf, 1.), (1., math.inf), (math.inf, -math.inf)]:
+        assert not _close(a, b, 1e-9) and not _near(a, b)
+    assert _close(math.inf, math.inf, 1e-9) and _near(math.inf, math.inf)
 
 
 @pytest.mark.parametrize("name", sorted(MARGINS))

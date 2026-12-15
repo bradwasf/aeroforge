@@ -510,6 +510,11 @@ FREQ_RTOL = 1e-9  # unflagged crossing frequency, relative (expectation X1)
 _SLACK = 1e-12    # relative slack when testing membership in an interval
 
 
+def _near(w: float, y: float) -> bool:
+    return w == y or (math.isfinite(w) and math.isfinite(y)
+                      and abs(w - y) <= FREQ_RTOL * max(w, 1e-300))
+
+
 def _inside(w: float, lo: float, hi: float) -> bool:
     if math.isinf(w):  # the w = inf endpoint (continuous loops, L(inf) = D < 0)
         return lo <= w <= hi
@@ -537,7 +542,7 @@ def compare(cr, ex: dict[str, list[dict]]) -> dict[str, list]:
                  if f["code"] == "crossing_unresolved"]
         exw = [c["w"] for c in ex[kind]]
         for w in exw:
-            near = any((w == y or abs(w - y) <= FREQ_RTOL * max(w, 1e-300)) for y in ws)
+            near = any(_near(w, y) for y in ws)
             inb = any(_inside(w, lo, hi) for lo, hi in bnds) and any(
                 _inside(w, lo, hi) for lo, hi in ill)
             if near or inb:
@@ -548,11 +553,11 @@ def compare(cr, ex: dict[str, list[dict]]) -> dict[str, list]:
                 out["silent"].append((kind, w))
         for y, (lo, hi) in zip(ws, bnds, strict=True):
             if not any(_inside(w, min(lo, y), max(hi, y)) for w in exw) and not any(
-                    (w == y or abs(w - y) <= FREQ_RTOL * max(w, 1e-300)) for w in exw):
+                    _near(w, y) for w in exw):
                 out["spurious"].append((kind, float(y)))
                 continue
             is_ill = any(_inside(y, lo2, hi2) for lo2, hi2 in ill)
-            if not is_ill and not any((w == y or abs(w - y) <= FREQ_RTOL * max(w, 1e-300)) for w in exw):
+            if not is_ill and not any(_near(w, y) for w in exw):
                 out["inaccurate"].append((kind, float(y)))
     return out
 

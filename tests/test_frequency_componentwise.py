@@ -127,3 +127,24 @@ def test_cw1_componentwise_accuracy(base: int, chunk: int) -> None:
             failures.append(k)
     assert asserted >= PER_CHUNK // 2, asserted
     assert not failures, failures[:10]
+
+
+def test_common_shift_must_not_erase_a_significant_product():
+    # The first row has residual -4 * 2^-221 and denominator 6 * 2^-221.
+    # A common shift accommodating the last row erases x[0] before multiplication.
+    M = np.array([[2.**478, 1, 0, 0], [2.**479, 0, 49, 0],
+                  [0, 2, 0, 0], [0, 0, 0, 1]], complex)[None]
+    b = np.array([2.**-221, 2.**-165, 2.**-220, 2.**400], complex)[None, :, None]
+    x = np.array([2.**-697, 2.**-221, 2.**-165 / 49, 2.**400], complex)[None, :, None]
+    mag = fr._boxabs(M)
+    _, accepted = fr._unscaled_accepted(M, b, x, mag)
+    assert not accepted.item()
+    assert fr._cw_omega(M, b, x, mag, np.array([True])).item() == 2 / 3
+
+
+def test_complex_box_ratio_is_independent_of_row_scaling():
+    # (1+i)^2 = 2i, while the product of the two box moduli is 1.
+    M = np.array([[[1 + 1j]]])
+    for scale in (1., 2.**600):
+        x = M * scale
+        assert fr._cw_omega(M, np.zeros_like(x), x, fr._boxabs(M), np.array([True])).item() == 2
