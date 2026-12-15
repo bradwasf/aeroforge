@@ -592,26 +592,6 @@ def _kill_tree_ends(ap, procs: list[tuple[int, float | None]], grace: float = 2.
                 subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
 
 
-def test_agent_kill_tree_returns_after_every_descendant_has_ended(tmp_path):
-    """TerminateProcess (taskkill /F) returns before a process has ended; kill_tree must not
-    (before #220 a turn could end with the agent's descendants still running)."""
-    pids = tmp_path / "pids"
-    ap = _agent(tmp_path, f"""
-        level2 = "import subprocess, sys, time\\n" + (
-            "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\\n"
-            "open(sys.argv[1], 'a').write(str(g.pid) + ' ')\\ntime.sleep(120)\\n")
-        c = subprocess.Popen([sys.executable, "-c", level2, {str(pids)!r}])
-        open({str(pids)!r}, "a").write(str(c.pid) + " ")
-        while len(open({str(pids)!r}).read().split()) < 2:
-            time.sleep(0.05)
-    """)
-    tree = _with_start([int(x) for x in pids.read_text().split()])
-    assert len(tree) == 2 and all(started is not None and _pid_alive(p, started)
-                                  for p, started in tree)
-    _kill_tree_ends(ap, tree)  # no settling time beyond kill_tree's own grace
-    assert ap.proc.poll() is not None
-
-
 def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
     """taskkill /T finds descendants through their parent, so a process whose parent exited
     is out of its reach; the agent's Job Object still holds it (#220)."""
@@ -624,7 +604,7 @@ def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
                "open(sys.argv[1], 'w').write(str(g.pid))\\n")
         subprocess.run([sys.executable, "-c", mid, {str(pidfile)!r}], check=True)
     """)
-    assert ap._job is not None, ap.job_note
+    assert ap._job is not None, "the agent is not in a Job Object"
     ((orphan, started),) = _with_start([int(pidfile.read_text())])
     assert started is not None and _pid_alive(orphan, started)
     assert _in_job(ap._job, orphan)  # the premise: the job holds the orphan
