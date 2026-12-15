@@ -51,7 +51,9 @@ from aeroforge.ai.providers import (
 )
 from aeroforge.ai.providers.custom import CustomDriver
 from aeroforge.ai.session import AgentSession, InvalidAgentConfigError, SessionRegistry
+from aeroforge.portable.winacl import create_private_file
 from aeroforge.project.authority import AGENT_CONTEXT_ENV
+from aeroforge.project.fsutil import retry_sharing
 from aeroforge.service.errors import InvalidRequestError, NotFoundError, ServiceError
 from aeroforge.service.tools import PREAMBLE
 
@@ -81,6 +83,15 @@ AGENT_DISCOVERY_ENV = "AEROFORGE_AGENT_DISCOVERY"
 AGENT_DISCOVERY_OFF_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
 AGENT_DISCOVERY_OFF_MESSAGE = (
     f"Agent CLI discovery is off ({AGENT_DISCOVERY_ENV}=off): no agent CLI is looked up.")
+
+
+def _remove_turn_dir(path: Path) -> None:
+    """Windows may briefly retain the working directory as the agent exits."""
+    try:
+        retry_sharing(lambda: shutil.rmtree(path))
+    except FileNotFoundError:
+        if path.exists():
+            raise
 
 
 def agent_discovery_off(environ: Mapping[str, str] | None = None) -> bool:
@@ -458,7 +469,9 @@ class Assistant:
                 os.chmod(private, 0o700)
                 token, revoke = self.bridge.register(sess.gateway)
                 bridge_file = private / "bridge.json"
-                fd = os.open(bridge_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                # owner-only: mode 0600, or on Windows an owner-only DACL (#215), which
+                # read_bridge_file checks in the MCP server process
+                fd = create_private_file(bridge_file)
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
                     json.dump({"url": self.bridge.url, "token": token}, fh)
                 turn = TurnContext(
@@ -523,7 +536,7 @@ class Assistant:
                     t = holder.get("turn")
                     steps: list[Any] = [revoke, t.kill_all if t is not None else None,
                                         sess.end_turn]
-                    steps[2:2] = [functools.partial(shutil.rmtree, d, ignore_errors=True)
+                    steps[2:2] = [functools.partial(_remove_turn_dir, d)
                                   for d in (work_dir, private) if d is not None]
                     for step in steps:
                         if step is None:
