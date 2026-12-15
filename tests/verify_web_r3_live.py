@@ -106,6 +106,98 @@ def req(port: int, method: str, target: str, headers: dict[str, str] | None = No
     return status, hdrs, rest
 
 
+class KeepAliveClient:
+    """Raw HTTP/1.1 requests over one persistent connection, reopened only when the server
+    closes it (``Connection: close`` in a response, or end of stream).
+
+    :func:`req` opens a connection per request, and each one it closes stays in TIME_WAIT for
+    a while, holding a port of the dynamic range (16,384 ports on the Windows runners). On
+    both Windows runners, a loop of new connections ran out of ports after about 16,000
+    requests: ``connect`` failed with WinError 10048. Neither the server nor the client
+    leaked a handle. In a suite shard, where other tests share the runner's ports, test_f12's
+    ~2,200 connections once ended with WinError 10055 (issue #268). The request bytes
+    are the same as :func:`req`'s except ``Connection: close``, so request targets are still
+    exactly what is written. ``opened`` counts the connections made."""
+
+    def __init__(self, port: int, timeout: float = 10.0):
+        self.port, self.timeout = port, timeout
+        self.opened = 0
+        self._s: socket.socket | None = None
+        self._buf = b""
+
+    def close(self) -> None:
+        if self._s is not None:
+            self._s.close()
+        self._s, self._buf = None, b""
+
+    def __enter__(self) -> KeepAliveClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _recv(self) -> bytes:
+        assert self._s is not None
+        c = self._s.recv(65536)
+        if not c:
+            raise ConnectionResetError("the server closed the connection")
+        return c
+
+    def request(self, method: str, target: str, headers: dict[str, str] | None = None,
+                body: bytes | None = None) -> tuple[int, dict[str, str], bytes]:
+        lines = [f"{method} {target} HTTP/1.1", f"Host: 127.0.0.1:{self.port}"]
+        lines += [f"{k}: {v}" for k, v in (headers or {}).items()]
+        if body is not None:
+            lines.append(f"Content-Length: {len(body)}")
+        data = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + (body or b"")
+        reused = self._s is not None
+        if self._s is None:
+            self._s = socket.create_connection(("127.0.0.1", self.port), timeout=self.timeout)
+            self.opened += 1
+        try:
+            self._s.sendall(data)
+            while b"\r\n\r\n" not in self._buf:
+                self._buf += self._recv()
+        except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            retry = reused and not self._buf
+            self.close()
+            if retry:  # an idle connection the server had already closed
+                return self.request(method, target, headers, body)
+            raise
+        head, _, self._buf = self._buf.partition(b"\r\n\r\n")
+        hl = head.decode("latin-1").split("\r\n")
+        status = int(hl[0].split(" ", 2)[1])
+        hdrs: dict[str, str] = {}
+        for ln in hl[1:]:
+            k, _, v = ln.partition(":")
+            hdrs[k.strip().lower()] = v.strip()
+        if "chunked" in hdrs.get("transfer-encoding", "").lower():
+            raise AssertionError(f"unexpected chunked response to {method} {target}")
+        n = 0 if method == "HEAD" or status in (204, 304) else int(hdrs["content-length"])
+        while len(self._buf) < n:
+            self._buf += self._recv()
+        out, self._buf = self._buf[:n], self._buf[n:]
+        if hdrs.get("connection", "").lower() == "close":
+            self.close()
+        return status, hdrs, out
+
+
+def test_keep_alive_does_not_retry_a_partial_response(monkeypatch):
+    from unittest.mock import Mock
+
+    conn = Mock()
+    conn.recv.side_effect = [b"HTTP/1.1 200 OK\r\n", b""]
+    reconnect = Mock(side_effect=AssertionError("retried a partial response"))
+    monkeypatch.setattr(socket, "create_connection", reconnect)
+    with KeepAliveClient(0) as client:
+        client._s = conn
+        with pytest.raises(ConnectionResetError):
+            client.request("GET", "/")
+        conn.close.assert_called_once()
+        reconnect.assert_not_called()
+
+
+
 class Server:
     """A live ``aeroforge-server``. ``stdout`` is a log file unless ``tty`` is set, in which
     case stdout and stderr are a pseudo-terminal (as under ``script`` or a terminal)."""
@@ -614,21 +706,25 @@ def test_f12_absolute_form_for_every_route_and_method(served, tmp_path):
              f"http://localhost:{served.port}{{}}"]
     bad = []
     n = 0
-    for p in paths:
-        p = p.replace("/projects/p", f"/projects/{pid}")
-        for form in forms:
-            target = form.format(p)
-            for m in METHODS:
-                body = b"{}" if m in ("POST", "PUT", "PATCH") else None
-                h = {"Content-Type": "application/json"} if body else {}
-                st, _, rb = req(served.port, m, target, h, body)
-                n += 1
-                public_ok = p in ("/api/health", "/openapi.json")
-                if not _no_data(served, rb) or (m != "OPTIONS" and st != 401
-                                                and not public_ok) or 200 <= st < 300:
-                    bad.append((m, target, st))
-    print(f"{n} absolute-form requests, {len(bad)} unexpected")
+    # one persistent connection for the ~2,200 requests, not one each (issue #268): what is
+    # checked is how each request target is handled, and that does not depend on the connection
+    with KeepAliveClient(served.port) as client:
+        for p in paths:
+            p = p.replace("/projects/p", f"/projects/{pid}")
+            for form in forms:
+                target = form.format(p)
+                for m in METHODS:
+                    body = b"{}" if m in ("POST", "PUT", "PATCH") else None
+                    h = {"Content-Type": "application/json"} if body else {}
+                    st, _, rb = client.request(m, target, h, body)
+                    n += 1
+                    public_ok = p in ("/api/health", "/openapi.json")
+                    if not _no_data(served, rb) or (m != "OPTIONS" and st != 401
+                                                    and not public_ok) or 200 <= st < 300:
+                        bad.append((m, target, st))
+    print(f"{n} absolute-form requests on {client.opened} connection(s), {len(bad)} unexpected")
     assert not bad, bad[:10]
+    assert client.opened <= 5, f"{client.opened} connections for {n} requests: keep-alive lost"
 
 
 TARGETS = [
