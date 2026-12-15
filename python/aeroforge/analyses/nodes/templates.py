@@ -98,7 +98,7 @@ def _airspeed(oc: dict[str, Any]) -> float | None:
 def fixed_wing_template(model: dict[str, Any]) -> list[dict[str, Any]]:
     """Full fixed-wing pipeline: geometry, mass, propulsion, aero sweep and drag polar, static
     and dynamic stability, 6-DOF simulation, envelope and mission (nodes whose inputs the model
-    lacks are left out)."""
+    lacks are left out). Each node owns its editable settings and input bindings."""
     geo = model.get("geometry") or {}
     wings = geo.get("wings") or {}
     nodes: list[dict[str, Any]] = []
@@ -116,7 +116,7 @@ def fixed_wing_template(model: dict[str, Any]) -> list[dict[str, Any]]:
     )
     if has_prop:
         nodes.append({"name": "propulsion", "type": "propulsion.table",
-                      "settings": {"altitude": PROP_ALTITUDES}})
+                      "settings": {"altitude": PROP_ALTITUDES.copy()}})
     cond = _condition(model)
     has_main = any(w.get("role") == "main_wing" for w in wings.values())
     if not (cond and has_main):
@@ -124,7 +124,7 @@ def fixed_wing_template(model: dict[str, Any]) -> list[dict[str, Any]]:
     oc = model["operating_conditions"][cond]
     nodes += [
         {"name": "aero", "type": "aero.sweep",
-         "settings": {"condition": cond, "alpha_deg": SWEEP_ALPHA_DEG},
+         "settings": {"condition": cond, "alpha_deg": SWEEP_ALPHA_DEG.copy()},
          "solver": "asb.aerobuildup"},
         {"name": "polar", "type": "performance.drag_polar", "inputs": {"aero_sweep": "aero"}},
     ]
@@ -133,15 +133,15 @@ def fixed_wing_template(model: dict[str, Any]) -> list[dict[str, Any]]:
         if has_tail:  # the wing's downwash at the tail needs the lattice (issue #174)
             nodes.append(
                 {"name": "aero_lattice", "type": "aero.sweep",
-                 "settings": {"condition": cond, "alpha_deg": LATTICE_ALPHA_DEG,
-                              "options": AVL_LATTICE},
+                 "settings": {"condition": cond, "alpha_deg": LATTICE_ALPHA_DEG.copy(),
+                              "options": AVL_LATTICE.copy()},
                  "solver": "avl"})
         nodes += [
             {"name": "static_stability", "type": "stability.static",
              "inputs": {"aero_sweep": "aero_lattice" if has_tail else "aero", "mass": "mass"}},
             {"name": "derivatives", "type": "aero.derivatives",
              "inputs": {"mass": "mass"}, "solver": "avl", "settings": {
-                 "condition": cond, "options": AVL_LATTICE}},
+                 "condition": cond, "options": AVL_LATTICE.copy()}},
         ]
     has_elevator = any(
         cs.get("kind") == "elevator"
@@ -152,8 +152,8 @@ def fixed_wing_template(model: dict[str, Any]) -> list[dict[str, Any]]:
         dyn_inputs = {"derivatives": "derivatives", "polar": "polar", "propulsion": "propulsion",
                       "mass": "mass"}
         nodes += [
-            {"name": "dynamics", "type": "stability.dynamic", "inputs": dyn_inputs},
-            {"name": "simulation", "type": "simulation.six_dof", "inputs": dyn_inputs},
+            {"name": "dynamics", "type": "stability.dynamic", "inputs": dyn_inputs.copy()},
+            {"name": "simulation", "type": "simulation.six_dof", "inputs": dyn_inputs.copy()},
         ]
     mtom = (model.get("mass") or {}).get("max_takeoff_mass")
     if has_prop and mtom:

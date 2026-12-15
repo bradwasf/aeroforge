@@ -3,9 +3,9 @@
 Both nodes run a solver adapter from :mod:`aeroforge.solvers` (resolved by the graph's solver
 resolver from the node's ``solver`` capability; ``NodeDefinition.solver`` picks the adapter)
 on an aerodynamic view of the canonical model. They add no physics of their own: every
-coefficient is the adapter's output. The derivative node's only computation is the linear
-two-equation trim of the adapter's own linear model (lift = weight, pitching moment = 0 about
-the CG), after which the adapter is run again at that point.
+coefficient is the adapter's output. The derivative node solves for lift equal
+to weight and zero pitching moment about the CG using the adapter's Jacobian. It can
+iterate to remove the nonlinear residual before the final discretisation study.
 
 The aerodynamic view holds ``/meta`` name and vehicle class, ``/geometry/reference``, the wings,
 the bodies (without their engine association, which no aero adapter uses) and the airfoils.
@@ -217,11 +217,12 @@ class AeroSweepNode(AnalysisNode):
     :class:`~aeroforge.analyses.nodes.aero.AeroSweepOutput` contract (role ``aero_sweep``)."""
 
     type_id = "aero.sweep"
+    #: 7: AVL translation v4, isolated fuselage pitch slope in the output.
     #: 6: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
     #: 4: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 3 was #238, 2 #234
-    version = "6"
+    version = "7"
     reads = AERO_READS
     produces = AeroSweepOutput
     solver = "aero_coefficients"
@@ -267,6 +268,7 @@ class AeroSweepNode(AnalysisNode):
             solver=f"{out.adapter_id} {out.solver_version or ''}".strip(),
             mach=cond.mach,
             reynolds=cond.reynolds_per_m * chord,
+            body_cm_alpha=out.settings.get("body_cm_alpha"),
             solver_warnings=[f"{out.adapter_id}: {w}" for w in out.warnings]
             + [f"{out.adapter_id} [{f.code}, {f.status}]: {f.message}" for f in out.flags],
         )
@@ -274,6 +276,9 @@ class AeroSweepNode(AnalysisNode):
 
 # ------------------------------------------------------------------------ aero.derivatives
 class DerivativeSettings(Frozen):
+    refine_trim: bool = False
+    """Iterate the local two-equation solve until both coefficient residuals are ≤1e-8.
+    Requires elevator derivatives. The default remains the single linear step."""
     condition: str
     """Operating condition id (airspeed, altitude)."""
     mass_case: str = "all_items"
@@ -334,7 +339,7 @@ class DerivativesOutput(Frozen):
     cl_required: ONE
     """Lift coefficient of 1 g level flight, m g / (q̄ S)."""
     alpha_trim: RAD
-    """α of the adapter's linear trim (lift = weight, C_m = 0 about the CG)."""
+    """α of the adapter's trim (lift = weight, C_m = 0 about the CG)."""
     elevator_trim: RAD | None
     """Elevator of that trim (None: no elevator in the model; then C_m is not trimmed)."""
     CL_trim: ONE
@@ -387,17 +392,40 @@ def _scalar(values: dict[str, Any], key: str) -> float | None:
         return float(v)
 
 
+# Algebraic residual target, four decades below AVL's 1e-4 lattice study
+# floor. This certifies only the equation solve at the selected mesh.
+_TRIM_TOL = 1e-8
+
+
+def _trim_increment(values: dict[str, Any], required: float) -> tuple[float, float]:
+    """Newton correction to α and elevator [rad] at fixed q and reference CG."""
+    keys = ("CL", "Cm", "CL_alpha", "Cm_alpha", "CL_delta_elevator", "Cm_delta_elevator")
+    row = [_scalar(values, key) for key in keys]
+    if any(x is None or not math.isfinite(x) for x in row):
+        raise ValueError("refining trim requires finite lift, moment and α/elevator derivatives")
+    cl, cm, cla, cma, cle, cme = (x for x in row if x is not None)
+    det = cla * cme - cle * cma
+    if not math.isfinite(det) or abs(det) < 1e-12 * max(1.0, abs(cla * cme), abs(cle * cma)):
+        raise ValueError("singular trim equations (CL_α Cm_δe − CL_δe Cm_α ≈ 0)")
+    da = ((required - cl) * cme + cle * cm) / det
+    de = (-cm * cla - cma * (required - cl)) / det
+    if not (math.isfinite(da) and math.isfinite(de)):
+        raise ValueError("nonfinite trim correction")
+    return da, de
+
+
 class AeroDerivativesNode(AnalysisNode):
     """Stability and control derivatives about the CG at the 1 g trim point of one operating
     condition, from an ``aero_derivatives`` adapter (AVL preferred: it has control
     derivatives and a discretisation study)."""
 
     type_id = "aero.derivatives"
+    #: 6: AVL translation v4, experimental section, flap and fuselage corrections.
     #: 5: AeroSandbox adapter v8 (#275: unknown top-level settings refused);
     #: 3: adapter v6 (#118: camber_normals option, camber-discretisation flag estimate,
     #: camber-definition flag, unknown solver options refused, AVL lattice options dropped
     #: with a warning); 2 was #238
-    version = "5"
+    version = "6"
     reads = AERO_READS
     needs = ("mass",)
     produces = DerivativesOutput
@@ -442,13 +470,26 @@ class AeroDerivativesNode(AnalysisNode):
         assert cl0 is not None and cm0 is not None and cla is not None and cma is not None
         # 2. trim of that linear model: CL = CL_req and Cm = 0 (2×2 linear solve)
         if cle is not None and cme is not None:
-            det = cla * cme - cle * cma
-            if abs(det) < 1e-12:
-                raise ValueError("singular trim equations (CL_α Cm_δe − CL_δe Cm_α ≈ 0)")
-            a_t = ((cl_req - cl0) * cme + cle * cm0) / det
-            de_t: float | None = (-cm0 * cla - cma * (cl_req - cl0)) / det
+            a_t, de_t = _trim_increment(base, cl_req)
+            if st.refine_trim:
+                # Re-linearize at the new point. Keep the expensive mesh
+                # study for the final state, which is checked independently.
+                for _ in range(4):
+                    trial = run_adapter(
+                        ctx, view, {"conditions": [fc(a_t)], "controls": {"elevator": de_t},
+                                    "derivatives": True, "convergence": False, **opts},
+                        report=False,
+                    ).values
+                    cl, cm = _scalar(trial, "CL"), _scalar(trial, "Cm")
+                    if (cl is not None and cm is not None
+                            and abs(cl - cl_req) <= _TRIM_TOL and abs(cm) <= _TRIM_TOL):
+                        break
+                    da, de_step = _trim_increment(trial, cl_req)
+                    a_t, de_t = a_t + da, de_t + de_step
             controls = {"elevator": de_t}
         else:
+            if st.refine_trim:
+                raise ValueError("refine_trim requires elevator derivatives")
             ctx.warn("no elevator: α trimmed for lift only, C_m about the CG left untrimmed")
             a_t, de_t, controls = (cl_req - cl0) / cla, None, {}
         # 3. derivatives at the trim point, with the adapter's discretisation study
@@ -470,6 +511,9 @@ class AeroDerivativesNode(AnalysisNode):
             raise ValueError(f"adapter {out.adapter_id} did not report {missing}")
         cl_t, cm_t = _scalar(v, "CL"), _scalar(v, "Cm")
         assert cl_t is not None and cm_t is not None
+        if st.refine_trim and not (abs(cl_t - cl_req) <= _TRIM_TOL and abs(cm_t) <= _TRIM_TOL):
+            raise ValueError(f"trim solve failed: CL residual {cl_t - cl_req:.6g}, "
+                             f"Cm {cm_t:.6g}, tolerance {_TRIM_TOL:g}")
         if abs(cl_t - cl_req) > 0.01 * abs(cl_req) or abs(cm_t) > 0.005:
             ctx.warn(
                 f"trim residual after the linear step: C_L {cl_t:.4f} vs required "

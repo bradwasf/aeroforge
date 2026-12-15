@@ -1,6 +1,6 @@
 # Module: `aeroforge.solvers.aero.avl` / `.xfoil` — AVL 3.52 and XFOIL 6.99 adapters
 
-Framework: [solvers.md](solvers.md).
+Framework: [solvers.md](solvers.md). See also [experimental AVL corrections](avl-corrections.md).
 
 | Adapter id | Program | Fidelity | Outputs |
 |---|---|---|---|
@@ -95,6 +95,10 @@ test that needs it is skipped with that reason.
   - `options` (lattice): `nchord` 12, `cspace` 1 (cosine), `nspan` 24, `sspace` 1,
     `nspan_by_surface`, `vortex_core` (`None` = AVL's defaults; or (VRCOREC, VRCOREW), written
     as AVL's `CORE` keyword, range-checked against AVL's own clamps 0–5 and 0–10, aoper.f).
+  - `options` also accepts [experimental corrections](avl-corrections.md) through
+    `claf_by_airfoil`, `sealed_plain_flaps`, `slender_body_pitch`, `join_partial_tails`
+    and the `trailing_leg_forces` sensitivity toggle. All default to off. The adapter
+    rejects unknown option keys and unresolved collocation points.
 
 AVL rejects unknown top-level settings with `SolverInputError` (#278). Put lattice
 parameters under `settings["options"]`, for example `{"options": {"nchord": 16}}`.
@@ -160,7 +164,8 @@ calling `build_aero_table` with AVL.
     characters.
 - 4-digit NACA sections use AVL's `NACA` keyword. 5-digit NACA sections and coordinate
   airfoils are written as `AFILE` files; 5-digit ordinates come from XFOIL's generator.
-- Bodies and rotors are not modelled (warning).
+- The lattice omits bodies and rotors. The optional isolated fuselage couple is
+  added to the normalized results after each solve.
 - Joined surfaces share a `COMPONENT` (see below).
 - Array limits of the build (`NVMAX` 5000 vortices, `NSMAX` 500 strips, `NFMAX` 100
   surfaces, `NDMAX` 30 controls; `src/ADIMEN.INC`) are checked before running.
@@ -256,7 +261,7 @@ calling `build_aero_table` with AVL.
   - AVL deflects by the right-hand rule about the hinge vector, which by default runs along
     the hinge line from the first to the second section. The trailing edge therefore moves
     along ĥ × x̂.
-  - The adapter computes that direction for every control panel and chooses `gain = ±1` so
+  - By default the adapter computes that direction for every control panel and chooses `gain = ±1` so
     that the AVL control variable *is* the AeroForge deflection in degrees
     (docs/conventions.md):
     - Right wing, hinge ≈ +ŷ: ŷ × x̂ = −ẑ, TE down → elevator, flap and aileron gain +1.
@@ -689,7 +694,7 @@ carries:
 
 ## Limitations
 - AVL is inviscid and linear: no stall, induced drag only (no profile drag polars declared).
-  Bodies are not modelled.
+  The optional body correction estimates only the isolated fuselage pitching moment.
 - XFOIL is 2-D and steady. The manifest's model-form bands cover only NACA 0012 at M 0.15
   and the Eppler 387 at the four TM-4062 blocks (above); other inputs are flagged
   `xfoil.outside_benchmark_regime`. Isolated convergence failures

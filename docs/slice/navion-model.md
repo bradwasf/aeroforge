@@ -71,6 +71,13 @@ the α sweep, the thrust-table altitude axis, the envelope search bound and the 
 They are listed in `python/aeroforge/analyses/nodes/templates.py` and visible in every node's
 settings.
 
+The [Navion example](../../examples/navion_slice.py) enables experimental AVL section
+slopes, sealed control response, a joined tail and an isolated fuselage pitching
+moment. It also refines the aerodynamic trim on the selected lattice.
+These settings use the same geometry and mass case. Run with `--baseline` for the
+unmodified template. See the [assumptions](../modules/avl-corrections.md) and
+[paired comparison](../../validation/reports/avl-corrections.md).
+
 ## What the model is not
 
 - It is not a type-certificated configuration. FAA TCDS A-782 was not obtained.

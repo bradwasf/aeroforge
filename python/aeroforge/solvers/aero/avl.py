@@ -32,7 +32,7 @@ Conventions (docs/conventions.md):
   (``avl_doc``: "+ deflection is + rotation about hinge vector by righthand rule"). With the
   default hinge vector (along the hinge line from the inboard to the outboard section) the
   trailing edge moves along ``ĥ × x̂``. For each canonical surface the adapter computes that
-  direction and sets AVL's ``gain = ±1`` so that the AVL control variable equals the AeroForge
+  direction and by default sets AVL's ``gain = ±1`` so that the AVL control variable equals the AeroForge
   deflection in degrees (elevator/flap TE down, right aileron TE down, rudder TE left). For a
   fin defined root→tip along +z, ``ẑ × x̂ = +ŷ`` (TE right), so the rudder gain is **−1**.
   ``SgnDup`` is +1 for symmetric and −1 for antisymmetric surfaces (``amake.f``: the duplicate
@@ -54,6 +54,7 @@ import re
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -120,7 +121,8 @@ SUPPORTED_VERSIONS: tuple[str, ...] = ("3.52",)
 #: linear-η incidence and camber by more than :data:`SECTION_INTERP_TOL_DEG` (#176, #204),
 #: blended mean lines formed from AVL's own reading of the end airfoils (GETCAM), and one
 #: ``AFILE`` per airfoil key even when keys shorten to the same file name (#208).
-TRANSLATION_VERSION = "3"
+#: Version 4 adds optional section slopes, plain flap effectiveness and fuselage pitch.
+TRANSLATION_VERSION = "4"
 
 #: AeroForge coefficient names derived from AVL (all dimensionless).
 COEFFS = ("CL", "CD", "CY", "Cl", "Cm", "Cn")
@@ -149,6 +151,31 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "vortex_core": None,
     "allow_uncored_overlap": False,
 }
+
+#: Experimental assumptions are separate from the mesh settings that an
+#: AeroSandbox adapter can drop with a warning when switching solvers.
+CORRECTION_DEFAULTS: dict[str, Any] = {
+    "claf_by_airfoil": {},
+    "sealed_plain_flaps": False,
+    "slender_body_pitch": False,
+    "join_partial_tails": False,
+    "trailing_leg_forces": False,
+}
+
+
+def _resolved_options(options: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Snapshot option values so editing a result cannot change the next deck."""
+    if options is not None and not isinstance(options, Mapping):
+        raise SolverInputError("AVL options must be a mapping")
+    values = {**DEFAULT_OPTIONS, **CORRECTION_DEFAULTS}
+    if options:
+        unknown = sorted(str(k) for k in options if k not in values)
+        if unknown:
+            raise SolverInputError(f"AVL: unknown option(s) {unknown}")
+        values.update(options)
+    # Both keyed options map ids to scalars. The core pair can be a list.
+    return {k: dict(v) if isinstance(v, Mapping) else copy(v) for k, v in values.items()}
+
 
 #: What ``<q>_num_err`` is: an indicator of the discretisation error, not a
 #: bound. Reported in ``settings["lattice_study"]["num_err_kind"]``. See
@@ -208,6 +235,7 @@ class AvlSection:
     #: Written by :func:`aircraft_to_avl` only to make AVL's spanwise interpolation follow the
     #: model (:data:`SECTION_INTERP_TOL_DEG`); not a model section or a control break.
     inserted: bool = False
+    claf: float = 1.0  # section lift slope / (2π per radian)
 
 
 @dataclass
@@ -235,7 +263,7 @@ class AvlGeometry:
     control_names: list[str] = field(default_factory=list)
     #: AVL control-variable name → canonical role (kind).
     control_roles: dict[str, str] = field(default_factory=dict)
-    #: AVL control-variable name → AVL gain sign (+1/−1) used on its sections.
+    #: Signed AVL gains, including the optional plain-flap effectiveness ratio.
     control_gain_sign: dict[str, float] = field(default_factory=dict)
     #: AVL control-variable name → canonical control key: surface id, or ``<id>:<channel>``
     #: for the channels of an elevon / ruddervator (same keys as the AeroSandbox adapters).
@@ -255,6 +283,8 @@ class AvlGeometry:
     ordinate_generator: dict[str, Any] | None = None
     #: Bodies of the model the deck leaves out (AVL models lifting surfaces only).
     ignored_bodies: list[str] = field(default_factory=list)
+    #: External, isolated fuselage contribution to Cm_alpha [1/rad], if requested.
+    body_cm_alpha: float | None = None
     #: Per surface: sections inserted for AVL's spanwise interpolation and the largest
     #: remaining deviation from the model (:func:`interpolation_deviation`), see
     #: :data:`SECTION_INTERP_TOL_DEG`.
@@ -291,6 +321,8 @@ class AvlGeometry:
                           f"{x:.12g} {y:.12g} {z:.12g} {sec.chord:.12g} {sec.ainc_deg:.12g}"]
                 kind, val = sec.airfoil
                 lines += (["NACA", val] if kind == "naca" else ["AFILE", val])
+                if sec.claf != 1.0:
+                    lines += ["CLAF", f"{sec.claf:.12g}"]
                 for c in sec.controls:
                     hx, hy, hz = c.hvec
                     lines += ["CONTROL",
@@ -436,6 +468,24 @@ SECTION_INTERP_TOL_DEG = 0.01
 #: Structured warning: the reported lattice has too few spanwise vortices between two deck
 #: sections to bring AVL's interpolation within :data:`SECTION_INTERP_TOL_DEG` of the model.
 FLAG_SECTION_INTERP = "avl.section_interpolation_above_tolerance"
+
+# Local slope error from deck interpolation alone should not exceed the
+# adapter's default relative tolerance on the lift derivative.
+CLAF_INTERP_TOL = CONVERGENCE_DEFAULTS["rel_tol"]
+
+
+def _claf_deviation(a: AvlSection, b: AvlSection) -> float:
+    """Exact maximum relative deviation from span-linear section CLAF."""
+    if a.claf == b.claf or a.chord == b.chord:
+        return 0.0
+    # With u = t/(1-t) for span fraction t, the relative error is
+    # |Δc Δf| / (c0 f0/u + c0 f1 + c1 f0 + u c1 f1). The denominator
+    # is minimal where the first and last terms are equal. Normalize
+    # chords to prevent overflow and make the length scale immaterial.
+    scale = max(a.chord, b.chord)
+    c0, c1 = a.chord / scale, b.chord / scale
+    denom = (math.sqrt(c0 * b.claf) + math.sqrt(c1 * a.claf)) ** 2
+    return abs((c0 - c1) * (a.claf - b.claf)) / denom
 
 
 def interpolation_deviation(c0: float, c1: float, a0: float, a1: float, slope_gap: float,
@@ -599,7 +649,8 @@ def _chord_points(sec: Any, y_sign: float = 1.0) -> np.ndarray:
 
 
 def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
-                        mirrored: Mapping[str, bool] | None = None) -> dict[str, int]:
+                        mirrored: Mapping[str, bool] | None = None, *,
+                        join_partial_tails: bool = False) -> dict[str, int]:
     """AVL COMPONENT index per wing: surfaces that join are grouped.
 
     avl_doc (COMPONENT keyword): surfaces of one physical component — "a wing SURFACE and a
@@ -610,6 +661,8 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
     halves of mirrored wings) lies within ``rel_tol`` × that chord of the other's surface
     (planar panels between consecutive sections, both halves). ``mirrored`` overrides
     ``wing.symmetric`` per wing id (the translation's :func:`mirroring` decision).
+    With ``join_partial_tails``, perpendicular horizontal and vertical tail ends
+    sharing a positive-length segment of their chords also form one component.
     """
     ids = list(wings)
     mir = {w: bool(wings[w].symmetric) for w in ids}
@@ -639,6 +692,23 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
                 out.append((_chord_points(sec, sgn), float(sec.chord)))
         return out
 
+    def shared_tail_edge(a: str, b: str) -> bool:
+        # Conservative extra rule for an orthogonal junction. Only exact
+        # common edges count. Never switch off the core across a gap or for
+        # coplanar surfaces touching at a corner.
+        if {wings[a].role, wings[b].role} != {"horizontal_tail", "vertical_tail"}:
+            return False
+        h, v = (a, b) if wings[a].role == "horizontal_tail" else (b, a)
+        if (len({s.leading_edge[2] for s in wings[h].sections}) != 1
+                or len({s.leading_edge[1] for s in wings[v].sections}) != 1):
+            return False
+        for he, _ in ends(h):
+            for ve, _ in ends(v):
+                if (np.array_equal(he[0, 1:], ve[0, 1:])
+                        and max(he[0, 0], ve[0, 0]) < min(he[2, 0], ve[2, 0])):
+                    return True
+        return False
+
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
             joined = False
@@ -653,7 +723,7 @@ def junction_components(wings: Mapping[str, Any], rel_tol: float = 1e-3,
                         break
                 if joined:
                     break
-            if joined:
+            if joined or (join_partial_tails and shared_tail_edge(a, b)):
                 parent[find(a)] = find(b)
     roots: dict[str, int] = {}
     return {w: roots.setdefault(find(w), len(roots) + 1) for w in ids}
@@ -1342,7 +1412,9 @@ def avl_lattice(srf: AvlSurface) -> AvlLattice:
             rle1, rle2, rle = ((1.0 - f) * lel + f * ler for f in (f1, f2, fc))
             ch1, ch2, chc = ((1.0 - f) * chl + f * chr_ for f in (f1, f2, fc))
             wstrip = abs(f2 - f1) * width
-            claf = (1.0 - fc) * (chl / chc) + fc * (chr_ / chc)
+            # amake.f MAKESURF: the same chord weighting as incidence.
+            claf = ((1.0 - fc) * (chl / chc) * _as_written(srf.sections[isec].claf)
+                    + fc * (chr_ / chc) * _as_written(srf.sections[isec + 1].claf))
             xpt, xvr, xcp = _avl_cspacer(nvc, cspace, claf)
             ex = np.array([1.0, 0.0, 0.0])
             rv1.append(rle1 + np.outer(xvr * ch1, ex))
@@ -1420,7 +1492,10 @@ def aircraft_to_avl(
         main-wing MAC quarter chord (warning).
     options : mapping, optional
         Lattice: ``nchord``, ``cspace``, ``nspan`` (strips per surface half), ``sspace``,
-        ``nspan_by_surface`` ({wing id: nspan}).
+        ``nspan_by_surface`` ({wing id: nspan}). Experimental corrections:
+        ``claf_by_airfoil`` (id → slope / 2π or "smooth_naca"), ``sealed_plain_flaps``
+        (R721 control gains), ``slender_body_pitch`` (R184 fuselage moment)
+        and ``join_partial_tails`` (common edges of orthogonal tails).
     mach : float
         Mach written to the file header (run cases set it again).
     xfoil_naca5 : callable, optional
@@ -1439,13 +1514,58 @@ def aircraft_to_avl(
         naca_thickness,
     )
     from aeroforge.model import derived
+    from aeroforge.solvers.aero.avl_corrections import (
+        flap_force_ratio,
+        fuselage_pitch_slope,
+        plain_flap_gain,
+        section_factors,
+    )
 
-    opts = {**DEFAULT_OPTIONS, **dict(options or {})}
+    opts = _resolved_options(options)
+    flap_model = opts["sealed_plain_flaps"]
+    if not isinstance(flap_model, bool) and not (
+        isinstance(flap_model, str) and flap_model == "section_force"
+    ):
+        raise SolverInputError("sealed_plain_flaps must be a boolean or 'section_force'")
+    for name in ("slender_body_pitch", "join_partial_tails", "trailing_leg_forces"):
+        if not isinstance(opts[name], bool):
+            raise SolverInputError(f"{name} must be a boolean")
+    factors = section_factors(aircraft, opts["claf_by_airfoil"])
     geo = aircraft.geometry
     warnings: list[str] = []
     flags: list[ResultFlag] = []
     if not geo.wings:
         raise SolverInputError("aircraft has no lifting surfaces (geometry.wings is empty)")
+    if factors:
+        # Check the factors after deck rounding, at the configured panel spacing.
+        # The spanwise interpolation is a convex combination, so its extrema
+        # are bounded by the supplied values and AVL's default of one.
+        try:
+            nvc = int(opts["nchord"])
+            cspace = float(f"{float(opts['cspace']):.6g}")
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise SolverInputError("CLAF requires a valid nchord and finite cspace") from exc
+        if not 1 <= nvc <= AVL_LIMITS["NVMAX"] or not math.isfinite(cspace):
+            raise SolverInputError("CLAF requires a valid nchord and finite cspace")
+        for factor in sorted({min(factors.values()), max(factors.values())}):
+            claf = _as_written(factor)
+            xpt, xvr, xcp = _avl_cspacer(nvc, cspace, claf)
+            if claf >= 1.5 or not np.all((xvr < xcp) & (xcp < xpt[1:])):
+                raise SolverInputError(
+                    f"CLAF {factor!r} is too close to a panel limit at deck precision; "
+                    "choose a factor farther inside (0, 1.5)")
+        warnings.append("experimental section lift slopes (CLAF) resolved per airfoil; "
+                        "fixed across Reynolds number, ideal model-form bounds do not apply")
+    if opts["trailing_leg_forces"]:
+        warnings.append("AVL trailing-leg forces enabled for sensitivity analysis, "
+                        "affecting roll due to sideslip and potentially spiral stability")
+    if flap_model == "section_force":
+        warnings.append("R721 NACA 0009 control normal-force response applied to all "
+                        "sealed controls, an approximation for other airfoils")
+    if flap_model:
+        warnings.append("experimental NACA R721 sealed plain-flap effectiveness, small angles; "
+                        "hinge outputs are generalised loads for the scaled control, "
+                        "not physical hinge loads")
     mains = [w for w in geo.wings.values() if w.role == "main_wing"]
     if geo.reference is not None:
         S, b, c = geo.reference.area, geo.reference.span, geo.reference.chord
@@ -1567,7 +1687,8 @@ def aircraft_to_avl(
     control_ids: dict[str, str] = {}
     by_surface = dict(opts.get("nspan_by_surface") or {})
     mirrored = {wid: mirroring(wid, wing, warnings, flags) for wid, wing in geo.wings.items()}
-    comps = junction_components(geo.wings, mirrored=mirrored)
+    comps = junction_components(geo.wings, mirrored=mirrored,
+                                join_partial_tails=opts["join_partial_tails"])
     for wid, wing in geo.wings.items():
         comp = comps[wid]
         mir = mirrored[wid]
@@ -1602,7 +1723,8 @@ def aircraft_to_avl(
                                     f"{a.airfoil!r} and {bb.airfoil!r} uses {near!r}: the "
                                     f"blended mean line could not be formed ({exc})")
             return AvlSection(le=tuple(float(v) for v in le), chord=float(chord),  # type: ignore[arg-type]
-                              ainc_deg=math.degrees(twist), airfoil=af)
+                              ainc_deg=math.degrees(twist), airfoil=af,
+                              claf=(1 - t) * factors.get(a.airfoil, 1.0) + t * factors.get(bb.airfoil, 1.0))
 
         # Section order: AVL's strip
         # normal is x̂ × ŝ with ŝ from one section to the next (amake.f ENSY/ENSZ), and it
@@ -1633,7 +1755,10 @@ def aircraft_to_avl(
         for k, s0 in enumerate(base):
             avl_secs.append(s0)
             sec_eta.append(base_eta[k])
-            if k + 1 < len(base) and deviation(s0, base[k + 1]) > tol_rad:
+            if k + 1 < len(base) and (
+                deviation(s0, base[k + 1]) > tol_rad
+                or _claf_deviation(s0, base[k + 1]) > CLAF_INTERP_TOL
+            ):
                 n0, n1 = float(nodes[loc[k]]), float(nodes[loc[k + 1]])
                 for jn in range(loc[k] + 1, loc[k + 1]):
                     v = u[k] + (float(nodes[jn]) - n0) * (u[k + 1] - u[k]) / (n1 - n0)
@@ -1646,6 +1771,14 @@ def aircraft_to_avl(
         interp[wid] = {"inserted": sum(s.inserted for s in avl_secs), "nspan": nvs,
                        "max_deviation_deg": math.degrees(worst),
                        "tol_deg": SECTION_INTERP_TOL_DEG}
+        if factors:
+            gap = max(_claf_deviation(a_, b_) for a_, b_ in itertools.pairwise(avl_secs))
+            interp[wid].update(max_claf_relative=gap, claf_relative_tol=CLAF_INTERP_TOL)
+            if gap > CLAF_INTERP_TOL:
+                msg = (f"{wid}: AVL chord weighting changes section CLAF by up to {gap:.3%}, "
+                       f"above {CLAF_INTERP_TOL:.3%} at nspan {nvs}. Increase nspan.")
+                warnings.append(msg)
+                flags.append(ResultFlag(FLAG_SECTION_INTERP, msg, (), status="warning"))
         # controls: declared on every section whose eta lies in [eta_start, eta_end], one AVL
         # control variable per channel, each with its own parity (ruddervator = elevator +
         # rudder, elevon = elevator + aileron)
@@ -1660,6 +1793,9 @@ def aircraft_to_avl(
             if len(idx) < 2:  # pragma: no cover - cuts include both ends by construction
                 raise SolverInputError(f"{wid}.{cid}: control spans fewer than two sections")
             xh = 1.0 - float(cs.chord_fraction)
+            scale = plain_flap_gain(cs.chord_fraction) if flap_model else 1.0
+            if flap_model == "section_force":
+                scale *= flap_force_ratio([avl_secs[i] for i in idx if not avl_secs[i].inserted])
             for ch in channels:
                 sgn_dup = _channel_parity(wid, cid, cs, ch, len(channels), mir, warnings)
                 signs = []
@@ -1692,9 +1828,9 @@ def aircraft_to_avl(
                 control_names.append(name)
                 control_roles[name] = ch
                 control_ids[name] = cid if len(channels) == 1 else f"{cid}:{ch}"
-                gain_sign[name] = signs[0]
+                gain_sign[name] = float(f"{signs[0] * scale:.6g}")  # as written to CONTROL
                 for i in idx:
-                    avl_secs[i].controls.append(AvlControl(name=name, gain=signs[0], xhinge=xh,
+                    avl_secs[i].controls.append(AvlControl(name=name, gain=gain_sign[name], xhinge=xh,
                                                             sgn_dup=sgn_dup))
         if not mir:
             for cid, cs in wing.control_surfaces.items():
@@ -1728,7 +1864,13 @@ def aircraft_to_avl(
         same, worst, tol = lattices_coincide(by_id[ov.a], by_id[ov.b])
         uncored.append({"a": ov.a, "b": ov.b, "distance": ov.distance, "coincide": same,
                         "mismatch": worst, "tol": tol})
-    if geo.bodies:
+    body_slope = None
+    if opts["slender_body_pitch"]:
+        body_slope = fuselage_pitch_slope(aircraft, S, c)
+        warnings.append(f"experimental isolated slender fuselage Cm_alpha {body_slope:.6g}/rad "
+                        "added after AVL; small angles, straight axis, no body lift, yaw, "
+                        "rate or interference terms; AVL's own Xnp excludes this contribution")
+    elif geo.bodies:
         warnings.append(f"bodies {sorted(geo.bodies)} not modelled (lifting surfaces only)")
     if geo.rotors:
         warnings.append(f"rotors {sorted(geo.rotors)} ignored (no slipstream/rotor model)")
@@ -1747,7 +1889,8 @@ def aircraft_to_avl(
                        control_ids=control_ids, warnings=warnings, flags=flags,
                        vortex_core=core, uncored_overlaps=uncored,
                        ordinate_generator=_generator_identity(gen_used[0]) if gen_used else None,
-                       section_interp=interp, ignored_bodies=sorted(geo.bodies))
+                       section_interp=interp, body_cm_alpha=body_slope,
+                       ignored_bodies=sorted(geo.bodies) if body_slope is None else [])
 
 
 def _generator_identity(gen: Any) -> dict[str, Any] | None:
@@ -2226,6 +2369,10 @@ def benchmark_point(case: AvlCase) -> tuple[dict[str, np.ndarray] | None, str]:
     sections as AVL reads them, Reynolds and Mach numbers, α, lattice), or None and the reason
     the case is not an isolated straight-tapered wing (:data:`_ISOLATED`)."""
     g = case.geometry
+    if (case.options.get("trailing_leg_forces") or g.body_cm_alpha is not None
+            or any(abs(v) != 1 for v in g.control_gain_sign.values())
+            or any(sec.claf != 1.0 for s in g.surfaces for sec in s.sections)):
+        return None, "experimental corrections outside the baseline AVL comparison"
     if g.ignored_bodies:
         return None, f"bodies {g.ignored_bodies} are not modelled"
     if len(g.surfaces) != 1:
@@ -2433,7 +2580,7 @@ class AvlAdapter:
         conventions=(
             "geometry axes = structural (x aft, y right, z up); AVL 'standard' output axes "
             "(X fwd, Y right, Z down) = AeroForge body FRD; rates body-axis (OPER option R "
-            "toggled); controls declared with gain ±1 so AVL control variable = AeroForge "
+            "toggled); default control gain ±1, optional R721 scaling; AVL control variable = AeroForge "
             "deflection in degrees (docs/conventions.md signs); converted to radians"),
         valid_domain=_DOMAIN,
         fidelity=Fidelity.POTENTIAL_FLOW,
@@ -2443,7 +2590,8 @@ class AvlAdapter:
             "inviscid, linear: no stall, CD is induced drag only (no CDCL/CDp declared)",
             "control deflections and section incidence act by tilting panel normals "
             "(small-angle model); the lattice is not displaced",
-            "bodies (fuselages) not modelled; rotors/propeller slipstream ignored",
+            "no body in lattice; optional isolated pitch moment only; slipstream ignored",
+            "section slopes, sealed flap effectiveness and fuselage pitch are experimental",
             "Prandtl-Glauert compressibility only",
             "NACA 5-digit sections need XFOIL to generate ordinates (AVL NACA is 4-digit)",
             "quasi-steady: no alpha-dot derivatives",
@@ -2471,12 +2619,13 @@ class AvlAdapter:
         ``operating_condition`` names, as for the AeroSandbox adapters), ``mach`` (optional
         scalar/list overriding Mach from V and the ISA speed of sound), ``controls`` ({role or
         surface id: δ [rad]}), ``derivatives`` (bool), ``derivative_vars``, ``strips`` (bool,
-        default True), ``hinge_moments`` (bool, default True), ``options`` (lattice).
+        default True), ``hinge_moments`` (bool, default True), ``options`` (lattice and
+        experimental corrections, see :func:`aircraft_to_avl`).
         """
         check_settings_keys(self.manifest.id, settings, (
             "conditions", "mach", "controls", "derivatives", "derivative_vars",
             "strips", "hinge_moments", "convergence", "options",
-        ), options=DEFAULT_OPTIONS)
+        ), options=DEFAULT_OPTIONS.keys() | CORRECTION_DEFAULTS.keys())
         from aeroforge.model import Aircraft
         from aeroforge.solvers.aero.asb3d import _conditions
 
@@ -2495,7 +2644,7 @@ class AvlAdapter:
         if not conds_in:
             raise SolverInputError("settings['conditions'] must list at least one flight condition")
         conds, op_defl = _conditions(conds_in, aircraft)
-        options = {**DEFAULT_OPTIONS, **dict(settings.get("options", {}))}
+        options = _resolved_options(settings.get("options"))
         n5 = None
         if any(af.naca is not None and len(af.naca) == 5 for af in aircraft.airfoils.values()):
             from aeroforge.solvers.aero.xfoil import naca_coordinates
@@ -2565,7 +2714,7 @@ class AvlAdapter:
             if mach_in is None:
                 mach[i] = fc.velocity / a
             q[i] = 0.5 * rho * fc.velocity**2
-        if np.any(mach < 0) or np.any(mach >= 0.999):
+        if not np.all(np.isfinite(mach)) or np.any(mach < 0) or np.any(mach >= 0.999):
             raise SolverInputError("AVL accepts 0 <= Mach < 0.999")
 
         # controls: keys are roles (all surfaces of that kind) or surface ids
@@ -2603,7 +2752,11 @@ class AvlAdapter:
     def command_script(case: AvlCase) -> str:
         """AVL keystroke script: graphics off, load, body-axis rates, one block per condition."""
         g = case.geometry
-        cmd = ["plop", "g", "", "load model.avl", "oper", "o", "r", "", "mrf"]
+        cmd = ["plop", "g", "", "load model.avl", "oper", "o", "r"]
+        # 3.52 avl.f sets LTRFORCE false. OPER/O/T toggles it in aoper.f.
+        if case.options.get("trailing_leg_forces"):
+            cmd.append("t")
+        cmd += ["", "mrf"]
         # Changing Mach makes AVL rebuild and refactor the influence matrices (avl_doc), so the
         # conditions are visited in Mach order and MN is sent only when the value changes;
         # output files keep the caller's condition index.
@@ -2758,10 +2911,11 @@ class AvlAdapter:
                                                    case.version, TRANSLATION_VERSION,
                                                    g.ordinate_generator),
                 "lattice_study": study_info,
-                "options": {k: v for k, v in case.options.items()},
+                "options": _resolved_options(case.options),
                 "controls_rad": {k: v for k, v in case.controls.items()},
                 "control_keys": {k: list(v) for k, v in case.control_keys.items()},
                 "avl_control_gain": dict(g.control_gain_sign),
+                "body_cm_alpha": g.body_cm_alpha,
                 "control_gains_deg_per_rad": {
                     k: 180.0 / math.pi for k in case.control_keys},
                 "reference": {"S": ref.S, "b": ref.b, "cbar": ref.cbar,
@@ -3282,7 +3436,11 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
         "CY_trefftz": float(ft["CYff"]), "span_efficiency": float(ft["e"]),
     }
     g = case.geometry
+    # The lattice sanity bounds use lifting-surface areas and arms alone.
+    # Check raw AVL moments before the external couple can mask or cause a violation.
     _check_coefficient_bounds(out, g)
+    if g.body_cm_alpha is not None:
+        out["Cm"] += 0.5 * g.body_cm_alpha * math.sin(2 * a)
     role_names = case.control_keys
     if "sb" in rec:
         sb = parse_mrf_values(rec["sb"])
@@ -3323,7 +3481,10 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
         # round-off (a model with no surface that lifts with alpha, e.g. a fin alone). Both
         # neutral points are then NaN, and normalize() flags them avl.neutral_point_undefined.
         defined = abs(cn_a) > CN_ALPHA_MIN
-        out["x_np_struct"] = (float(ref.moment_ref_struct[0] - out["Cm_alpha"] * ref.cbar / cn_a)
+        cm_alpha = out["Cm_alpha"]
+        if g.body_cm_alpha is not None:
+            cm_alpha += g.body_cm_alpha * math.cos(2 * a)
+        out["x_np_struct"] = (float(ref.moment_ref_struct[0] - cm_alpha * ref.cbar / cn_a)
                               if defined else math.nan)
         # condition number of the sum CN_alpha (normalize() flags it above NP_COND_MAX)
         terms = (out["CL_alpha"] * ca, out["CL"] * sa, out["CD_alpha"] * sa, out["CD"] * ca)
@@ -3360,6 +3521,7 @@ def _normalize_one(rec: Mapping[str, str], fc: FlightCondition, case: AvlCase,
                 out[f"Cm_delta_{key}"] = float(per_ctrl["Cm"][idx].sum())
                 out[f"Cn_delta_{key}"] = float(per_ctrl["Cn"][idx].sum())
         _check_derivative_bounds(out, g)
+        out["Cm_alpha"] = cm_alpha
     if "hm" in rec:
         hm = parse_mrf_hinge(rec["hm"])
         for name in g.control_names:

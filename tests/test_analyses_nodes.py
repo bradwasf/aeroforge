@@ -412,7 +412,7 @@ def test_aero_sweep_passes_the_study_opt_out_to_the_adapter(monkeypatch, setting
         seen.update(adapter_settings)
         n = len(adapter_settings["conditions"])
         return SimpleNamespace(values={"CL": [0.1] * n, "CD": [0.01] * n, "Cm": [0.0] * n},
-                               adapter_id="avl", solver_version="3.52", warnings=[], flags=[])
+                               adapter_id="avl", solver_version="3.52", warnings=[], flags=[], settings={})
 
     monkeypatch.setattr(m, "run_adapter", run_adapter)
     monkeypatch.setattr(m, "aero_view", lambda ctx: object())

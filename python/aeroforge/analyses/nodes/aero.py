@@ -32,6 +32,8 @@ class AeroSweepOutput(Frozen):
     """Freestream Mach number of the sweep, if the upstream node states it."""
     reynolds: Annotated[float, Q("1")] | None = None
     """Reynolds number of the sweep based on ``mac``, if the upstream node states it."""
+    body_cm_alpha: Annotated[float, Q("1/rad")] | None = None
+    """Isolated fuselage pitch slope included in the sweep, if estimated separately."""
     solver_warnings: list[str] = Field(default_factory=list)
     """The solver adapter's warnings and flags for this sweep (e.g. an unconverged lattice), so
     that consumers can pass them on; empty if the upstream node states none."""
