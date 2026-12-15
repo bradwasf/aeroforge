@@ -9,14 +9,18 @@ import { useResults } from '../api/hooks';
 import type { Quantity } from '../api/types';
 import { ErrorBanner, Loading, Provenance, Unavailable, useDisplayUnit } from '../components/bits';
 import { prettyUnit } from '../lib/format';
-import { resolvedTheme, themeStore } from '../lib/theme';
+import { themeStore } from '../lib/theme';
 import { useStore } from '../lib/store';
 import { fromSi } from '../lib/units';
 import { useApp } from '../state/app';
 
 type ArrayQ = Quantity & { value: number[] };
 
-const SERIES_COLORS = ['#2f62d0', '#c4561d', '#1d7a46', '#8a3fb0', '#a17a00', '#0f7f8f'];
+/** A colour token's current value (tokens.css), read when the chart is (re)built for a theme. */
+function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+const SERIES = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6'];
 
 function conv(v: number[], disp: string): number[] {
   try {
@@ -34,9 +38,11 @@ function Chart({ x, ys, node }: { x: ArrayQ; ys: ArrayQ[]; node: string }) {
   useEffect(() => {
     const el = host.current;
     if (!el || ys.length === 0) return;
-    const dark = resolvedTheme(theme) === 'dark';
-    const axisStroke = dark ? '#8d94a0' : '#3b414b';
-    const grid = { stroke: dark ? '#2a2e36' : '#e4e6eb', width: 1 };
+    // the theme store applies [data-theme] to <html> before React re-renders, so the tokens
+    // read here are the new theme's (the effect re-runs on `theme`)
+    const axisStroke = token('--fg-2');
+    const grid = { stroke: token('--line'), width: 1 };
+    const seriesColors = SERIES.map(token);
     // sort by x so lines are drawn monotonically (values unchanged)
     const order = x.value.map((_, i) => i).sort((a, b) => (x.value[a] as number) - (x.value[b] as number));
     const xs = conv(order.map((i) => x.value[i] as number), xd);
@@ -47,12 +53,12 @@ function Chart({ x, ys, node }: { x: ArrayQ; ys: ArrayQ[]; node: string }) {
       title: `${node}`,
       scales: { x: { time: false } },
       axes: [
-        { label: `${x.path.replace(/^\//, '')} [${prettyUnit(xd) || '1'}]`, stroke: axisStroke, grid, ticks: grid, font: '11px ui-monospace, monospace', labelFont: '11px ui-sans-serif, system-ui' },
-        { label: `${ys.map((y) => y.path.replace(/^\//, '')).join(', ')} [${prettyUnit(yd) || '1'}]`, stroke: axisStroke, grid, ticks: grid, font: '11px ui-monospace, monospace', labelFont: '11px ui-sans-serif, system-ui', size: 60 },
+        { label: `${x.path.replace(/^\//, '')} [${prettyUnit(xd) || '1'}]`, stroke: axisStroke, grid, ticks: grid, font: '11px ui-monospace, monospace', labelFont: '500 12px ui-sans-serif, system-ui' },
+        { label: `${ys.map((y) => y.path.replace(/^\//, '')).join(', ')} [${prettyUnit(yd) || '1'}]`, stroke: axisStroke, grid, ticks: grid, font: '11px ui-monospace, monospace', labelFont: '500 12px ui-sans-serif, system-ui', size: 60 },
       ],
       series: [
         { label: x.path },
-        ...ys.map((y, i) => ({ label: `${y.path} [${prettyUnit(yd) || '1'}]`, stroke: SERIES_COLORS[i % SERIES_COLORS.length], width: 1.5, points: { show: true, size: 4 } })),
+        ...ys.map((y, i) => ({ label: `${y.path} [${prettyUnit(yd) || '1'}]`, stroke: seriesColors[i % seriesColors.length], width: 2, points: { show: true, size: 4 } })),
       ],
       legend: { show: true },
     };

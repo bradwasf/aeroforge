@@ -543,7 +543,8 @@ function SectionFields({ section, fields, ctx }: { section: SectionDesc; fields:
 function LockBadge({ small = false }: { small?: boolean }) {
   return (
     <span className={small ? 'settings-lock' : 'tag settings-lock'} title="Only you can change this; AI agents cannot" aria-label="AI agent limit: only you can change it">
-      {small ? '🔒' : '🔒 agents cannot change'}
+      <LockIcon />
+      {!small && 'agents cannot change'}
     </span>
   );
 }
@@ -796,5 +797,14 @@ function ConfirmDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style={{ flex: 'none', verticalAlign: '-2px' }}>
+      <path fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" d="M5 7V5a3 3 0 0 1 6 0v2" />
+      <rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" />
+    </svg>
   );
 }

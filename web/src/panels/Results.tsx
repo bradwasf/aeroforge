@@ -22,7 +22,6 @@ function ArrayValue({ q }: { q: Quantity & { value: number[] } }) {
         <span className="num">
           [{v.length}] {formatNumber(min, 4)} … {formatNumber(max, 4)}
         </span>
-        <span className="dim"> {prettyUnit(q.unit)}</span>
       </button>
       {open && (
         <span className="mono faint" style={{ fontSize: 'var(--fs-xs)', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
@@ -64,7 +63,7 @@ function QuantityRow({ q }: { q: Quantity }) {
         {q.path.replace(/^\//, '')}
       </td>
       <td className="num" data-testid="q-value">{Array.isArray(q.value) ? <ArrayValue q={q as Quantity & { value: number[] }} /> : <QuantityText valueSi={q.value} unit={q.unit} />}</td>
-      <td>{!Array.isArray(q.value) && <UnitPicker si={q.unit} />}</td>
+      <td>{Array.isArray(q.value) ? <span className="dim">{prettyUnit(q.unit)}</span> : <UnitPicker si={q.unit} />}</td>
       <td>
         <Uncertainty q={q} />
       </td>

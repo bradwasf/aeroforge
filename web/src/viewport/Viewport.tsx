@@ -149,11 +149,6 @@ export function Viewport() {
           <ErrorBanner error={route.error ?? mesh.error ?? new Error(`mesh payload rejected: ${parsed.error}`)} />
         </div>
       )}
-      {parsed.warnings.length > 0 && (
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 40 }} className="banner warn">
-          geometry warnings: {parsed.warnings.join('; ')}
-        </div>
-      )}
       <div className="hud tr">
         <button className={`btn${proj === 'perspective' ? ' on' : ''}`} onClick={() => (scene.current?.setProjection('perspective'), setProj('perspective'))} title="Perspective (O)">
           Persp
@@ -161,6 +156,7 @@ export function Viewport() {
         <button className={`btn${proj === 'orthographic' ? ' on' : ''}`} onClick={() => (scene.current?.setProjection('orthographic'), setProj('orthographic'))} title="Orthographic (O)">
           Ortho
         </button>
+        <span className="hud-sep" aria-hidden="true" />
         <button className="btn" onClick={() => scene.current?.view('iso')} title="Isometric (I)">
           Iso
         </button>
@@ -173,11 +169,13 @@ export function Viewport() {
         <button className="btn" onClick={() => scene.current?.view('front')} title="Front (⇧F)">
           Front
         </button>
+        <span className="hud-sep" aria-hidden="true" />
         <button className="btn" onClick={() => scene.current?.fit()} title="Fit to view (F)" data-testid="fit">
           Fit
         </button>
       </div>
       <div className="hud bl mono">
+        {parsed.warnings.length > 0 && <div className="banner warn">geometry warnings: {parsed.warnings.join('; ')}</div>}
         <span>structural frame: x aft · y starboard · z up · m</span>
         {parsed.comps && (
           <span>

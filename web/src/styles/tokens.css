@@ -2,18 +2,23 @@
  * AeroForge design tokens. Two themes (light/dark) selected by [data-theme] on <html>;
  * "system" follows prefers-color-scheme. Everything else references these variables.
  *
+ * Neutral (zinc) surfaces, one blue accent, semantic colours only where they carry meaning.
+ * Surfaces: bg-0 = chrome (top bar, explorer, status bar), bg-1 = working panels,
+ * bg-2 = controls and raised cards, bg-3 = hover.
+ *
  * Text tokens (fg-*, muted, ok/warn/err, st-*, pv-*) meet WCAG 2.x SC 1.4.3 (≥ 4.5:1) against
- * bg-0, bg-1 and bg-2 in both themes; fg-3/st-unavailable/st-stale also against bg-3 (hover).
- * Checked by src/verify_static.test.ts (E-A1) and tests/unit/contrast.test.ts.
+ * bg-0, bg-1 and bg-2 in both themes; fg-2/fg-3/st-unavailable/st-stale also against bg-3 (hover).
+ * Checked by src/verify_static.test.ts (E-A1) and tests/unit/contrast.test.ts. Every colour is a
+ * literal six-digit hex in each theme block because those tests parse this file directly.
  */
 :root {
   --font-ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
 
-  --fs-xs: 10.5px;
-  --fs-sm: 11.5px;
-  --fs-md: 12.5px;
-  --fs-lg: 14px;
+  --fs-xs: 11px; /* metadata, tags */
+  --fs-sm: 12px; /* labels, tabs, tables */
+  --fs-md: 13px; /* body */
+  --fs-lg: 15px; /* dialog titles */
   --lh: 1.4;
 
   --sp-1: 2px;
@@ -23,99 +28,126 @@
   --sp-5: 12px;
   --sp-6: 16px;
 
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --row-h: 22px;
-  --tab-h: 28px;
-  --bar-h: 34px;
+  --radius-sm: 4px; /* tags */
+  --radius-md: 5px; /* controls, rows */
+  --radius-lg: 6px; /* floating toolbars, graph nodes */
+  --radius-xl: 12px; /* dialogs, palette */
+  --row-h: 24px; /* tables, property sheets */
+  --nav-row-h: 26px; /* explorer / navigation rows */
+  --ctl-h: 26px; /* buttons, inputs, selects */
+  --tab-h: 32px;
+  --head-h: 28px; /* section heads */
+  --bar-h: 40px;
   --status-h: 22px;
 
-  --dur-fast: 90ms;
+  --dur-fast: 120ms;
 }
 
 :root,
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg-0: #f4f5f7; /* app chrome */
+  --bg-0: #f6f6f7; /* chrome */
   --bg-1: #ffffff; /* panels */
-  --bg-2: #f0f1f4; /* panel headers, inputs */
-  --bg-3: #e4e6eb; /* hover */
-  --bg-sel: #dbe6fb;
-  --bg-sel-strong: #c4d6f7;
-  --line: #d9dce2;
-  --line-strong: #c3c7cf;
-  --fg-0: #15181d;
-  --fg-1: #3b414b;
-  --fg-2: #575d68;
-  --fg-3: #5f6570;
-  --accent: #2f62d0;
+  --bg-2: #f0f0f2; /* controls, raised */
+  --bg-3: #e9e9ec; /* hover */
+  --bg-sel: #e1ebfc;
+  --bg-sel-strong: #c9dcfa;
+  --line: #e4e4e8;
+  --line-strong: #cacad1;
+  --edge: #83838e;
+  --fg-0: #19191d;
+  --fg-1: #39393f;
+  --fg-2: #53535d;
+  --fg-3: #5e5e68;
+  --accent: #2456b5;
   --accent-fg: #ffffff;
-  --focus: #2f62d0;
+  --focus: #2456b5;
 
-  --ok: #1d7a46;
-  --warn: #a15c00;
-  --err: #b3261e;
-  --info: #2f62d0;
-  --muted: #575d68;
+  --ok: #15653d;
+  --warn: #824a04;
+  --err: #a82b32;
+  --info: #2456b5;
+  --muted: #53535d;
 
-  --st-fresh: #1d7a46;
-  --st-stale: #935800;
-  --st-running: #2f62d0;
-  --st-blocked: #7a5bb0;
-  --st-failed: #b3261e;
-  --st-unavailable: #5f6570;
+  --st-fresh: #15653d;
+  --st-stale: #824a04;
+  --st-running: #2456b5;
+  --st-blocked: #654198;
+  --st-failed: #a82b32;
+  --st-unavailable: #5e5e68;
 
-  --pv-ai: #a34a9c;
-  --pv-analytical: #2a6f97;
-  --pv-solver: #1d6f5f;
-  --pv-experimental: #8a5a00;
-  --pv-validated: #1d7a46;
-  --pv-approved: #3e5c1a;
+  --pv-ai: #8b3678;
+  --pv-analytical: #205e80;
+  --pv-solver: #106358;
+  --pv-experimental: #824a04;
+  --pv-validated: #15653d;
+  --pv-approved: #405e20;
 
-  --vp-bg: #eef0f3;
-  --vp-grid: #c9cdd4;
-  --shadow: 0 6px 24px rgb(0 0 0 / 0.16), 0 1px 3px rgb(0 0 0 / 0.1);
+  --vp-bg: #eeeef1;
+  --vp-grid: #d0d1d6;
+
+  --series-1: #285abb;
+  --series-2: #a4400d;
+  --series-3: #126841;
+  --series-4: #8036aa;
+  --series-5: #805d00;
+  --series-6: #08677a;
+
+  --scrim: rgb(0 0 0 / 0.4);
+  --shadow: 0 12px 40px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.08);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.06);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg-0: #111317;
-  --bg-1: #17191e;
-  --bg-2: #1d2026;
-  --bg-3: #262a31;
-  --bg-sel: #22324f;
-  --bg-sel-strong: #2b4170;
-  --line: #2a2e36;
-  --line-strong: #3a3f49;
-  --fg-0: #e7e9ed;
-  --fg-1: #c3c8d0;
-  --fg-2: #a1a8b3;
-  --fg-3: #8d939d;
-  --accent: #6b9cff;
-  --accent-fg: #0d1117;
-  --focus: #6b9cff;
+  --bg-0: #111113;
+  --bg-1: #19191c;
+  --bg-2: #222226;
+  --bg-3: #2b2b30;
+  --bg-sel: #232f44;
+  --bg-sel-strong: #304568;
+  --line: #303035;
+  --line-strong: #47474f;
+  --edge: #797984;
+  --fg-0: #f2f2f4;
+  --fg-1: #d1d1d6;
+  --fg-2: #b1b1ba;
+  --fg-3: #9c9ca7;
+  --accent: #87afff;
+  --accent-fg: #10192b;
+  --focus: #87afff;
 
-  --ok: #4fbf7f;
-  --warn: #e0a040;
-  --err: #f07068;
-  --info: #6b9cff;
-  --muted: #a1a8b3;
+  --ok: #6dce99;
+  --warn: #eab662;
+  --err: #ff908b;
+  --info: #87afff;
+  --muted: #b1b1ba;
 
-  --st-fresh: #4fbf7f;
-  --st-stale: #e0a040;
-  --st-running: #6b9cff;
-  --st-blocked: #a58bd6;
-  --st-failed: #f07068;
-  --st-unavailable: #8d939d;
+  --st-fresh: #6dce99;
+  --st-stale: #eab662;
+  --st-running: #87afff;
+  --st-blocked: #c5a5f3;
+  --st-failed: #ff908b;
+  --st-unavailable: #9c9ca7;
 
-  --pv-ai: #d68ccf;
-  --pv-analytical: #6fb3d9;
-  --pv-solver: #5cc2ad;
-  --pv-experimental: #d9a64a;
-  --pv-validated: #4fbf7f;
-  --pv-approved: #9bc26a;
+  --pv-ai: #e59bd1;
+  --pv-analytical: #82c5e6;
+  --pv-solver: #6fcbbd;
+  --pv-experimental: #eab662;
+  --pv-validated: #6dce99;
+  --pv-approved: #aacc80;
 
-  --vp-bg: #15171b;
-  --vp-grid: #2c3038;
-  --shadow: 0 8px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  --vp-bg: #151619;
+  --vp-grid: #313337;
+
+  --series-1: #86b9ff;
+  --series-2: #f0a36b;
+  --series-3: #5ccaa1;
+  --series-4: #c99df7;
+  --series-5: #e1c366;
+  --series-6: #62cddb;
+
+  --scrim: rgb(0 0 0 / 0.4);
+  --shadow: 0 16px 48px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.25);
 }
