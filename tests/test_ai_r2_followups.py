@@ -25,7 +25,16 @@ from collections.abc import Iterator
 
 import pytest
 import service_toy_plugins as TP
-from ai_fakes import Fakes, alive, done, errors, make_assistant, run_chat, wait_gone
+from ai_fakes import (
+    Fakes,
+    alive,
+    cli_runs,
+    done,
+    errors,
+    make_assistant,
+    run_chat,
+    wait_gone,
+)
 from verify_ai_agents import _acp_assistant
 
 from aeroforge.ai.providers.acp import acp_tool_violation
@@ -517,7 +526,7 @@ def test_control_named_calls_with_matching_input_run(svc, tmp_path):
 # Foreign session ids stop the turn (fail closed)
 # =========================================================================================
 def _no_survivors(fakes):
-    pids = {r["pid"] for r in fakes.log() if r.get("cli")}
+    pids = cli_runs(fakes)
     assert wait_gone(pids) == [], "still running after the stopped turn ended"
 
 

@@ -16,8 +16,10 @@ there is a Windows implementation; **POSIX-only** means the feature has no Windo
 | `project/fsutil.py:61` | `import fcntl` (project lock) | `msvcrt` through `aeroforge.portable.locks` | guarded (`try/except ImportError`) |
 | `service/home_lock.py:104`, `:115` | a second `flock` on the home directory itself (`open` of a directory), `os.set_inheritable` | the lock file alone (directories cannot be opened as files; handles are not inherited unless asked) | guarded |
 | `components/store.py:93` | directory `fsync` | not possible on Windows; skipped | guarded |
+| `components/store.py` (`pending_index_txns`) | listing `txn/<id>/stage` and checking `commit.json` (`Path.exists`) while a writer deletes the finished transaction: `FileNotFoundError` or `False` | `ERROR_ACCESS_DENIED` (WinError 5) while the path is being deleted (delete pending); waited out with `retry_sharing` until it is gone, a lasting denial raised (#239) | portable |
 | `project/fsutil.py:144` | `O_NOFOLLOW` | `os.path.islink` check before `open` (racy, documented) | guarded |
 | `project/fsutil.py:94` | `rename` over an open file | `ERROR_SHARING_VIOLATION` retries (`retry_sharing`) | portable |
+| `service/paths.py` (`project_dir`) | `Path.resolve` of a project folder compared with that of `projects` | `ntpath.realpath` keeps the `\\?\` prefix when its two lookups of a path fail differently (a `projects` folder created meanwhile by another request), so the prefix is dropped before comparing (#220) | portable |
 | `portable/limits.py:185` | `resource.setrlimit(RLIMIT_CPU/RLIMIT_AS)` | Job Object `PerProcessUserTimeLimit` / `ProcessMemoryLimit` | portable; `resource` imported only inside the POSIX function |
 | `portable/limits.py` (`peak_rss_bytes`) | `getrusage(RUSAGE_SELF).ru_maxrss` (own peak resident set) | peak working set, `PeakWorkingSetSize` of `K32GetProcessMemoryInfo` | portable; the geometry-import safety tests' child probes measure with it |
 | `solvers/execution.py:476` | `preexec_fn` (rlimits between `fork` and `exec`) | Job Object assigned after `CreateProcess` | portable: the Windows runner (`:454`) never passes `preexec_fn` |
@@ -141,6 +143,11 @@ no Python port of a `.sh` file is needed.
 `scripts/windows/run_tests.ps1` on `windows-latest`. GitHub Actions is used for this workflow
 only; it is read-only (`permissions: contents: read`), uses no secrets,
 pins every action to a commit SHA and uploads only the test logs and JUnit XML (kept 14 days).
+For a Python crash in a suite job, the Windows debugger reads the minidump on the
+temporary runner. The job log can show the exception code, fault location and native
+call sites. Dumps and full debugger output can contain process memory and stay out of
+the uploads. A missing module or symbol leaves the diagnosis open (#263).
+
 It runs when a branch named `windows-ci/**` is pushed (the workflow file of that commit runs,
 no merge needed), or by hand once the file is on `main`:
 

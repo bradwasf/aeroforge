@@ -38,13 +38,25 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+_STARTED: list[float | None] = []
+
+
+def _started() -> float | None:
+    """This process's start time (psutil's), so a test can tell this process from a later one
+    that reuses its PID (Windows reuses PIDs quickly)."""
+    if not _STARTED:
+        from aeroforge.portable.procs import process_start_time
+
+        _STARTED.append(process_start_time())
+    return _STARTED[0]
+
 
 def log(**rec: Any) -> None:
     path = os.environ.get("FAKE_AGENT_LOG")
     if path:
         with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"pid": os.getpid(), "t": time.time(), **rec}, default=str)
-                    + "\n")
+            f.write(json.dumps({"pid": os.getpid(), "started": _started(), "t": time.time(),
+                                **rec}, default=str) + "\n")
 
 
 def script() -> dict[str, Any]:

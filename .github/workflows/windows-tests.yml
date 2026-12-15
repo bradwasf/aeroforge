@@ -20,7 +20,7 @@
 # Security: read-only token (contents: read), no secrets, no signing, no publishing; the checkout
 # does not persist credentials; every third-party action is pinned to a full commit SHA (the tag in
 # the comment is informational; verify with `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`).
-# The only upload is the test logs and JUnit XML, kept 14 days.
+# Only logs and JUnit results are uploaded. Crash dumps stay under RUNNER_TEMP.
 #
 # Runners: standard GitHub-hosted runners only; never configure larger runners here.
 name: windows-tests
@@ -195,10 +195,33 @@ jobs:
           (Get-CimInstance Win32_Processor) | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
 
       - name: scripts/windows/run_tests.ps1 -SuiteOnly (step 4, shard ${{ matrix.shard }}/3)
+        id: suite_tests
+        env:
+          # a Python stack from any python.exe that dies of a fatal error (pytest enables
+          # faulthandler in its own workers already); issue #263
+          PYTHONFAULTHANDLER: "1"
+          AEROFORGE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
+          # WER minidumps of crashed python.exe processes, from this step's processes on
+          # (the error-mode change is inherited, so it must run in this step); issue #263
+          try {
+            & .\tests\windows_crash_summary.ps1
+            & .\scripts\windows\crash_dumps.ps1 -Enable
+            & .\scripts\windows\crash_dumps.ps1 -SelfTest
+            "crash_summary=true" >> $env:GITHUB_OUTPUT
+          } catch {
+            Write-Warning "Native crash diagnostics unavailable. Continuing with the test suite."
+          }
           & .\scripts\windows\run_tests.ps1 -OutDir windows-test-results -SuiteOnly `
             -SuiteShard "${{ matrix.shard }}/3" -SuiteWorkers ([Environment]::ProcessorCount)
           exit $LASTEXITCODE
+
+      - name: Summarise Python crashes on the runner
+        if: always() && steps.suite_tests.outputs.crash_summary == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          & .\scripts\windows\crash_dumps.ps1 -Collect
 
       - name: Summary
         if: always()
