@@ -27,8 +27,10 @@ import json
 import logging
 import os
 import secrets
+import socket
 import stat
 import threading
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -40,6 +42,11 @@ __all__ = ["BridgeGateway", "RemoteServiceError", "ToolBridge", "read_bridge_fil
 
 log = logging.getLogger("aeroforge.ai")
 MAX_BODY = 4 * 1024 * 1024
+#: How long, and for how many bytes, a refused request's unread rest is drained after its answer
+#: (:meth:`_Handler._linger_close`): a client sends its body at loopback speed, so a few seconds
+#: cover any body up to twice ``MAX_BODY``; past either bound the socket is closed as it is.
+LINGER_S = 2.0
+LINGER_BYTES = 2 * MAX_BODY
 
 
 class _Server(ThreadingHTTPServer):
@@ -67,6 +74,32 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
         self.end_headers()
         self.wfile.write(data)
+        if status >= 400:
+            self._linger_close()
+
+    def _linger_close(self) -> None:
+        """Half-close after a refusal and drain what the client still sends, until it closes
+        or :data:`LINGER_S` / :data:`LINGER_BYTES` run out. Closing a socket with unread data
+        resets the connection, and the reset can overtake the answer: the client then gets
+        a connection error (WinError 10053 on Windows, even for a 2-byte body) instead of its
+        401/403/413. After ``shutdown(SHUT_WR)`` the client reads the answer and the end of
+        the stream, and closes."""
+        sock = self.connection
+        try:
+            sock.shutdown(socket.SHUT_WR)
+            end = time.monotonic() + LINGER_S
+            left = LINGER_BYTES
+            while left > 0:
+                wait = end - time.monotonic()
+                if wait <= 0:
+                    break
+                sock.settimeout(wait)
+                chunk = sock.recv(min(65536, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except OSError:
+            pass  # the client is gone or slow: close as before
 
     def do_GET(self) -> None:
         self._send(405, {"error": {"code": "method_not_allowed", "message": "POST only"}})
