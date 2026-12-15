@@ -214,3 +214,16 @@ def test_r6_every_rule_fails_closed_when_its_data_moves(tmp_path):
         moved.write_text("data", newline="")
         with pytest.raises(SystemExit, match="update STRIP_PACKAGE_DATA"):
             br.strip_package_data(site)
+
+
+def test_tcl_cleanup_preserves_python_threading(tmp_path: Path) -> None:
+    """Windows matches lib/thread* against Lib/threading.py. Use the same case everywhere."""
+    lib = tmp_path / "lib"
+    tcl = lib / "thread2.8.8"
+    tcl.mkdir(parents=True)
+    (tcl / "pkgIndex.tcl").touch()
+    threading = lib / "threading.py"
+    threading.write_bytes(b"stdlib")
+    _load_build_runtime().strip(tmp_path)
+    assert not tcl.exists()
+    assert threading.read_bytes() == b"stdlib"
