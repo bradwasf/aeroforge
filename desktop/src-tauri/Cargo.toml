@@ -67,9 +67,10 @@ base64 = "0.22"
 unsafe_code = "forbid"
 
 [profile.release]
-lto = "thin"
-codegen-units = 4
-strip = "debuginfo"
+# Keep speed optimization and let the linker remove unused code across crates.
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
 
 # Its own workspace root: not a member of the repository's main workspace.
 [workspace]

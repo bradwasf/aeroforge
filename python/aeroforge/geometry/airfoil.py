@@ -46,7 +46,6 @@ from pathlib import Path
 from typing import Literal
 
 import numpy as np
-from scipy.interpolate import CubicSpline
 
 __all__ = [
     "NACA4_THICKNESS_COEFFS",
@@ -467,6 +466,8 @@ class _SurfaceSpline:
     """Cubic spline of one surface (LE → TE) parameterised by cumulative chord length."""
 
     def __init__(self, pts: np.ndarray) -> None:
+        from scipy.interpolate import CubicSpline
+
         s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(pts, axis=0).T))])
         self.s = s
         self.cx = CubicSpline(s, pts[:, 0])

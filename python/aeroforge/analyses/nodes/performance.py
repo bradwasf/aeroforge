@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections.abc import Callable
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import numpy as np
 from pydantic import Field
@@ -13,12 +13,6 @@ from pydantic import Field
 from aeroforge.analyses._atmosphere import G0
 from aeroforge.analyses._atmosphere import density as isa_density
 from aeroforge.analyses.accuracy import estimate, estimate_type
-from aeroforge.analyses.fixed_wing import mission as ms
-from aeroforge.analyses.fixed_wing.performance import (
-    PerformanceAircraft,
-    best_climb_speed,
-    flight_envelope,
-)
 from aeroforge.analyses.fixed_wing.polar import ParabolicPolar
 from aeroforge.analyses.nodes._common import (
     DEFAULT_K_LOSS,
@@ -39,6 +33,11 @@ from aeroforge.analyses.nodes._common import (
     usable_battery_energy,
 )
 from aeroforge.graph import AnalysisNode, NodeContext
+
+# Discovery needs node schemas, while the numerical solvers are only needed at execution.
+if TYPE_CHECKING:
+    from aeroforge.analyses.fixed_wing import mission as ms
+    from aeroforge.analyses.fixed_wing.performance import PerformanceAircraft
 
 
 def _polar(ctx: NodeContext) -> ParabolicPolar:
@@ -140,6 +139,12 @@ class EnvelopeNode(AnalysisNode):
     settings_model = EnvelopeSettings
 
     def run(self, ctx: NodeContext) -> EnvelopeOutput:
+        from aeroforge.analyses.fixed_wing.performance import (
+            PerformanceAircraft,
+            best_climb_speed,
+            flight_envelope,
+        )
+
         st = EnvelopeSettings.model_validate(ctx.settings)
         mass = st.mass or ctx.read("/mass/max_takeoff_mass")
         if not mass:
@@ -459,6 +464,8 @@ def cruise_root_terms(
     term returned is ``2·|∂x/∂R|·δR`` (see ``_SLOPE_SAFETY``). Returns ``({quantity: term}, h)``;
     zeros and ``h = 0`` when no root was solved (zero cruise distance or infeasible mission).
     """
+    from aeroforge.analyses.fixed_wing import mission as ms
+
     dist = r_fine.segments[i_cruise].distance
     if not (dist > 0 and r_fine.feasible):
         return {k: 0.0 for k in _GETTERS}, 0.0
@@ -517,6 +524,8 @@ class MissionOutput(Frozen):
 
 
 def _to_segment(s: Seg) -> ms.Segment:
+    from aeroforge.analyses.fixed_wing import mission as ms
+
     d = s.model_dump(exclude={"kind"})
     return {
         "takeoff": ms.TakeoffRoll,
@@ -539,6 +548,9 @@ class MissionNode(AnalysisNode):
     settings_model = MissionSettings
 
     def run(self, ctx: NodeContext) -> MissionOutput:
+        from aeroforge.analyses.fixed_wing import mission as ms
+        from aeroforge.analyses.fixed_wing.performance import PerformanceAircraft
+
         st = MissionSettings.model_validate(ctx.settings)
         model, _, notes = propulsion_model(ctx, st.k_loss)
         ac = PerformanceAircraft(reference_geometry(ctx).area, _polar(ctx), st.cl_max, model)

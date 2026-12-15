@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, GetCoreSchemaHandler, GetJsonSchemaHandler
@@ -191,6 +193,18 @@ _INPUT_FORMS: list[JsonSchemaValue] = [
 ]
 
 
+@lru_cache(maxsize=128)
+def _dimension_validator(dim: Dimension) -> Callable[[Any], float]:
+    """Share conversion across fields of one dimension. Bounds stay on each field."""
+    def validate(v: Any) -> float:
+        try:
+            return _parse(v, dim)[0]
+        except UnitError as e:
+            raise PydanticCustomError("unit_error", "{msg}", {"msg": str(e)}) from None
+
+    return validate
+
+
 @dataclass(frozen=True, slots=True)
 class Q:
     """Annotation marking a float field as a quantity stored in SI unit ``unit``."""
@@ -212,16 +226,10 @@ class Q:
         if factor != 1.0:
             raise TypeError(f"Q({self.unit!r}): storage unit must be SI")
 
-        def validate(v: Any) -> float:
-            try:
-                return _parse(v, dim)[0]
-            except UnitError as e:
-                raise PydanticCustomError("unit_error", "{msg}", {"msg": str(e)}) from None
-
         inner = core_schema.float_schema(
             gt=self.gt, ge=self.ge, lt=self.lt, le=self.le, allow_inf_nan=False
         )
-        return core_schema.no_info_before_validator_function(validate, inner)
+        return core_schema.no_info_before_validator_function(_dimension_validator(dim), inner)
 
     def __get_pydantic_json_schema__(
         self, cs: core_schema.CoreSchema, handler: GetJsonSchemaHandler

@@ -127,11 +127,19 @@ def main() -> None:
         subprocess.run([downloaded, "/S", f"/D={destination}"], check=True, timeout=300)
         assert (destination / "aeroforge-desktop.exe").is_file()
         assert (destination / "web/index.html").is_file()
+        assert not list((destination / "web").rglob("*.map"))
+        print("Installed shell bytes:", (destination / "aeroforge-desktop.exe").stat().st_size)
         subprocess.run([destination / "runtime/python.exe", "-I", "-B", "-c",
                         "import aeroforge, aeroforge.server.app, aeroforge._core; "
                         "from aeroforge.reference.navion import shivers_aileron; "
-                        "shivers_aileron(); print('PASS: installed runtime', aeroforge.__version__)"],
-                       check=True, timeout=120)
+                        "shivers_aileron(); print('PASS: installed runtime', aeroforge.__version__); "
+                        "import sys; from aeroforge.service import AeroForgeService; "
+                        "app = aeroforge.server.app.create_app(AeroForgeService('.')); "
+                        "assert app.state.service.list_node_types() and 'scipy' not in sys.modules; "
+                        "from aeroforge.analyses.propulsion.propeller import actuator_disk_thrust_from_power; "
+                        "actuator_disk_thrust_from_power(100000., 30., 1.2, 2.5, 0.8); "
+                        "print('PASS: service discovery and first SciPy solve')"],
+                       cwd=work, check=True, timeout=120)
 
 
 if __name__ == "__main__":

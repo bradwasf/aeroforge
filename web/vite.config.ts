@@ -53,7 +53,8 @@ export default defineConfig({
   preview: { host: '127.0.0.1', port: 47611, strictPort: true, cors: false },
   build: {
     target: 'es2022',
-    sourcemap: true,
+    // Local diagnostics can opt in with npm run build -- --sourcemap.
+    sourcemap: false,
     chunkSizeWarningLimit: 1200,
     // Licence texts of every bundled npm package, next to the bundle (verify/web D9).
     license: { fileName: 'THIRD_PARTY_LICENSES.md' },

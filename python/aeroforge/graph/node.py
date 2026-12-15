@@ -703,6 +703,11 @@ _file_cache: dict[str, tuple[tuple[int, ...], dict[str, str], str]] = {}
 _file_lock = threading.Lock()
 
 
+def _normalized_bytes(path: str, data: bytes) -> bytes:
+    """Make Python source digests independent of checkout line endings."""
+    return data.replace(b"\r\n", b"\n") if path.endswith(".py") else data
+
+
 def _file_info(path: str, algo: str = "sha256") -> tuple[tuple[int, ...], str, str] | None:
     """``(signature, urlsafe-base64 digest of the raw bytes with algo, SHA-256 hex of the
     normalised content)`` of ``path``, or None if it cannot be read.
@@ -732,10 +737,8 @@ def _file_info(path: str, algo: str = "sha256") -> tuple[tuple[int, ...], str, s
     raw = {"sha256": _b64(sha)}
     if algo != "sha256":
         raw[algo] = _b64(hashlib.new(algo, data).digest())
-    if path.endswith(".py") and b"\r\n" in data:
-        norm = hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
-    else:
-        norm = sha.hex()
+    normalized = _normalized_bytes(path, data)
+    norm = sha.hex() if normalized is data else hashlib.sha256(normalized).hexdigest()
     with _file_lock:
         hit = _file_cache.get(path)
         if hit is not None and hit[0] == sig:
@@ -909,11 +912,22 @@ def _platform_tree() -> tuple[dict[str, Any], dict[str, tuple[int, ...]]]:
     binaries: dict[str, tuple[int, ...]] = {}
     for p in sorted(root.rglob("*")):
         if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
-            info = _file_info(str(p))
-            if info is not None and _is_extension_file(str(p)):
-                binaries[os.path.realpath(p)] = info[0]
+            if _is_extension_file(str(p)):
+                info = _file_info(str(p))
+                if info is not None:
+                    binaries[os.path.realpath(p)] = info[0]
+                digest = info[2] if info is not None else "unreadable"
+            else:
+                # The aggregate is cached once. Only extensions need per-file signatures
+                # for later loaded-image checks. Preserve _file_info's CRLF normalization.
+                try:
+                    data = p.read_bytes()
+                except OSError:
+                    digest = "unreadable"
+                else:
+                    digest = hashlib.sha256(_normalized_bytes(p.name, data)).hexdigest()
             h.update(p.relative_to(root).as_posix().encode() + b"\0")
-            h.update((info[2] if info is not None else "unreadable").encode() + b"\n")
+            h.update(digest.encode() + b"\n")
     ident = {
         "platform": _PLATFORM_PACKAGE,
         "version": getattr(pkg, "__version__", None),
