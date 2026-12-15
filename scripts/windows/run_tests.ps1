@@ -326,46 +326,59 @@ if (-not $SuiteOnly) {
 
 # --- 4. REPORT: whole suite --------------------------------------------------------------------
 if (-not $SkipSuite) {
-  # Windows arm64 has no 'aero' extra (step 1), and most AVL tests take Mach and dynamic
-  # pressure from its ISA atmosphere: with AVL present they fail with "Mach needs the ISA speed
-  # of sound". There step 4 gets a tools folder with XFOIL only, so the AVL tests skip as they
-  # do without a build; step 3 has run the AVL adapter tests against the arm64 build. The
-  # folder is in the temporary directory, not in $OutDir, which the workflow uploads.
-  if ($ToolsDir -ne "" -and $osArch -eq "ARM64") {
-    $suiteTools = Join-Path ([System.IO.Path]::GetTempPath()) "aeroforge-suite-tools"
-    New-Item -ItemType Directory -Force -Path (Join-Path $suiteTools "bin") | Out-Null
-    Copy-Item -Force (Join-Path $tools "bin\xfoil.exe") (Join-Path $suiteTools "bin\xfoil.exe")
-    # the build record beside it says which patches the binary carries (xfoil.build_record)
-    $record = Join-Path $tools "bin\xfoil-build.txt"
-    if (Test-Path $record) { Copy-Item -Force $record (Join-Path $suiteTools "bin\xfoil-build.txt") }
-    $env:AEROFORGE_TOOLS_DIR = $suiteTools
-    Note "step 4 (Windows arm64, no 'aero' extra): XFOIL only from $suiteTools; AVL tests skip"
-  }
-  $m = "not slow and not network"
-  $targets = @("tests")
-  if ($shardN -gt 1) {
-    $root = (Get-Location).Path
-    $files = @(Get-ChildItem -Path tests -Recurse -File -Include "test_*.py", "verify_*.py" |
-               Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } |
-               ForEach-Object { $_.FullName.Substring($root.Length + 1) } | Sort-Object)
-    $targets = @()
-    for ($i = 0; $i -lt $files.Count; $i++) {
-      if (($i % $shardN) -eq ($shardK - 1)) { $targets += $files[$i] }
+  $previousTools = $env:AEROFORGE_TOOLS_DIR
+  $suiteTools = $null
+  try {
+    # Windows arm64 has no 'aero' extra (step 1), and most AVL tests take Mach and dynamic
+    # pressure from its ISA atmosphere: with AVL present they fail with "Mach needs the ISA speed
+    # of sound". There step 4 gets a tools folder with XFOIL only, so the AVL tests skip as they
+    # do without a build; step 3 has run the AVL adapter tests against the arm64 build. The
+    # folder is in the temporary directory, not in $OutDir, which the workflow uploads.
+    if ($ToolsDir -ne "" -and $osArch -eq "ARM64") {
+      $candidate = Join-Path ([System.IO.Path]::GetTempPath()) ("aeroforge-suite-" + [guid]::NewGuid())
+      # Take ownership only after exclusive creation succeeds (including on Windows PowerShell 5.1).
+      $suiteTools = (New-Item -ItemType Directory -Path $candidate -ErrorAction Stop).FullName
+      $bin = (New-Item -ItemType Directory -Path (Join-Path $suiteTools "bin") -ErrorAction Stop).FullName
+      Copy-Item -LiteralPath (Join-Path $tools "bin\xfoil.exe") -Destination $bin -ErrorAction Stop
+      # Keep the build record beside the executable when provided by the build.
+      $record = Join-Path $tools "bin\xfoil-build.txt"
+      if (Test-Path -LiteralPath $record -ErrorAction Stop) {
+        Copy-Item -LiteralPath $record -Destination $bin -ErrorAction Stop
+      }
+      $env:AEROFORGE_TOOLS_DIR = $suiteTools
+      Note "step 4 (Windows arm64, no 'aero' extra): XFOIL only from $suiteTools; AVL tests skip"
     }
-    Note ("suite shard {0}/{1}: {2} of {3} test files" -f $shardK, $shardN, $targets.Count, $files.Count)
-  }
-  if ($SuiteWorkers -gt 0) {
-    $s = Run-Pytest "suite" (@("-q", "-n", "$SuiteWorkers", "--dist", "loadfile",
-                               "-m", "$m and not serial") + $targets)
-    if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
-    $s = Run-Pytest "suite-serial" (@("-q", "-p", "no:xdist", "-m", "$m and serial") + $targets)
-    # exit status 5: no test selected (a shard without serial tests)
-    if ($s.code -ne 0 -and $s.code -ne 5) {
-      $failed += "suite-serial: failures (see suite-serial.log; triage, not a gate)"
+    $m = "not slow and not network"
+    $targets = @("tests")
+    if ($shardN -gt 1) {
+      $root = (Get-Location).Path
+      $files = @(Get-ChildItem -Path tests -Recurse -File -Include "test_*.py", "verify_*.py" |
+                 Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' } |
+                 ForEach-Object { $_.FullName.Substring($root.Length + 1) } | Sort-Object)
+      $targets = @()
+      for ($i = 0; $i -lt $files.Count; $i++) {
+        if (($i % $shardN) -eq ($shardK - 1)) { $targets += $files[$i] }
+      }
+      Note ("suite shard {0}/{1}: {2} of {3} test files" -f $shardK, $shardN, $targets.Count, $files.Count)
     }
-  } else {
-    $s = Run-Pytest "suite" (@("-q", "-m", $m) + $targets)
-    if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+    if ($SuiteWorkers -gt 0) {
+      $s = Run-Pytest "suite" (@("-q", "-n", "$SuiteWorkers", "--dist", "loadfile",
+                                 "-m", "$m and not serial") + $targets)
+      if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+      $s = Run-Pytest "suite-serial" (@("-q", "-p", "no:xdist", "-m", "$m and serial") + $targets)
+      # exit status 5: no test selected (a shard without serial tests)
+      if ($s.code -ne 0 -and $s.code -ne 5) {
+        $failed += "suite-serial: failures (see suite-serial.log; triage, not a gate)"
+      }
+    } else {
+      $s = Run-Pytest "suite" (@("-q", "-m", $m) + $targets)
+      if ($s.code -ne 0) { $failed += "suite: failures (see suite.log; triage, not a gate)" }
+    }
+  } finally {
+    $env:AEROFORGE_TOOLS_DIR = $previousTools
+    if ($null -ne $suiteTools) {
+      Remove-Item -LiteralPath $suiteTools -Recurse -Force -ErrorAction Stop
+    }
   }
 }
 
