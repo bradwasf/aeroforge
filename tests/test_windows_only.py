@@ -517,6 +517,106 @@ def test_ui_dir_pinning_runs(tmp_path):
     pinned.check(pinned.path / "index.html")
 
 
+# --- agent CLI process trees (#220) ------------------------------------------------------------
+def _agent(tmp_path, body: str):
+    """An AgentProcess running ``body`` (after ``import os, subprocess, sys, time``) with the
+    real interpreter; returns it once the body wrote ``ready``."""
+    from aeroforge.ai.procs import AgentProcess
+
+    ready = tmp_path / "ready"
+    code = "import os, subprocess, sys, time\n" + textwrap.dedent(body) + (
+        f"\nopen({str(ready)!r}, 'w').write('1')\ntime.sleep(120)\n")
+    ap = AgentProcess([PY, "-c", code], env=ENV, cwd=str(tmp_path))
+    try:
+        deadline = time.monotonic() + 60
+        while not ready.exists() and time.monotonic() < deadline and ap.proc.poll() is None:
+            time.sleep(0.05)
+        assert ready.exists() and ap.proc.poll() is None
+        return ap
+    except BaseException:
+        ap.kill_tree()
+        raise
+
+
+def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
+    """taskkill /T finds descendants through their parent, so a process whose parent exited
+    is out of its reach; the agent's Job Object still holds it (#220)."""
+    pidfile = tmp_path / "orphan.pid"
+    ap = _agent(tmp_path, f"""
+        time.sleep(0.5)  # well after the agent's assignment to its job
+        mid = ("import subprocess, sys\\n"
+               "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'],"
+               " creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)\\n"
+               "open(sys.argv[1], 'w').write(str(g.pid))\\n")
+        subprocess.run([sys.executable, "-c", mid, {str(pidfile)!r}], check=True)
+    """)
+    try:
+        import _winapi
+        import ctypes
+        from ctypes import wintypes
+
+        # Retain the handle across cancellation. A PID can be reused within 0.12 s.
+        assert ap._job is not None
+        handle = _winapi.OpenProcess(0x101000, False, int(pidfile.read_text()))  # query + sync
+        try:
+            member = wintypes.BOOL()
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            assert kernel.IsProcessInJob(wintypes.HANDLE(handle), wintypes.HANDLE(ap._job.handle),
+                                         ctypes.byref(member)), ctypes.get_last_error()
+            assert member.value and _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+            start = time.monotonic()
+            ap.kill_tree(grace=2.0)
+            if _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT:
+                # Only a deadline expiry permits a late exit. A missed orphan sleeps for 120 s.
+                assert time.monotonic() - start >= 1.95
+                assert _winapi.WaitForSingleObject(handle, 10000) == _winapi.WAIT_OBJECT_0
+        finally:
+            _winapi.CloseHandle(handle)
+    finally:
+        ap.kill_tree()
+
+
+# --- project ids: a projects folder created while a path resolves (#220) ----------------------
+def _racing_finalpath(projects, monkeypatch):
+    """``ntpath._getfinalpathname`` as when another request creates ``projects`` while this one
+    resolves ``projects\\race``: the first lookup of that path fails (``ERROR_PATH_NOT_FOUND``),
+    and the folder exists from then on."""
+    import ntpath
+
+    real = ntpath._getfinalpathname
+
+    def finalpath(path):
+        try:
+            return real(path)
+        except OSError as e:
+            if str(path).endswith("race") and not os.path.isdir(projects):
+                assert e.winerror == 3, e  # ERROR_PATH_NOT_FOUND
+                os.mkdir(projects)
+            raise
+
+    monkeypatch.setattr(ntpath, "_getfinalpathname", finalpath)
+
+
+def test_project_dir_while_another_request_creates_the_projects_folder(tmp_path, monkeypatch):
+    """The race of tests/test_web_r11_fixes.py::test_rw46_a_duplicate_name_answers_409_...,
+    made deterministic: ``Path.resolve`` itself returns the ``\\\\?\\``-prefixed path here
+    (``ntpath.realpath``'s two lookups fail with different errors), and ``project_dir`` must
+    still find the folder inside ``projects`` (before the fix: ``invalid project id``, a 422)."""
+    from pathlib import Path
+
+    from aeroforge.service.paths import project_dir
+
+    (tmp_path / "home").mkdir()
+    projects = tmp_path / "home" / "projects"
+    _racing_finalpath(projects, monkeypatch)
+    raw = str(Path(projects / "race").resolve())
+    os.rmdir(projects)
+    assert raw.startswith("\\\\?\\"), raw  # the mechanism: the prefix is kept
+    got = project_dir(projects, "race")
+    monkeypatch.undo()
+    assert got == projects.resolve() / "race" and not str(got).startswith("\\\\?\\")
+
+
 # --- component store: files in use (#160, #161) -------------------------------------------------
 def test_replace_waits_for_a_reader_to_close_the_file(tmp_path):
     """``os.replace`` onto a file another handle has open fails on Windows (no
@@ -642,3 +742,51 @@ def test_gc_of_a_running_version_and_a_later_gc_empties_the_trash(tmp_path):
     assert plan["versions"] == [] and plan["pending_trash"] == [], plan
     dirs = _store_dirs(m)
     assert dirs["txn"] == [] and dirs["trash"] == [] and len(dirs["objects/sha256"]) == 1
+
+
+def test_listing_index_transactions_while_finished_ones_are_deleted(tmp_path):
+    """#239: one thread finishes index transactions (an emptied stage/ and commit.json, removed
+    by Store.finish outside .index.lock, as write_index_files does) while another lists them as
+    a reader does (Store.pending_index_txns). Listing a stage/ that is being deleted failed with
+    WinError 5, and so did Path.exists on its commit.json (stat of a delete-pending file); it
+    must neither raise nor report a finished transaction as pending."""
+    import json
+    import threading
+
+    from aeroforge.components.store import Store
+
+    st = Store(tmp_path / "store")
+    st.ensure()
+    stop = threading.Event()
+    errors: list[str] = []
+    counts = {"finished": 0, "listed": 0}
+
+    def writer():
+        while not stop.is_set():
+            txn = st.begin({"op": "index"})
+            (txn / "stage").mkdir()
+            (txn / "commit.json").write_text(json.dumps({"files": [["0", "index/s/x.json"]]}))
+            st.finish(txn)
+            counts["finished"] += 1
+
+    def reader():
+        r = Store(tmp_path / "store")  # its own Store object, as another process has
+        while not stop.is_set():
+            try:
+                pending = r.pending_index_txns()
+            except Exception as e:  # every failure is reported
+                errors.append(f"{type(e).__name__}: {e}")
+                continue
+            if pending:
+                errors.append(f"finished transactions reported pending: {pending}")
+            counts["listed"] += 1
+
+    threads = [threading.Thread(target=writer), threading.Thread(target=reader)]
+    for t in threads:
+        t.start()
+    time.sleep(5.0)
+    stop.set()
+    for t in threads:
+        t.join(timeout=60)
+    assert errors == [], (errors[:5], len(errors), counts)
+    assert counts["finished"] > 50 and counts["listed"] > 50, counts

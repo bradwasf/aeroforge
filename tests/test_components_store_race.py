@@ -155,8 +155,12 @@ _WORKER = textwrap.dedent(r"""
     import json, sys, time
     from aeroforge.components.store import Store
     from aeroforge.components.errors import ComponentError
-    root, until, seed = sys.argv[1], float(sys.argv[2]), int(sys.argv[3])
+    root, seed, startup_s = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
     st = Store(root)
+    time.sleep(startup_s)  # a stand-in for a slow start (tests only)
+    from pathlib import Path
+    Path(sys.argv[4]).touch()
+    until = float(sys.stdin.readline())  # the common window, set once every worker is ready
     out = {"ok": 0, "other": []}
     i = seed
     while time.time() < until:
@@ -177,22 +181,62 @@ _WORKER = textwrap.dedent(r"""
 """)
 
 
+def _run_workers(root: Path, startup_s: float = 0.0, n: int = 8, window_s: float = 3.0) -> list[dict]:
+    """Start ``n`` workers, wait until each has imported the store and opened it, then give all
+    of them the same ``window_s`` window. The window starts after start-up (#236): started
+    before it, 8 interpreters starting at once on a loaded Windows runner used up most of the
+    3 s, and the operation count measured start-up speed instead of the store."""
+    ready = [root.parent / f"ready-{i}" for i in range(n)]
+    procs = []
+    deadline = time.monotonic() + 120
+    try:
+        for i, marker in enumerate(ready):
+            procs.append(subprocess.Popen(
+                [sys.executable, "-c", _WORKER, str(root), str(i), str(startup_s), str(marker)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        while not all(marker.exists() for marker in ready):
+            assert time.monotonic() < deadline, "store workers did not start in time"
+            assert all(p.poll() is None for p in procs), "a store worker exited before readiness"
+            time.sleep(0.01)
+        until = time.time() + window_s
+        for p in procs:
+            assert p.stdin is not None
+            p.stdin.write(f"{until!r}\n")
+            p.stdin.flush()
+        results = []
+        for p in procs:
+            out, err = p.communicate(timeout=max(0, deadline - time.monotonic()))
+            assert p.returncode == 0, err[-800:]
+            results.append(json.loads(out.strip().splitlines()[-1]))
+        return results
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+            p.wait(timeout=10)
+        for marker in ready:
+            marker.unlink(missing_ok=True)
+
+
 def test_concurrent_scratch_and_recovery_processes(tmp_path: Path) -> None:
     """8 processes alternate a scratch transaction and a locked recovery for 3 s. Before the
     fix: about 100 spurious rollback records per 5 s and, rarely, a raw ENOENT (#58)."""
     root = tmp_path / "s"
     Store(root).ensure()
-    until = time.time() + 3.0
-    procs = [subprocess.Popen([sys.executable, "-c", _WORKER, str(root), str(until), str(i)],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-             for i in range(8)]
-    results = []
-    for p in procs:
-        out, err = p.communicate(timeout=120)
-        assert p.returncode == 0, err[-800:]
-        results.append(json.loads(out.strip().splitlines()[-1]))
+    results = _run_workers(root)
     st = Store(root)
     assert sum(r["ok"] for r in results) > 50, results
     assert [o for r in results for o in r["other"]] == []
     assert _recovery_records(st) == []
     assert not list(st.p("txn").iterdir())
+
+
+def test_the_operation_window_starts_after_a_slow_start(tmp_path: Path) -> None:
+    """#236: each worker takes 3 s to start, as long as the whole window. Every worker still
+    gets the full 3 s of operations, so the count measures the store, not start-up."""
+    root = tmp_path / "s"
+    Store(root).ensure()
+    results = _run_workers(root, startup_s=3.0)
+    assert all(r["ok"] > 0 for r in results), results
+    assert sum(r["ok"] for r in results) > 50, results
+    assert [o for r in results for o in r["other"]] == []

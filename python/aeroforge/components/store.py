@@ -72,6 +72,15 @@ LAYOUT_VERSION = 1
 APP_IDENTIFIER = "org.aeroforge.desktop"
 
 
+def _present(path: Path) -> bool:
+    """Do not mistake denied access for absence (Path.exists suppresses both on Python 3.14)."""
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return True
+
+
 def utcnow() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -393,21 +402,27 @@ class Store:
             commit = txn / "commit.json"
             # Cheap checks first, without opening anything: a writer may be deleting a finished
             # transaction meanwhile (outside .index.lock), and on Windows opening a file being
-            # deleted fails. Every staged file is moved out by a complete update.
+            # deleted fails. Every staged file is moved out by a complete update. On Windows a
+            # path that is being deleted (delete pending) is denied until the delete completes:
+            # listing stage/ and checking commit.json fail with
+            # ERROR_ACCESS_DENIED, so each is waited out (retry_sharing; #239) until the path
+            # is gone; a denial that persists is raised.
             try:
-                if not commit.exists() or not any((txn / "stage").iterdir()):
+                if not _fs.retry_sharing(
+                        lambda t=txn: _present(t / "commit.json")
+                        and any((t / "stage").iterdir())):
                     continue
             except (FileNotFoundError, NotADirectoryError):
                 continue  # no stage/ (not an index update), or finished meanwhile
             try:
-                moves = self._staged_moves(txn)
+                moves = _fs.retry_sharing(lambda t=txn: self._staged_moves(t))
             except ManifestError:
                 continue
             except OSError:
-                if not commit.exists():
+                if not _fs.retry_sharing(lambda c=commit: _present(c)):
                     continue  # finished meanwhile (its files were all in place)
                 raise
-            if any(src.exists() for src, _ in moves):
+            if _fs.retry_sharing(lambda m=moves: any(_present(src) for src, _ in m)):
                 out.append(txn.name)
         return out
 
@@ -436,7 +451,7 @@ class Store:
         with self.index_lock():
             parents = set()
             for src, dest in moves:
-                if not src.exists():
+                if not _fs.retry_sharing(lambda path=src: _present(path)):
                     continue  # moved before a crash
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 _fs.replace(src, dest)
@@ -599,7 +614,7 @@ class Store:
                                                f"{txn.name} yet ({e}); retried by the next "
                                                "recovery")
                 elif op == "index":
-                    committed = (txn / "commit.json").exists()
+                    committed = _fs.retry_sharing(lambda t=txn: _present(t / "commit.json"))
                     if committed:
                         try:
                             self._apply_staged(txn)
