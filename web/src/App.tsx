@@ -80,6 +80,15 @@ function GearIcon() {
   );
 }
 
+function SearchIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function Logo() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -131,6 +140,7 @@ function TopBar() {
       </nav>
       <div className="spacer" />
       <button className="palette-hint" onClick={() => patch({ paletteOpen: true })} data-testid="open-palette">
+        <SearchIcon />
         <span>Search commands</span>
         <span style={{ marginLeft: 'auto' }}>
           <kbd>{formatCombo('Mod+K', IS_MAC)}</kbd>
@@ -199,7 +209,7 @@ function Center() {
 function Right() {
   const tab = useApp((s) => s.right);
   return (
-    <div className="panel" style={{ borderLeft: '1px solid var(--line)' }}>
+    <div className="panel">
       <Tabs tabs={RIGHT} value={tab} onChange={showRight} label="Inspector" />
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column' }}>
         {tab === 'parameters' && <Parameters />}
@@ -213,7 +223,7 @@ function Right() {
 function Bottom() {
   const tab = useApp((s) => s.bottom);
   return (
-    <div className="panel" style={{ borderTop: '1px solid var(--line)' }}>
+    <div className="panel">
       <Tabs tabs={BOTTOM} value={tab} onChange={showBottom} label="Output" />
       <div className="panel-body" style={{ display: 'flex', flexDirection: 'column' }}>
         {tab === 'console' && <Console />}

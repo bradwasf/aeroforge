@@ -14,10 +14,48 @@ import { app, patch, useApp } from '../state/app';
 import { activeRun, displayState } from '../state/events';
 import { cancelActive, runNodes } from '../state/runs';
 
-const W = 168;
+const W = 172;
 const H = 44;
-const GX = 64;
+const GX = 30;
 const GY = 18;
+/** Text area inside a node: from the left padding to the right padding. */
+const NAME_X = 24;
+const SUB_X = 12;
+const PAD_R = 10;
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+/** Rendered width of `text` in px for a CSS font shorthand; a rough estimate without canvas. */
+function textWidth(text: string, font: string): number {
+  if (measureCtx === undefined) measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+  if (!measureCtx) return text.length * 6.5;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+/** The UI font family (tokens.css --font-ui), read when first needed. */
+let uiFont: string | undefined;
+function nodeFont(weight: number, px: number): string {
+  if (uiFont === undefined)
+    uiFont = (typeof document !== 'undefined' && getComputedStyle(document.documentElement).getPropertyValue('--font-ui').trim()) || 'sans-serif';
+  return `${weight} ${px}px ${uiFont}`;
+}
+/** `text` cut with an ellipsis so it fits `max` px in `font` (full text stays in the node's title). */
+function fit(text: string, max: number, font: string): string {
+  if (textWidth(text, font) <= max) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (textWidth(text.slice(0, mid) + '…', font) <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo) + '…';
+}
+/** Node subtitle "state · type": the state is kept whole, the type is ellipsized first. */
+function subtitle(state: string, type: string, max: number, font: string): string {
+  const head = `${state} · `;
+  const room = max - textWidth(head, font);
+  return room > textWidth('…', font) ? head + fit(type, room, font) : fit(state, max, font);
+}
 
 function reasonText(n: GraphNodeStatus): string {
   if (n.reasons.length === 0) return n.detail;
@@ -113,7 +151,7 @@ export function GraphView() {
           <svg className="graph-svg" width={width} height={height} role="group" aria-label="Analysis graph" style={{ minWidth: width, minHeight: height }}>
             <defs>
               <marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M0,0 L8,4 L0,8 z" fill="var(--line-strong)" />
+                <path d="M0,0 L8,4 L0,8 z" className="arrowhead" />
               </marker>
             </defs>
             {q.data.edges.map((e) => {
@@ -152,13 +190,13 @@ export function GraphView() {
                   style={{ cursor: 'pointer' }}
                 >
                   <title>{`${n.node} (${n.node_type})\nstate: ${ds}\n${reasonText(n)}`}</title>
-                  <rect width={W} height={H} rx={4} />
-                  <circle cx={10} cy={12} r={4} fill="currentColor" />
-                  <text x={20} y={16}>
-                    {n.node.length > 20 ? n.node.slice(0, 19) + '…' : n.node}
+                  <rect width={W} height={H} rx={6} />
+                  <circle cx={15} cy={15.5} r={3.5} fill="currentColor" />
+                  <text x={NAME_X} y={19.5}>
+                    {fit(n.node, W - NAME_X - PAD_R, nodeFont(500, 12))}
                   </text>
-                  <text x={10} y={33} className="sub">
-                    {ds} · {n.node_type.length > 18 ? n.node_type.slice(0, 17) + '…' : n.node_type}
+                  <text x={SUB_X} y={35} className="sub">
+                    {subtitle(ds, n.node_type, W - SUB_X - PAD_R, nodeFont(400, 11))}
                   </text>
                 </g>
               );
