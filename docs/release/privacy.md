@@ -6,6 +6,14 @@ update check, and only when the user allows it. Two other features can use the n
 when the user acts: the AI assistant, when the user sends a chat message, and the component
 manager, when the user asks it for a component (below).
 
+## Online setup
+
+The separate online installer asks before contacting GitHub. It requests the selected
+version and platform's full installer from the project's release, following HTTPS redirects
+only to the hosts allowed for updates. The file name reveals the selected version, architecture
+and package format. Setup sends no installation identifier. Direct full downloads remain
+available for offline installation.
+
 ## What the update check sends (measured)
 
 `auto_check` is `ask` on first run: **no request at all** until the user chooses. With checks on

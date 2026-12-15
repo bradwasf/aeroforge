@@ -10,7 +10,6 @@ from pydantic import Field
 
 from aeroforge.analyses._atmosphere import G0, isa
 from aeroforge.analyses.accuracy import estimate, estimate_type
-from aeroforge.analyses.fixed_wing import sizing as sz
 from aeroforge.analyses.fixed_wing.polar import ParabolicPolar
 from aeroforge.analyses.nodes._common import (
     DEFAULT_K_LOSS,
@@ -106,6 +105,7 @@ class ConstraintAnalysisNode(AnalysisNode):
     settings_model = SizingSettings
 
     def run(self, ctx: NodeContext) -> SizingOutput:
+        from aeroforge.analyses.fixed_wing import sizing as sz
         from aeroforge.analyses.nodes._common import reference_geometry
 
         st = SizingSettings.model_validate(ctx.settings)

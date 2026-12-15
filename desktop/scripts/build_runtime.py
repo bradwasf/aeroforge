@@ -137,8 +137,10 @@ def strip(root: Path) -> list[dict]:
             files, size = _remove(paths)
             removed.append({"removed": ", ".join(str(p.relative_to(root)) for p in paths),
                             "files": files, "bytes": size, "reason": STRIP_REASONS[name]})
+    # Windows matches lib/thread* against Lib/threading.py. Only Tcl's versioned
+    # Thread package belongs here. Python needs threading even to import sysconfig.
     tcl = [p for pattern in ("lib/libtcl*", "lib/libtk*", "lib/tcl*", "lib/tk*", "lib/itcl*",
-                             "lib/thread*", "tcl", "DLLs/_tkinter*", "DLLs/tcl*", "DLLs/tk*")
+                             "lib/thread[0-9]*", "tcl", "DLLs/_tkinter*", "DLLs/tcl*", "DLLs/tk*")
            for p in sorted(root.glob(pattern))]
     if tcl:
         files, size = _remove(tcl)

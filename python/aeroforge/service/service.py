@@ -2180,7 +2180,7 @@ class AeroForgeService:
             "home": str(self.home),
             "node_types": len(self.plugins.node_types.ids()),
             "templates": len(self.plugins.templates),
-            "solvers": len(self.plugins.solvers.list()),
+            "solvers": self.plugins.solver_count(),
             "plugin_problems": list(self.plugins.problems),
         }
 

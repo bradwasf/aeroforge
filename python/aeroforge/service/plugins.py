@@ -327,6 +327,15 @@ class Plugins:
     """Geometry / airfoil file importers (``add_importer``); used by
     :meth:`AeroForgeService.import_file` and the agent tool ``import_file``."""
 
+    def solver_count(self) -> int:
+        """Count registered solvers, including unavailable ones, for the health response."""
+        # Listing the standard catalog constructs adapters, imports their scientific
+        # packages and probes local binaries. Health runs on every desktop launch.
+        if isinstance(self.solvers, AdapterRegistryCatalog):
+            return len(self.solvers.registry.ids())
+        # Preserve the list/resolver protocol for custom catalogs.
+        return len(self.solvers.list())
+
     def add_importer(self, importer: FileImporter) -> None:
         if any(i.name == importer.name for i in self.importers):
             raise ValueError(f"importer {importer.name!r} registered twice")

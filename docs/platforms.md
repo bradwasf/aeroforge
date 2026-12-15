@@ -158,8 +158,13 @@ git push origin HEAD:refs/heads/windows-ci/<topic>          # gates + step-4 rep
 gh workflow run windows-tests.yml --ref <branch> -f suite=false   # gates only
 ```
 
-A push whose head commit message contains `[windows-ci skip-suite]` runs the gates only. The
-`gates` job runs steps 0-3 and decides the run's conclusion. The `suite` job runs step 4 in
+Branches named `windows-ci/online-setup-*` also run the [x64 installer smoke test](../tests/windows_online_setup_smoke.py).
+It builds an unsigned test package with a throwaway updater key, verifies the download
+over local HTTPS and checks the installed runtime. The runner discards all binaries.
+Licence findings stay visible in the log and still block release builds.
+
+A head commit containing `[windows-ci skip-suite]` omits the optional report.
+The `gates` job runs steps 0-3. Both the gates and any requested installer test must pass. The `suite` job runs step 4 in
 three shards of test files (`-SuiteOnly -SuiteShard k/3 -SuiteWorkers <CPUs>`, about 30 min
 each on the 2-vCPU runner); it is `continue-on-error`, a report. A full run is about 100 job
 minutes, the gates alone about 5. Both jobs run on x64 (`windows-latest`) and arm64

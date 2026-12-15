@@ -26,11 +26,11 @@ Map data must come from the user (test data or a blade-element solver); none is 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cache
 
 import numpy as np
-from scipy.optimize import brentq
 
 __all__ = [
     "PropellerMap",
@@ -84,6 +84,14 @@ def actuator_disk_static_thrust(
     return (k_loss * shaft_power * math.sqrt(2.0 * rho * disk_area)) ** (2.0 / 3.0)
 
 
+@cache
+def _brent_solver() -> Callable[..., float]:
+    """Defer SciPy until a solve, with one import across all points of a sweep."""
+    from scipy.optimize import brentq
+
+    return brentq
+
+
 def actuator_disk_thrust_from_power(
     shaft_power: float, airspeed: float, rho: float, disk_area: float, k_loss: float
 ) -> float:
@@ -105,6 +113,7 @@ def actuator_disk_thrust_from_power(
     def f(t: float) -> float:
         return actuator_disk_ideal_power(t, airspeed, rho, disk_area) - p_eff
 
+    brentq = _brent_solver()
     return float(brentq(f, 0.0, t_static, xtol=1e-12 * t_static, rtol=4 * np.finfo(float).eps))
 
 
@@ -191,4 +200,5 @@ class PropellerMap:
         f_lo, f_hi = f(n_lo), f(n_hi)
         if f_lo > 0 or f_hi < 0:
             raise ValueError("shaft power cannot be absorbed within the map range and n_max")
+        brentq = _brent_solver()
         return float(brentq(f, n_lo, n_hi, xtol=1e-12 * n_hi))

@@ -216,10 +216,12 @@ async fn read_capped(mut res: reqwest::Response, max: usize) -> Result<Vec<u8>, 
     Ok(body)
 }
 
-/// The client for the manifest request. reqwest is built without a TLS crypto provider (the
-/// plugin's `rustls-tls` feature), and building a client without one panics, so install the
+/// HTTPS client for manifests and online setup. Callers validate the initial URL
+/// with [`endpoints::check`]. The timeout covers the entire request, including the body.
+/// reqwest is built without a TLS crypto provider (the plugin's `rustls-tls` feature),
+/// and building a client without one panics, so install the
 /// same provider the plugin installs (ring) first, as the plugin does.
-fn manifest_client(timeout: Duration) -> Result<reqwest::Client, String> {
+pub fn manifest_client(timeout: Duration) -> Result<reqwest::Client, String> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         // The provider is process-wide and the plugin installs this same one for the download,
         // so both requests use identical TLS. rustls 0.23.48 deprecates it only for lacking

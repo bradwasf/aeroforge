@@ -30,3 +30,7 @@ overflow-checks = true
 lto = "thin"
 codegen-units = 4
 
+# Keep Python ABI exports, omit private symbols from the shipped extension.
+[profile.release.package.aeroforge-py]
+strip = "symbols"
+

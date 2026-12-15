@@ -56,6 +56,7 @@ def test_health_and_meta(client):
     assert client.get("/api/session").json() == {"user": "alice", "kind": "human"}
     assert {t["type_id"] for t in client.get("/api/node-types").json()} >= {"test.planform"}
     solvers = client.get("/api/solvers").json()
+    assert h["solvers"] == len(solvers)
     assert solvers[0]["id"] == "toy-solver" and solvers[0]["available"]
 
 

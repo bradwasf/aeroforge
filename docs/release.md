@@ -51,6 +51,22 @@ installers are last offered. `--dl-cache DIR` may pre-seed the archives in
 `DIR/third-party-source/`. Release-wide: `latest.unsigned.json` (or `latest.json` +
 `*.sig` when signed), `RELEASE_NOTES_<version>.md`, `SHA256SUMS`, and `SHA256SUMS.minisig` when signed.
 
+### Online setup ZIPs
+
+For each native installer, `build_target.sh` runs `desktop/scripts/online_setup.py` to
+build a standalone Rust executable. Each `*-online.zip` must fit in 1/50 of its full
+installer's bytes, including notices. The build log reports both downloads and their sum.
+The release checksums cover these ZIPs. Only the normal update artifacts enter the updater
+manifest. The macOS app-only build has no DMG and therefore no starter.
+
+If you sign or staple an installer after building, regenerate its ZIP on the target host
+with `python desktop/scripts/online_setup.py --out DIR --target TRIPLE` before generating
+release checksums. Use the target's asset directory with its `artifacts-<target>.json` and
+the original build tree with `desktop/notices-out`. Any change to the installer invalidates
+the embedded digest. Test-key builds require a loopback HTTPS server on
+`AEROFORGE_TEST_SETUP_PORT` with the test CA in `AEROFORGE_TEST_EXTRA_CA`. They cannot
+download production installers. See [online setup](modules/desktop.md#online-setup).
+
 ### Targets
 
 | Target | Where | Default |
