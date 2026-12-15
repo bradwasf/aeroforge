@@ -31,9 +31,9 @@ bound on the integration error nor a guarantee about the final percentage.
 
 ## Fresh cross-build check
 
-These measurements use the earlier lattice-only example. The current
-[combined example](navion-lateral.md#cross-build-verification) was also
-checked against a fresh pair after updating the dynamics linearization.
+These measurements use the earlier lattice-only example. Fresh pairs also
+cover the [lateral model](navion-lateral.md#cross-build-verification) and
+the [current yaw models and dynamics linearization](dynamics-heading.md#paired-build-check).
 
 The rules above were chosen after observing the original misses and before
 the following fresh solves. A new reference/accelerated pair on the same
