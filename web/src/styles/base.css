@@ -1155,11 +1155,8 @@ table.grid tr.selected td:first-child {
   fill: var(--bg-sel);
 }
 .graph-svg .node:focus-visible {
-  outline: none;
-}
-.graph-svg .node:focus-visible rect {
-  stroke: var(--focus);
-  stroke-width: 2;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .graph-svg .node text {
   fill: var(--fg-0);
@@ -1234,8 +1231,44 @@ table.grid tr.selected td:first-child {
 .toolbar .pill {
   color: var(--fg-2);
 }
-.toolbar .pill .dot {
-  color: inherit;
+.toolbar .pill.st-fresh .dot {
+  color: var(--st-fresh);
+}
+.toolbar .pill.st-stale .dot {
+  color: var(--st-stale);
+}
+.toolbar .pill.st-running .dot {
+  color: var(--st-running);
+}
+.toolbar .pill.st-blocked .dot {
+  color: var(--st-blocked);
+}
+.toolbar .pill.st-failed .dot {
+  color: var(--st-failed);
+}
+.toolbar .pill.st-unavailable .dot,
+.toolbar .pill.st-cancelled .dot,
+.toolbar .pill.st-unknown .dot {
+  color: var(--st-unavailable);
+}
+.toolbar .pill.cs-pass .dot,
+.toolbar .pill.cs-met .dot,
+.toolbar .pill.cs-verified .dot {
+  color: var(--ok);
+}
+.toolbar .pill.cs-fail .dot,
+.toolbar .pill.cs-violated .dot,
+.toolbar .pill.cs-error .dot {
+  color: var(--err);
+}
+.toolbar .pill.cs-indeterminate .dot {
+  color: var(--warn);
+}
+.toolbar .pill.cs-unknown .dot,
+.toolbar .pill.cs-unverified .dot,
+.toolbar .pill.cs-no_constraint .dot,
+.toolbar .pill.cs-none .dot {
+  color: var(--fg-2);
 }
 .scroll {
   overflow: auto;
