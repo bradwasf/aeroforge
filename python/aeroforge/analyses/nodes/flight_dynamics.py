@@ -23,6 +23,7 @@ Control limits are the model's control-surface deflection limits (``/geometry/wi
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -146,8 +147,13 @@ def dynamics_model(ctx: NodeContext, st: DynamicsSettings) -> tuple[dict[str, An
     return model, d
 
 
+# Match the dynamics core's default (trim.rs, tol_d). Keep the solver's
+# stopping criterion and the comparison's residual scale tied together.
+_TRIM_TOL = 1e-10
+
+
 def _trim_spec(d: Any) -> dict[str, float]:
-    return {"airspeed": float(d.airspeed), "altitude": float(d.altitude)}
+    return {"airspeed": float(d.airspeed), "altitude": float(d.altitude), "tolerance": _TRIM_TOL}
 
 
 # --------------------------------------------------------------------------- stability.dynamic
@@ -211,6 +217,11 @@ class DynamicStabilityNode(AnalysisNode):
     fidelity = "low"
     provenance = "solver_output"  # derived from aero-solver derivatives
     settings_model = DynamicsSettings
+
+    @classmethod
+    def relative_change_floors(cls, settings: Mapping[str, Any]) -> dict[str, float]:
+        """The trim solver accepts any scaled residual norm up to this value."""
+        return {"/trim_residual": _TRIM_TOL}
 
     def run(self, ctx: NodeContext) -> DynamicStabilityOutput:
         import numpy as np
@@ -337,6 +348,14 @@ class Simulation6DofNode(AnalysisNode):
     fidelity = "low"
     provenance = "solver_output"
     settings_model = SimulationSettings
+
+    @classmethod
+    def relative_change_floors(cls, settings: Mapping[str, Any]) -> dict[str, float]:
+        """Keep at least half the binary64 fraction bits for the norm defect."""
+        # r = |norm(q) - 1| before projection. A one-ulp perturbation of
+        # norm(q) near unity changes r relatively by up to eps/r. Requiring
+        # eps/r < sqrt(eps) gives this denominator floor, not an error bound.
+        return {"/max_quaternion_norm_error": math.sqrt(math.ulp(1.0))}
 
     def run(self, ctx: NodeContext) -> SimulationOutput:
         import numpy as np

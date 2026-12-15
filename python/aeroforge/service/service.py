@@ -1914,6 +1914,8 @@ class AeroForgeService:
             x, y = self._result_entry(ea[name]), self._result_entry(eb[name])
             qa = {q["path"]: q for q in x["quantities"]}
             qb = {q["path"]: q for q in y["quantities"]}
+            spec = built.graph.specs.get(name)
+            floors = spec.node.relative_change_floors(built.graph.settings[name]) if spec else {}
             item: dict[str, Any] = {
                 "node": name,
                 "state_a": x["state"],
@@ -1932,7 +1934,7 @@ class AeroForgeService:
                     "provenance_b": None if vb is None else vb["provenance"],
                 }
                 if va is not None and vb is not None:
-                    o.update(_delta(va["value"], vb["value"]))
+                    o.update(_delta(va["value"], vb["value"], floor=floors.get(path)))
                 item["outputs"].append(o)
             deltas.append(item)
         ca = self._constraints_for(ma, ea)["constraints"]
@@ -2334,7 +2336,7 @@ def _jsonable(x: Any) -> Any:
     return str(x)
 
 
-def _delta(a: Any, b: Any) -> dict[str, Any]:
+def _delta(a: Any, b: Any, *, floor: float | None = None) -> dict[str, Any]:
     if isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
             return {"delta": None, "note": f"array length changed {len(a)} -> {len(b)}"}
@@ -2342,7 +2344,22 @@ def _delta(a: Any, b: Any) -> dict[str, Any]:
         return {"delta": d, "max_abs_delta": max((abs(v) for v in d), default=0.0)}
     if isinstance(a, int | float) and isinstance(b, int | float):
         d = b - a
-        return {"delta": d, "rel_delta": None if a == 0 else d / abs(a)}
+        # Keep A, B and the signed change even if a percentage is ill-conditioned.
+        # No universal epsilon cutoff: a tiny dimensional quantity can be well resolved.
+        out: dict[str, Any] = {"delta": d, "rel_delta": None}
+        if floor is not None:
+            if not math.isfinite(floor) or floor <= 0:
+                raise ValueError("relative change floor must be finite and positive")
+            out["rel_delta_floor"] = floor
+        if floor is not None and abs(a) <= floor:
+            out["rel_delta_reason"] = "within_resolution"
+        elif a == 0:
+            out["rel_delta_reason"] = "zero_baseline"
+        elif math.isfinite(ratio := d / abs(a)):
+            out["rel_delta"] = ratio
+        else:
+            out["rel_delta_reason"] = "overflow"
+        return out
     return {"delta": None}
 
 

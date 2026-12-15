@@ -193,6 +193,28 @@ def test_n3_incremental_recompute_after_the_tail_chord_edit(slice_run: dict[str,
 
 
 @needs_avl
+def test_trim_and_simulation_deltas_retain_raw_values(slice_run: dict[str, Any]) -> None:
+    """Use the same residual limits as the trim contracts and half of 52 norm fraction bits."""
+    steps = slice_run["summary"]["steps"]
+    rows = {
+        (n["node"], o["path"]): o
+        for n in steps["11_compare"]["result_deltas"]
+        for o in n["outputs"]
+    }
+    for node, key, floor in [
+        ("derivatives", "Cm_trim", 1e-8),
+        ("dynamics", "trim_residual", 1e-10),
+        ("simulation", "max_quaternion_norm_error", 2.0**-26),
+    ]:
+        row = rows[node, "/" + key]
+        assert row["unit"] == "1"
+        assert row["a"] == slice_run["results"][node]["outputs"][key]
+        assert row["delta"] == row["b"] - row["a"]
+        assert abs(row["a"]) <= row["rel_delta_floor"] == floor
+        assert row["rel_delta"] is None and row["rel_delta_reason"] == "within_resolution"
+
+
+@needs_avl
 @pytest.mark.slow
 def test_n3_edited_outputs_match_empty_cache(slice_run: dict[str, Any], tmp_path: Path) -> None:
     """Compare every output with an independent project containing only revision B."""
@@ -509,6 +531,10 @@ def test_slice_through_the_http_api(navion: dict[str, Any], tmp_path: Path) -> N
     assert sorted(done["result"]["cached"]) == ["mass", "propulsion"]
     cmp_ = client.get(f"/api/projects/{pid}/compare", params={"a": rev_a, "b": rev_b}).json()
     assert "dynamics" in cmp_["invalidated"]
+    rows = {(n["node"], o["path"]): o for n in cmp_["result_deltas"] for o in n["outputs"]}
+    assert rows["dynamics", "/trim_residual"]["rel_delta_reason"] == "within_resolution"
+    # This HTTP run uses the unmodified template and a single linear step.
+    assert rows["derivatives", "/Cm_trim"].get("rel_delta_floor") is None
     rep = client.post(f"/api/projects/{pid}/reports", json={"revision": rev_b,
                                                             "compare_to": rev_a})
     assert rep.status_code == 202, rep.text

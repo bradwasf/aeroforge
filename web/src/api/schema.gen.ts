@@ -2400,6 +2400,16 @@ export interface components {
             provenance_b: string | null;
             /** Rel Delta */
             rel_delta?: number | null;
+            /**
+             * Rel Delta Floor
+             * @description Relative change requires |A| above this value in output units
+             */
+            rel_delta_floor?: number | null;
+            /**
+             * Rel Delta Reason
+             * @description Why a scalar relative change cannot be reported
+             */
+            rel_delta_reason?: ("zero_baseline" | "within_resolution" | "overflow") | null;
             /** Unit */
             unit: string | null;
         } & {

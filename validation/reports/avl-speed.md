@@ -108,11 +108,12 @@ reran ten nodes and reused mass and propulsion. Report hashes reproduced
 within each run. The accelerated solver does not resolve the four model
 discrepancies in CY_β, Cn_p, Cn_δa and spiral stability.
 
-**The complete diagnostic comparison fails on three relative changes in each
-pair.** These are ratios (B − A)/|A| for the tail edit. All underlying
+**Historical result.** The original comparison failed on three relative changes in each
+pair. The [follow-up audit](relative-change.md) preserves absolute deltas and flags
+percentages below numerical resolution. The unchanged checker passed on fresh runs. These are ratios (B − A)/|A| for the tail edit. All underlying
 values and absolute changes pass. The denominator is tiny in each case,
 so the relative changes, especially the sign of the change in trim residual,
-are unreliable across builds. The checker exits nonzero and prints each miss.
+are unreliable across builds. Replaying the archived pairs still demonstrates the original failure.
 
 | Diagnostic | Reference A | Accelerated A | Reference ratio | Accelerated ratio |
 |---|---:|---:|---:|---:|

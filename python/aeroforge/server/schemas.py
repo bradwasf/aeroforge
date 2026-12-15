@@ -492,6 +492,12 @@ class OutputDelta(_M):
     provenance_b: str | None
     delta: float | list[float] | None = None
     rel_delta: float | None = None
+    rel_delta_reason: Literal["zero_baseline", "within_resolution", "overflow"] | None = Field(
+        default=None, description="Why a scalar relative change cannot be reported"
+    )
+    rel_delta_floor: float | None = Field(
+        default=None, gt=0, description="Relative change requires |A| above this value in output units"
+    )
     max_abs_delta: float | None = None
 
 

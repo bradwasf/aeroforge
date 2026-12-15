@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Mapping
 from typing import Annotated, Any
 
 from pydantic import Field
@@ -434,6 +435,11 @@ class AeroDerivativesNode(AnalysisNode):
     provenance = "solver_output"
     settings_model = DerivativeSettings
     timeout_s = 900.0
+
+    @classmethod
+    def relative_change_floors(cls, settings: Mapping[str, Any]) -> dict[str, float]:
+        """Only iterated trim solves for zero moment to a specified tolerance."""
+        return {"/Cm_trim": _TRIM_TOL} if settings.get("refine_trim") else {}
 
     def run(self, ctx: NodeContext) -> DerivativesOutput:
         from aeroforge.analyses._atmosphere import G0

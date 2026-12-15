@@ -3131,6 +3131,36 @@
             ],
             "title": "Rel Delta"
           },
+          "rel_delta_floor": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Relative change requires |A| above this value in output units",
+            "title": "Rel Delta Floor"
+          },
+          "rel_delta_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zero_baseline",
+                  "within_resolution",
+                  "overflow"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a scalar relative change cannot be reported",
+            "title": "Rel Delta Reason"
+          },
           "unit": {
             "anyOf": [
               {
