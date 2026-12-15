@@ -99,7 +99,8 @@ def _grids(fine: _Grid) -> list[_Grid]:
     return grids
 
 
-def _slopes(case: dict[str, Any], fine: _Grid) -> tuple[dict[_Grid, tuple[float, float]], float]:
+def _sweep(case: dict[str, Any], angles: np.ndarray) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Match Reynolds number at nominal Mach for the supplied angles in radians."""
     mach = score.WING_MACH
     re = next(
         b["conditions"]["reynolds"] for b in case["measurements"] if b["conditions"].get("reynolds")
@@ -109,8 +110,6 @@ def _slopes(case: dict[str, Any], fine: _Grid) -> tuple[dict[_Grid, tuple[float,
         "aircraft": score.wing_aircraft(scaled),
         "moment_ref_struct": scaled["geometry"]["reference"]["moment_ref_m"],
     }
-    a = score.WING_ALPHAS
-    angles = np.radians(a[(a >= score.WING_FIT[0]) & (a <= score.WING_FIT[1])])
     speed = FlightCondition.from_mach(mach).velocity
     settings = {
         "conditions": [{"velocity": speed, "alpha": x} for x in angles],
@@ -118,6 +117,14 @@ def _slopes(case: dict[str, Any], fine: _Grid) -> tuple[dict[_Grid, tuple[float,
         "hinge_moments": False,
         "convergence": False,
     }
+    return view, settings
+
+
+def _slopes(case: dict[str, Any], fine: _Grid) -> tuple[dict[_Grid, tuple[float, float]], float]:
+    mach = score.WING_MACH
+    a = score.WING_ALPHAS
+    angles = np.radians(a[(a >= score.WING_FIT[0]) & (a <= score.WING_FIT[1])])
+    view, settings = _sweep(case, angles)
     root, tip = case["geometry"]["sections"]
     slopes = {}
     parity = 0.0
