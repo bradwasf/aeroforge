@@ -79,3 +79,42 @@ def test_platform_tree_keeps_only_binary_signatures(
     assert ident["tree"] == expected.hexdigest()
     assert set(binaries) == {str((tmp_path / "c.so").resolve())}
     assert set(node._file_cache) == {str(tmp_path / "c.so")}
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_footprint_counts_only_application_files(tmp_path: Path, windows: bool) -> None:
+    import json
+
+    script = Path(__file__).resolve().parents[1] / "desktop/scripts/app_footprint.py"
+    runtime = tmp_path / "runtime"
+    site = runtime / ("Lib" if windows else "lib/python3.13") / "site-packages"
+    scripts = runtime / ("Scripts" if windows else "bin")
+    web = tmp_path / "web"
+    shell = tmp_path / "aeroforge-desktop"
+    payload = {
+        site / "aeroforge/__init__.py": b"# source",
+        site / "aeroforge/__pycache__/demo.pyc": b"bytecode",
+        site / "aeroforge-1.dist-info/entry_points.txt": b"[console_scripts]\naeroforge = app:main",
+        scripts / ("aeroforge.exe" if windows else "aeroforge"): b"launcher",
+        web / "index.html": b"page",
+        shell: b"shell",
+    }
+    for path, data in payload.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def measure() -> dict:
+        return json.loads(
+            subprocess.check_output(
+                [sys.executable, script, "files", runtime, web, shell], cwd=tmp_path
+            )
+        )
+
+    # Exact byte counts from the fixture. External files must change neither metric.
+    before = measure()
+    assert before["total"]["installed_bytes"] == sum(map(len, payload.values()))
+    assert before["total"]["tar_gz_bytes"] > 0
+    (scripts / "python").write_bytes(b"interpreter")
+    (site / "aeroforge_extra.py").write_bytes(b"other package")
+    (scripts / "aeroforge-extra").write_bytes(b"other launcher")
+    assert measure() == before
