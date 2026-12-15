@@ -136,10 +136,8 @@ def test_r7a_report_2d_rows_at_printed_precision(blk, q, sel, n, bias, rms, mx, 
 #: Wing statistics: quantity -> (VLM, lifting line, AeroBuildup) bias / RMS; None = not run.
 REPORT_3D = {
     "CL_alpha": [("+0.0027", "0.0029"), ("+0.0083", "0.0083"), ("+0.0079", "0.0079")],
-    # asb.vlm alpha_L0 and Cm_L0: re-scored after #118 (default camber_normals "collocation";
-    # under "panel_mean" they were +0.68 / 0.72 and -0.011 / 0.012)
-    "alpha_L0": [("+0.30", "0.37"), ("+0.30", "0.35"), ("-0.51", "0.57")],
-    "Cm_L0": [("-0.0065", "0.0082"), ("-0.0057", "0.0072"), ("-0.0056", "0.0071")],
+    "alpha_L0": [("+0.68", "0.72"), ("+0.30", "0.35"), ("-0.51", "0.57")],
+    "Cm_L0": [("-0.011", "0.012"), ("-0.0057", "0.0072"), ("-0.0056", "0.0071")],
     "dCm_dCL_L0": [("-0.010", "0.013"), ("-0.015", "0.017"), ("-0.0045", "0.0083")],
     "CD_min": [None, ("-0.00121", "0.00126"), ("-0.00157", "0.00165")],  # see test_rd5_*
     "CL_max": [None, ("-0.11", "0.15"), ("+0.22", "0.23")],
@@ -193,13 +191,9 @@ def test_r7a_slope_excess_quoted_in_the_report():
 # ---- R7b: fresh solver runs, direct calls --------------------------------------------------------
 
 
-def _wing_direct(case: dict, k: float, solver: str, vlm_normals: str | None = None) -> dict[str, float]:
+def _wing_direct(case: dict, k: float, solver: str) -> dict[str, float]:
     """The documented wing method, re-implemented: 9 sections, linear chord/twist/thickness,
-    ISA sea level M 0.15, every length × k, alpha -6..22, fits over -4..6 deg.
-
-    ``vlm_normals`` (asb.vlm only): run the AeroForge asb.vlm adapter on the same airplane with
-    this ``camber_normals`` instead of AeroSandbox's own VortexLatticeMethod (#118: the
-    adapter's default since v7, "collocation", is not AeroSandbox's rule)."""
+    ISA sea level M 0.15, every length × k, alpha -6..22, fits over -4..6 deg."""
     import aerosandbox as asb
     from aerosandbox.geometry.airfoil.airfoil_families import get_NACA_coordinates
 
@@ -222,15 +216,7 @@ def _wing_direct(case: dict, k: float, solver: str, vlm_normals: str | None = No
     atm = asb.Atmosphere(altitude=0.0, method="isa")
     al = np.arange(-6.0, 22.0 + 1e-9, 1.0)
     cl, cd, cm = [], [], []
-    if vlm_normals is not None:
-        from aeroforge.solvers import default_registry, execute
-
-        v = 0.15 * float(atm.speed_of_sound())
-        o = execute(default_registry().get("asb.vlm"), {"airplane": ap, "moment_ref_struct": ref},
-                    {"conditions": [{"velocity": v, "alpha": math.radians(a)} for a in al],
-                     "options": {"camber_normals": vlm_normals}})
-        cl, cd, cm = (list(np.asarray(o[q], float)) for q in ("CL", "CD", "Cm"))
-    for a in al if vlm_normals is None else ():
+    for a in al:
         op = asb.OperatingPoint(atmosphere=atm, velocity=0.15 * atm.speed_of_sound(), alpha=float(a))
         if solver == "asb.liftingline":
             res = asb.LiftingLine(airplane=ap, op_point=op, xyz_ref=ref, model_size="large",
@@ -262,22 +248,12 @@ def _wing_direct(case: dict, k: float, solver: str, vlm_normals: str | None = No
 @pytest.mark.parametrize("cid", ["neely1947.wing-2.5-8-44.16", "neely1947.wing-3.5-12-44.22.1"])
 @pytest.mark.parametrize("solver", ["asb.liftingline", "asb.aerobuildup", "asb.vlm"])
 def test_r7b_fresh_wing_runs_reproduce_stored_predictions(cid, solver):
-    """asb.vlm (#118): since adapter v7 its default camber_normals is "collocation", which
-    AeroSandbox's VortexLatticeMethod does not implement. Its stored predictions are therefore
-    reproduced by the adapter on the directly built airplane, and the adapter under
-    "panel_mean" is held to AeroSandbox's own VortexLatticeMethod called directly, so the
-    geometry, conditions and lattice of the scorer stay checked against AeroSandbox."""
     pytest.importorskip("aerosandbox")
     pts = [p for p in _doc(solver)["points"] if p["case"] == cid]
-    k = pts[0]["length_scale"]
-    got = _wing_direct(_case(cid), k, solver, "collocation" if solver == "asb.vlm" else None)
+    got = _wing_direct(_case(cid), pts[0]["length_scale"], solver)
     assert len(pts) == len(got)
     for p in pts:
         assert got[p["quantity"]] == pytest.approx(p["predicted"], rel=1e-6, abs=1e-9), p["quantity"]
-    if solver == "asb.vlm":
-        own, panel_mean = _wing_direct(_case(cid), k, solver), _wing_direct(_case(cid), k, solver, "panel_mean")
-        for q, x in own.items():
-            assert panel_mean[q] == pytest.approx(x, rel=1e-6, abs=1e-9), q
 
 
 @pytest.mark.slow

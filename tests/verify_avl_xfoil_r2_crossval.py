@@ -70,14 +70,13 @@ def avl_cla(ac, core=(0.0, 1e-4)):
     return float(o["CL_alpha"][0])
 
 
-def asb_run(ac, chord, span, derivatives=True, normals=None):
-    """asb.vlm at the given lattice; ``normals`` None: the adapter's default camber_normals."""
+def asb_run(ac, chord, span, derivatives=True, normals="panel_mean"):
     vlm = default_registry().get("asb.vlm")
-    opts = {"chordwise_resolution": chord, "spanwise_resolution": span}
-    if normals is not None:
-        opts["camber_normals"] = normals
     return execute(vlm, ac, {"conditions": FC, "derivatives": derivatives,
-                             "derivative_vars": ["alpha"], "options": opts})
+                             "derivative_vars": ["alpha"],
+                             "options": {"chordwise_resolution": chord,
+                                         "spanwise_resolution": span,
+                                         "camber_normals": normals}})
 
 
 def asb_cla(ac, level):
@@ -165,19 +164,25 @@ def test_r8_cl_alpha_gap_after_20_merge_camber_is_not_the_driver():
     assert abs(g_camb - g_flat) < 0.0025, (g_camb, g_flat)  # < 0.25 percentage points
 
 
+_D12 = ("defect D12 (AeroSandbox VLM oracle, feat/adapters-aero domain): on a cambered "
+        "(NACA 2412) wing the default asb.vlm (camber_normals='panel_mean') converges at first "
+        "order under chordwise refinement: CL 0.30077 / 0.32210 / 0.33260 / 0.33782 / "
+        "0.34060 / 0.34266 at 4 / 8 / 16 / 32 / 64 / 128 panels (spanwise 4), 16 -> 32 "
+        "+1.57 %, successive differences halving up to 64 panels (ratios 2.03, 2.01, 1.88). The cause is the panel normal: AeroSandbox "
+        "takes it from the panel's mean camber slope and applies it at the 3/4-chord "
+        "collocation point. camber_normals='collocation' (#118) converges "
+        "(test_asb_vlm_cambered_wing_converges_with_collocation_normals); it is not the "
+        "default, because changing the default needs a pre-registered judgement on wings not "
+        "yet run (#118), so this xfail stays for the default")
+
+
 @pytest.mark.slow
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_D12)
 def test_asb_vlm_cambered_wing_converges_under_chordwise_refinement():
-    """Defect D12, resolved by #118. A converging oracle changes by ≤ 1 % between 16 and 32
-    chordwise panels (the uncambered wing changes by < 0.1 % there). Until adapter v7 the
-    default asb.vlm (camber_normals='panel_mean', AeroSandbox's rule) failed this as a strict
-    xfail: CL 0.30077 / 0.32210 / 0.33260 / 0.33782 / 0.34060 / 0.34266 at 4 / 8 / 16 / 32 /
-    64 / 128 panels (spanwise 4), 16 -> 32 +1.57 %, first order (the panel's mean camber
-    slope applied at the 3/4-chord collocation point). The default is now 'collocation', by
-    the pre-registered criterion of #118 (docs/modules/aero-adapters.md)."""
+    # A converging oracle changes by ≤ 1 % between 16 and 32 chordwise panels (the
+    # uncambered wing changes by < 0.1 % there).
     ac = doc(tail=False, fin=False, taper=False)
-    out = [asb_run(ac, c, 4, derivatives=False) for c in (4, 16, 32)]
-    assert all(o.settings["options"]["camber_normals"] == "collocation" for o in out)
-    cl = [float(o["CL"][0]) for o in out]
+    cl = [float(asb_run(ac, c, 4, derivatives=False)["CL"][0]) for c in (4, 16, 32)]
     flat = doc(tail=False, fin=False, taper=False, wing_af="n0012")
     clf = [float(asb_run(flat, c, 4, derivatives=False)["CL"][0]) for c in (16, 32)]
     assert abs(clf[1] / clf[0] - 1.0) <= 0.01  # control: uncambered wing converges
@@ -188,7 +193,7 @@ def test_asb_vlm_cambered_wing_converges_under_chordwise_refinement():
 def test_asb_vlm_cambered_wing_converges_with_collocation_normals():
     """#118 / #62 item 2: the D12 wing with each panel normal taken from the camber slope at
     its collocation point (camber_normals='collocation'). The same ≤ 1 % criterion as the
-    D12 test above, the observed order of the two rules from successive differences
+    default's xfail, the observed order of the two rules from successive differences
     (CL(h) − CL(h/2) ∝ h^p: the ratio of consecutive differences is 2^p), and the #118
     regression bound |CL(96)/CL(64) − 1| ≤ 1e-3."""
     ac = doc(tail=False, fin=False, taper=False)
@@ -199,8 +204,7 @@ def test_asb_vlm_cambered_wing_converges_with_collocation_normals():
     assert abs(col[96] / col[64] - 1.0) <= 1e-3, col
     ratio = (col[8] - col[16]) / (col[16] - col[32])
     assert ratio >= 4.0, (ratio, col)  # p ≥ 2 (measured 4.45, p 2.15)
-    mean = {c: float(asb_run(ac, c, 4, derivatives=False, normals="panel_mean")["CL"][0])
-            for c in (8, 16, 32, 64)}
+    mean = {c: float(asb_run(ac, c, 4, derivatives=False)["CL"][0]) for c in (8, 16, 32, 64)}
     r_mean = [(mean[a] - mean[b]) / (mean[b] - mean[c])
               for a, b, c in ((8, 16, 32), (16, 32, 64))]
     assert all(1.6 <= r <= 2.4 for r in r_mean), (r_mean, mean)  # p ≈ 1 (measured 2.01, 1.88)

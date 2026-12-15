@@ -414,35 +414,3 @@ def test_translation_version_5_note_says_why():
     note = src[src.index("#: 5: "):src.index("TRANSLATION_VERSION = ")]
     assert "_asb.apply_controls" in note and "unchanged" in note
     assert "invalidates canonical tables" in note
-
-
-@pytest.mark.parametrize("normals", ["collocation", "panel_mean"])
-def test_minus_y_wing_mirrors_its_plus_y_wing_under_either_camber_rule(normals):
-    """asb.vlm with each camber_normals rule: a −y surface is translated with its sections
-    mirrored about the chord line (``<name>~flipped``). Its camber line must be the mirror of
-    the +y section's: before the flipped NACA section was recognised as the NACA mean line
-    (negated), collocation used the analytic mean line on +y and the ordinate mid-point camber
-    on −y, and CL differed by 0.4 % (2.9929 against 2.9800)."""
-    c = [fc(alpha_deg=3.0)]
-    opts = {"camber_normals": normals}
-    plus = run("asb.vlm", aircraft({"w": _single_wing(+1)}, REF1, FOILS), c, options=opts)
-    minus = run("asb.vlm", aircraft({"w": _single_wing(-1)}, REF1, FOILS), c, options=opts)
-    for k in ("CL", "CD", "Cm"):
-        assert scalar(minus, k) == pytest.approx(scalar(plus, k), rel=1e-9, abs=1e-12)
-    for k in ("CY", "Cl", "Cn"):
-        assert scalar(minus, k) == pytest.approx(-scalar(plus, k), rel=1e-9, abs=1e-12)
-
-
-def test_a_flipped_naca_section_has_the_negated_mean_line():
-    import aerosandbox as asb
-
-    from aeroforge.solvers.aero._camber import camber_line, naca4_mean_line
-
-    f = asb.Airfoil("naca2412").scale(1.0, -1.0)
-    f.name = f"{f.name}~flipped"
-    line = camber_line(f)
-    x = np.linspace(0.05, 0.95, 19)
-    assert line.source == "naca4_mean_line"
-    assert np.array_equal(line.z(x), -naca4_mean_line(0.02, 0.4, x))
-    g = asb.Airfoil(name="naca2412~flipped", coordinates=asb.Airfoil("naca2412").coordinates)
-    assert camber_line(g).source == "ordinate_spline"  # unflipped coordinates: not the mirror

@@ -194,7 +194,7 @@ def _native(options):
 
 def test_adapter_option_selects_the_normals_and_the_flag():
     base = {"spanwise_resolution": 4, "chordwise_resolution": 10}
-    mean = _native({**base, "camber_normals": "panel_mean"})
+    mean = _native(base)
     col = _native({**base, "camber_normals": "collocation"})
     assert mean.settings["options"]["camber_normals"] == "panel_mean"
     assert col.settings["options"]["camber_normals"] == "collocation"
@@ -202,54 +202,6 @@ def test_adapter_option_selects_the_normals_and_the_flag():
     assert f and "camber_normals='collocation'" in f[0].message
     assert not [x for x in col.flags if x.code == asb3d.FLAG_CAMBER_BC]
     assert float(col["CL"][0]) > float(mean["CL"][0])  # 10 panels: panel-mean ~4 % low
-
-
-def test_default_is_collocation_since_adapter_v7():
-    """#118: the default changed by the pre-registered criterion (docs/modules/aero-adapters.md):
-    a run without the option is the collocation run, bit for bit, and carries no camber flag."""
-    base = {"spanwise_resolution": 4, "chordwise_resolution": 10}
-    default = _native(base)
-    col = _native({**base, "camber_normals": "collocation"})
-    assert default.settings["options"]["camber_normals"] == "collocation"
-    for k in ("CL", "CD", "CY", "Cl", "Cm", "Cn"):
-        assert float(default[k][0]) == float(col[k][0]), k
-    assert not [x for x in default.flags if x.code == asb3d.FLAG_CAMBER_BC]
-    assert not any("was not applied" in w for w in default.warnings)
-
-
-def _folded_airplane():
-    xy = np.array(asb.Airfoil("naca2412").coordinates)
-    xy[250, 0], xy[251, 0] = xy[251, 0], xy[250, 0]  # lower surface folds back
-    return _wing_airplane(asb.Airfoil(name="folded", coordinates=xy))
-
-
-def _run_native(ap, options):
-    return execute(default_registry().get("asb.vlm"),
-                   {"airplane": ap, "moment_ref_struct": [0.25, 0.0, 0.0]},
-                   {"conditions": [FlightCondition(velocity=30.0, alpha=math.radians(2.0))],
-                    "options": options})
-
-
-def test_default_falls_back_to_panel_mean_where_the_camber_slope_is_undefined():
-    """A section that is not single-valued in x has no camber slope. Left at the default, the
-    run does not fail (as it did not before the default changed): it uses AeroSandbox's
-    panel_mean rule, says so, and carries the unestimated camber flag. The result is the
-    explicit panel_mean run."""
-    base = {"spanwise_resolution": 4, "chordwise_resolution": 10}
-    out = _run_native(_folded_airplane(), base)
-    ref = _run_native(_folded_airplane(), {**base, "camber_normals": "panel_mean"})
-    assert out.settings["options"]["camber_normals"] == "panel_mean"
-    assert float(out["CL"][0]) == float(ref["CL"][0])
-    assert any("default camber_normals='collocation' was not applied" in w
-               and "single-valued" in w for w in out.warnings)
-    (f,) = [x for x in out.flags if x.code == asb3d.FLAG_CAMBER_BC]
-    assert "could not be estimated" in f.message
-
-
-def test_explicit_collocation_is_refused_where_the_camber_slope_is_undefined():
-    with pytest.raises(SolverInputError, match="single-valued"):
-        _run_native(_folded_airplane(), {"spanwise_resolution": 4, "chordwise_resolution": 10,
-                                         "camber_normals": "collocation"})
 
 
 @pytest.mark.parametrize("adapter", ["asb.vlm", "asb.aerobuildup", "asb.liftingline"])

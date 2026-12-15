@@ -663,12 +663,8 @@ def airplane_fingerprint(airplane: asb.Airplane) -> str:
 #: flag) from a spline or analytic camber slope instead of a 1e-6 difference of the
 #: piecewise-linear camber, plus a camber-definition estimate and flag for NACA sections meshed
 #: on their ordinates (``asb.vlm_camber_definition``); unknown option keys refused, except AVL
-#: lattice keys, which are dropped with a warning; 7: #118 asb.vlm default
-#: ``camber_normals = "collocation"`` (by the pre-registered criterion in
-#: docs/modules/aero-adapters.md), falling back to "panel_mean" with a warning and flag where a
-#: section's camber slope is undefined; a NACA section mirrored about its chord line (a −y
-#: surface) takes the negated NACA mean line, as its +y image takes the mean line.
-ADAPTER_VERSION = 7
+#: lattice keys, which are dropped with a warning.
+ADAPTER_VERSION = 6
 
 #: Modules whose live code is always fingerprinted; every AeroForge module they reach (through
 #: an imported module, function or class) is added transitively (e.g.

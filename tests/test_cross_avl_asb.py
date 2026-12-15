@@ -97,10 +97,6 @@ def _rows():
     return out
 
 
-#: Root cause of the control-derivative failures since the asb.vlm default became
-#: camber_normals='collocation' (adapter v7, #118; regenerated results).
-_KINK = "camber_normals='collocation' (the asb.vlm default since adapter v7, #118) takes each panel normal from the camber slope at its 3/4-chord point; the harness emulates the control as a camber kink at the hinge, and a pointwise slope samples that jump, so the panel containing the hinge gets all or none of the deflection (first order, sign set by where the hinge falls). panel_mean averages it over the panel (#265)"
-
 #: Comparisons that fail the pre-registered rule. They stay failures; each reason gives the
 #: root cause.
 KNOWN_FAILURES = {
@@ -110,15 +106,6 @@ KNOWN_FAILURES = {
     "and its L2/L4/L8 Richardson limit is 2.0 % from AVL "
     "(test_tapered_cl_p_failure_is_aerosandbox_discretisation). AVL cannot run L8 (6144 > NVMAX "
     "5000 vortices), so the protocol keeps L4 and the failure stays",
-    ('rectangular', 'Cl_delta_aileron'): ("|E| 0.0474 > tol 0.0325. AVL -0.2862/-0.3120/-0.3254, ASB collocation -0.4401/-0.3670/-0.3728 (panel_mean -0.3013/-0.3241/-0.3341, |E| 0.0087). "
-                 + _KINK),
-    ('tapered_swept', 'CL_delta_flap'): ("|E| 0.183 > tol 0.123. AVL 1.0279/1.1682/1.2294, ASB collocation 1.6687/1.4174/1.4122 (panel_mean 1.1084/1.2409/1.2486, |E| 0.019). "
-                 + _KINK),
-    ('tapered_swept', 'Cm_delta_flap'): ("|E| 0.0222 > tol 0.0087. AVL -0.0882/-0.0866/-0.0875, ASB collocation +0.0354/-0.0405/-0.0653 (panel_mean -0.0530/-0.0586/-0.0897, |E| 0.0022). "
-                 + _KINK),
-    ('wing_tail', 'Cl_delta_aileron'): ("|E| 0.0565 > tol 0.0338. AVL -0.2927/-0.3211/-0.3376, ASB collocation -0.4707/-0.3893/-0.3941 (panel_mean -0.3198/-0.3436/-0.3548, |E| 0.0173). "
-                 + _KINK),
-    ("wing_tail", "Cl_p"): "|E| 0.01481 > tol 0.01475 at level 4 (ASB -0.5384/-0.5185/-0.5066 with collocation, -0.5383/-0.5184/-0.5065 with panel_mean, |E| 0.01471: the camber rule moves it by 1e-4 across the tolerance). AeroSandbox's roll damping is not converged at level 4 (as tapered_swept Cl_p)",
     # ("tapered_swept", "CL_delta_flap") was listed here (|E| 0.126 > tol 0.123, 10.3 % vs 10 %)
     # until #62: the harness rotated the streamwise camber by δ, while AVL and docs/conventions.md
     # rotate about the swept hinge axis (streamwise flap angle atan2(cos Λ_h sin δ, cos δ),

@@ -330,12 +330,7 @@ class _AsbAdapterBase:
         if any_deflected(deflected):
             case.flags.extend(self._control_flags(deflected, ref))
         case.flags.extend(self._geometry_flags(deflected, case))
-        self._resolve_default_options(case, user_opts, deflected)
         return case
-
-    def _resolve_default_options(self, case: AsbCase, user_opts: Mapping[str, Any],
-                                 deflected: Any) -> None:
-        """Adjust option values the user left at their default for this case (no-op here)."""
 
     def run(self, case: AsbCase, ctx: ExecutionContext) -> RawOutput:
         t0 = time.perf_counter()
@@ -1395,36 +1390,11 @@ def _rotated_normals(nn: np.ndarray, delta: np.ndarray, fl: np.ndarray, bl: np.n
 
 #: ``asb.vlm`` ``camber_normals`` values. ``"panel_mean"``: AeroSandbox's normal from the
 #: panel diagonals (the mean camber slope over the panel), first order in the chordwise panel
-#: size on cambered surfaces. ``"collocation"`` (the default since adapter v7, #118): that
-#: normal turned to the camber slope at the ¾-chord collocation point
-#: (:func:`_camber_bc_angles`), on a lattice meshed on the same smooth camber line
-#: (:func:`_smooth_camber_wing`; the NACA mean line for NACA 4-digit sections).
+#: size on cambered surfaces. ``"collocation"``: that normal turned to the camber slope at the
+#: ¾-chord collocation point (:func:`_camber_bc_angles`), on a lattice meshed on the same
+#: smooth camber line (:func:`_smooth_camber_wing`; the NACA mean line for NACA 4-digit
+#: sections).
 CAMBER_NORMALS = ("panel_mean", "collocation")
-
-
-def undefined_camber_note(ap: Any, spanwise_resolution: int) -> str | None:
-    """Why some section of ``ap``, as the VLM meshes it at ``spanwise_resolution`` with
-    AeroSandbox's default spanwise spacing, has no camber slope
-    (:func:`aeroforge.solvers.aero._camber.camber_line`), or None when every one has one."""
-    import inspect
-
-    import aerosandbox as asb
-
-    spacing = inspect.signature(asb.VortexLatticeMethod.__init__).parameters[
-        "spanwise_spacing_function"].default
-    probe = type("_Probe", (), {"airplane": ap, "spanwise_resolution": spanwise_resolution,
-                                "spanwise_spacing_function": staticmethod(spacing)})()
-    seen: set[int] = set()
-    for w in _vlm_meshed_wings(probe):
-        for xs in w.xsecs:
-            if id(xs.airfoil) in seen:
-                continue
-            seen.add(id(xs.airfoil))
-            try:
-                camber_line(xs.airfoil)
-            except SolverInputError as e:
-                return str(e)
-    return None
 
 
 #: Rows of the influence matrix built per block by :class:`LeanVortexLattice` (each block's
@@ -1867,19 +1837,17 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
             "dense O(N²) influence matrix built every call (memory ≈ N² float64: 0.5 GiB at "
             "N 8192, built in row blocks and factorised once; the lattice diagnostics reuse the "
             "factorisation: +25 % of the solve time at N 8192)",
-            "camber_normals='collocation' (the default since adapter v7, #118) takes each panel "
-            "normal from the camber slope at the ¾-chord collocation point and meshes the same "
-            "camber line (NACA 2412 wing of docs/modules/aero-adapters.md, spanwise 4: 16 and "
-            "32 chordwise panels 0.009 % apart). AeroSandbox's own rule, "
-            "camber_normals='panel_mean', takes each normal from the mean camber slope over the "
-            "panel and converges at first order in the chordwise panel size on cambered "
-            "surfaces (NACA 2412, AR 10: CL 5.0 % low at 10 cosine-spaced chordwise panels, 16 "
-            "and 32 panels 1.6 % apart); with it the error is estimated per run and flagged "
-            f"({FLAG_CAMBER_BC}, and {FLAG_CAMBER_DEF} for the camber definition) above "
-            f"{CAMBER_BC_TOL_CL_REL * 100:g} % of CL or {CAMBER_BC_TOL_CM:g} in Cm, not "
-            "corrected. A section whose camber slope is undefined (a surface not single-valued "
-            "in x) is refused under an explicit 'collocation'; left at the default, the run "
-            f"uses 'panel_mean' with a warning and the {FLAG_CAMBER_BC} flag",
+            "with the default camber_normals='panel_mean', cambered surfaces converge at first "
+            "order in the chordwise panel size: AeroSandbox takes each panel normal from the "
+            "mean camber slope over the panel but applies it at the ¾-chord collocation point "
+            "(NACA 2412, AR 10: CL 5.0 % low at the default 10 cosine-spaced chordwise panels, "
+            "16 and 32 panels 1.6 % apart). The error is estimated per run and flagged "
+            f"({FLAG_CAMBER_BC}) above {CAMBER_BC_TOL_CL_REL * 100:g} % of CL or "
+            f"{CAMBER_BC_TOL_CM:g} in Cm; the result is not corrected. "
+            "camber_normals='collocation' takes each normal from the camber slope at the "
+            "collocation point and meshes the same camber line (NACA 2412 wing of "
+            "docs/modules/aero-adapters.md, spanwise 4: 16 and 32 panels 0.009 % apart instead "
+            "of 1.57 %)",
             "camber line: an unmodified AeroSandbox NACA 4-digit section uses its analytic "
             "mean line in the collocation normals and the discretisation estimate; every other "
             "section the mean of its two surfaces at equal x (as AeroSandbox meshes it), "
@@ -1902,25 +1870,7 @@ class AsbVlmAdapter(_VortexSolverInput, _AsbAdapterBase):
 
     def default_options(self) -> dict[str, Any]:
         return {"spanwise_resolution": 10, "chordwise_resolution": 10,
-                "align_trailing_vortices_with_wind": False, "camber_normals": "collocation"}
-
-    def _resolve_default_options(self, case: AsbCase, user_opts: Mapping[str, Any],
-                                 deflected: Any) -> None:
-        """The default ``camber_normals = "collocation"`` needs a camber slope on every meshed
-        section. Where one is undefined and the user did not ask for "collocation", the run
-        uses AeroSandbox's "panel_mean" rule (whose error is then flagged unestimated,
-        :func:`lattice_flags`) instead of failing; an explicit "collocation" is refused at
-        the solve."""
-        if "camber_normals" in user_opts or case.options["camber_normals"] != "collocation":
-            return
-        ap_s, opts = self._solver_input(deflected, case)
-        note = undefined_camber_note(ap_s, int(opts["spanwise_resolution"]))
-        if note is not None:
-            case.options = {**case.options, "camber_normals": "panel_mean"}
-            case.warnings.append(
-                f"{self.manifest.id}: the default camber_normals='collocation' was not applied "
-                f"({note}); this run uses camber_normals='panel_mean', whose chordwise "
-                "discretisation error on cambered surfaces is first order and is flagged")
+                "align_trailing_vortices_with_wind": False, "camber_normals": "panel_mean"}
 
     def _check_options(self, options: Mapping[str, Any]) -> None:
         if options["camber_normals"] not in CAMBER_NORMALS:
