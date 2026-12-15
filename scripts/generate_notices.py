@@ -217,10 +217,15 @@ def rust_components(policy: la.Policy) -> list[Component]:
 # ======================================================================================
 
 
-def python_components(policy: la.Policy) -> tuple[list[Component], list[dict[str, Any]]]:
+def python_components(
+    policy: la.Policy,
+    *,
+    report: dict[str, Any] | None = None,
+) -> tuple[list[Component], list[dict[str, Any]]]:
     import importlib.metadata as im
 
-    report = la.audit_environment(policy, ROOT)
+    if report is None:
+        report = la.audit_environment(policy, ROOT)
     dists = {la.normalize_name(d.metadata["Name"]): d for d in im.distributions()}
     comps = []
     for p in report["packages"]:
@@ -593,6 +598,59 @@ def render_python_full(python: list[Component]) -> str:
 # ======================================================================================
 
 
+def run_notices(
+    policy: la.Policy,
+    *,
+    output: Path = DEFAULT_OUT,
+    check: bool = False,
+    python_full_texts: Path | None = None,
+    python_report: dict[str, Any] | None = None,
+) -> int:
+    """Render/check ``THIRD_PARTY_NOTICES.md``, optionally reusing an already-audited Python report."""
+    try:
+        rust = rust_components(policy)
+        python, missing = python_components(policy, report=python_report)
+        npm = npm_components(policy)
+        ported = ported_sources()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"generate_notices: error: {exc}", file=sys.stderr)
+        return 2
+
+    bad = [c for c in [*rust, *(npm or [])] if c.status in (la.VIOLATION, la.NEEDS_REVIEW)]
+    for c in bad:
+        print(
+            f"generate_notices: {c.ecosystem} package {c.name} {c.version} is {c.status} "
+            f"({c.declared})",
+            file=sys.stderr,
+        )
+
+    content = render_main(rust, python, missing, npm, ported)
+    npm_note = "" if npm is None else f", {len(npm)} npm packages"
+    if check:
+        current = output.read_text() if output.exists() else ""
+        if current != content:
+            print(
+                f"{output.relative_to(ROOT)} is stale: run "
+                "`uv run python scripts/generate_notices.py` and commit the result.",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"{output.relative_to(ROOT)} is up to date "
+            f"({len(rust)} crates, {len(python)} Python packages{npm_note})."
+        )
+    else:
+        output.write_text(content)
+        print(
+            f"wrote {output} ({len(rust)} crates, {len(python)} Python packages{npm_note})"
+        )
+    if python_full_texts:
+        python_full_texts.parent.mkdir(parents=True, exist_ok=True)
+        python_full_texts.write_text(render_python_full(python))
+        print(f"wrote {python_full_texts}")
+    return 1 if bad else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--output", type=Path, default=DEFAULT_OUT)
@@ -610,47 +668,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         policy = la.Policy.load(args.policy)
-        rust = rust_components(policy)
-        python, missing = python_components(policy)
-        npm = npm_components(policy)
-        ported = ported_sources()
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"generate_notices: error: {exc}", file=sys.stderr)
         return 2
-
-    bad = [c for c in [*rust, *(npm or [])] if c.status in (la.VIOLATION, la.NEEDS_REVIEW)]
-    for c in bad:
-        print(
-            f"generate_notices: {c.ecosystem} package {c.name} {c.version} is {c.status} "
-            f"({c.declared})",
-            file=sys.stderr,
-        )
-
-    content = render_main(rust, python, missing, npm, ported)
-    npm_note = "" if npm is None else f", {len(npm)} npm packages"
-    if args.check:
-        current = args.output.read_text() if args.output.exists() else ""
-        if current != content:
-            print(
-                f"{args.output.relative_to(ROOT)} is stale: run "
-                "`uv run python scripts/generate_notices.py` and commit the result.",
-                file=sys.stderr,
-            )
-            return 1
-        print(
-            f"{args.output.relative_to(ROOT)} is up to date "
-            f"({len(rust)} crates, {len(python)} Python packages{npm_note})."
-        )
-    else:
-        args.output.write_text(content)
-        print(
-            f"wrote {args.output} ({len(rust)} crates, {len(python)} Python packages{npm_note})"
-        )
-    if args.python_full_texts:
-        args.python_full_texts.parent.mkdir(parents=True, exist_ok=True)
-        args.python_full_texts.write_text(render_python_full(python))
-        print(f"wrote {args.python_full_texts}")
-    return 1 if bad else 0
+    return run_notices(
+        policy,
+        output=args.output,
+        check=args.check,
+        python_full_texts=args.python_full_texts,
+    )
 
 
 if __name__ == "__main__":

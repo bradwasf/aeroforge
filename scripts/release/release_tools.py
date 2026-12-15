@@ -161,8 +161,13 @@ def gate_log_errors(text: str, commit: str) -> list[str]:
     tail = [line for line in lines if line.strip()]
     if not tail or tail[-1].strip() != "EXIT=0":
         errors.append(f"last line is {tail[-1].strip() if tail else ''!r}, not 'EXIT=0'")
-    if "All checks passed." not in (line.strip() for line in lines):
+    pass_count = sum(1 for line in lines if line.strip() == "All checks passed.")
+    if pass_count == 0:
         errors.append("the gate did not print 'All checks passed.'")
+    elif pass_count > 1:
+        errors.append("more than one 'All checks passed.' line (spoofed or appended log)")
+    elif len(tail) < 2 or tail[-2].strip() != "All checks passed.":
+        errors.append("'All checks passed.' must appear immediately before 'EXIT=0'")
     return errors
 
 

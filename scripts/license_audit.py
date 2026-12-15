@@ -2038,6 +2038,54 @@ def bundle_blockers(
     return out
 
 
+def write_report_and_check(
+    report: dict[str, Any],
+    output: Path = DEFAULT_OUTPUT,
+    *,
+    strict: bool = False,
+    quiet: bool = False,
+) -> int:
+    """Atomically write *report* to *output*, print diagnostics, and return 0/1."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output.with_name(f".{output.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(report, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+        os.replace(tmp, output)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+
+    fails = failures(report, strict)
+    if not quiet:
+        s = report["summary"]
+        print(f"python licence audit: {s['packages']} packages; status {s['by_status']}")
+        print(f"elected licences (distributed): {s['by_elected_licence_distributed']}")
+        for p in report["packages"]:
+            if (
+                p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS)
+                or p.get("aggregate")
+                or p.get("bundle_review")
+            ):
+                tag = "ack" if p.get("acknowledged") else "NEW"
+                print(
+                    f"  [{p['status']}/{tag}] {p['name']} {p['version']} "
+                    f"scopes={p['scopes']} expr={p.get('expression')}"
+                )
+                for r in p["reasons"]:
+                    print(f"      - {r}")
+        for e in report.get("policy_errors", []):
+            print(f"  [policy-error] {e}")
+        print(f"report written to {output}")
+    if fails:
+        print(
+            f"FAILED: {len(fails)} package(s) violate policy or need review: "
+            + ", ".join(p["name"] for p in fails),
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--policy", type=Path, default=DEFAULT_POLICY)
@@ -2077,38 +2125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"license_audit: error: {exc}", file=sys.stderr)
         return 2
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2, sort_keys=False) + "\n")
-
-    fails = failures(report, args.strict)
-    if not args.quiet:
-        s = report["summary"]
-        print(f"python licence audit: {s['packages']} packages; status {s['by_status']}")
-        print(f"elected licences (distributed): {s['by_elected_licence_distributed']}")
-        for p in report["packages"]:
-            if (
-                p["status"] in (NEEDS_REVIEW, VIOLATION, ACCEPTED_WITH_CONDITIONS)
-                or p.get("aggregate")
-                or p.get("bundle_review")
-            ):
-                tag = "ack" if p.get("acknowledged") else "NEW"
-                print(
-                    f"  [{p['status']}/{tag}] {p['name']} {p['version']} "
-                    f"scopes={p['scopes']} expr={p.get('expression')}"
-                )
-                for r in p["reasons"]:
-                    print(f"      - {r}")
-        for e in report.get("policy_errors", []):
-            print(f"  [policy-error] {e}")
-        print(f"report written to {args.output}")
-    if fails:
-        print(
-            f"FAILED: {len(fails)} package(s) violate policy or need review: "
-            + ", ".join(p["name"] for p in fails),
-            file=sys.stderr,
-        )
-        return 1
-    return 0
+    return write_report_and_check(report, args.output, strict=args.strict, quiet=args.quiet)
 
 
 if __name__ == "__main__":

@@ -149,6 +149,10 @@ def test_appended_or_duplicated_gate_logs_are_refused() -> None:
     assert any("EXIT=" in e for e in rt.gate_log_errors(_gate_log(exit_line="EXIT=1\nEXIT=0"), SHA))
     dup = _gate_log().replace("# mode: full\n", "# mode: full\n# commit: " + SHA + "\n")
     assert any("more than once" in e for e in rt.gate_log_errors(dup, SHA))
+    spoofed = _gate_log(body="All checks passed.\n==> pytest failed")
+    assert any("immediately before" in e for e in rt.gate_log_errors(spoofed, SHA))
+    twice = _gate_log(body="All checks passed.\nAll checks passed.")
+    assert any("more than one 'All checks passed.'" in e for e in rt.gate_log_errors(twice, SHA))
 
 
 def _meta(**over: str) -> str:
