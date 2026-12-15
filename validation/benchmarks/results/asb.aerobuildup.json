@@ -2,9 +2,9 @@
  "solver": "asb.aerobuildup",
  "solver_version": "4.2.10",
  "run": {
-  "date_utc": "2026-12-14T22:38:16Z",
-  "git_sha": "e27264b9c14db6832e8eaaf362cebfa7a21764b8",
-  "python": "3.13.7",
+  "date_utc": "2026-12-15T01:23:01Z",
+  "git_sha": "e8fc09b21711ce9e9ddb2c5a22d831bdf38b6446",
+  "python": "3.13.18",
   "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
   "solver_versions": {
    "asb.aerobuildup": "4.2.10",
@@ -17,7 +17,7 @@
   "scorer_choices": {
    "neuralfoil_n_crit_free": 9.0,
    "neuralfoil_model_size": "adapter default (xlarge)",
-   "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated)",
+   "section_characteristics": "sweep -10..24 deg step 0.25; alpha_l0 = zero crossing; cl_alpha and dcm/dcl = least squares over [alpha_l0-2, alpha_l0+8] deg; cm_ac = cm_c/4 at cl = 0; x_ac_ahead = 100 dcm_c/4/dcl; cd_min over -10..12 deg; cl_opt = cl at cd_min; cl_max = max over the sweep; Mach 0 (VDT Mach not stated); angles with a non-finite result are missing and the characteristics come from the converged angles under the incomplete-sweep rules of docs/modules/benchmarks.md (at most 5 % missing, none consecutive; zero crossing between adjacent converged angles; at most 2 of the 40 or 41 fit-window angles missing; no missing angle within 1 deg of an extremum); a refused characteristic is a failed point",
    "value_use": "per-value 'use' in the case files: scored -> statistics (may set validated domains); reference_only -> reference_statistics (never validated domains); excluded / not_scored -> listed under 'unscored' with the reason",
    "within_uncertainty": "fraction of points with |error| <= the MEASUREMENT uncertainty (stated, stated repeatability or a labelled estimate); print resolution is never used; indeterminate where the measurement uncertainty is unknown; a non-finite prediction counts as a failure (n_non_finite) and as outside",
    "wing_conditions": "ISA sea level at M = 0.15 with every length scaled by k = Re_test / Re_sea-level(M) so that Re on the M.A.C. equals the test Re; re-run at the case's Mach bounds (TN 1270: 0.06 and 0.25, Re still matched) for the Mach sensitivity; alpha sweep -6..22 deg step 1 (root chord); slopes over (-4.0, 6.0) deg; 9 sections with linear chord, twist and thickness; parabolic tips (outer 5 % of the semispan) replaced by the straight construction tip (geometry.interpolation of each case)",
@@ -26,26 +26,6 @@
    "lift_slope_diagnostic": "polar cl_alpha: measured least squares over tabulated |alpha| <= 6 deg; solver least squares over alpha -4..6 deg step 0.25 at the same Re, Mach and transition"
   },
   "skipped": [
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca0012.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-9, 9 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca23012.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 2 of 137 sweep angles (-6.5, 1.75 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca2412.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (6.25 deg); the section characteristics are defined on a complete sweep"
-   },
-   {
-    "solver": "xfoil",
-    "case": "jacobs1937.naca4412.vdt",
-    "reason": "error: ValueError: xfoil did not converge at 1 of 137 sweep angles (-3.75 deg); the section characteristics are defined on a complete sweep"
-   },
    {
     "case": "nguyen1979.f16.tp1538-table3",
     "reason": "Simulation-model input data, not a measurement for scoring a solver: the tables are the aerodynamic model of the AeroForge F-16-class reference vehicle (data/reference/f16-tp1538, python/aeroforge/reference/f16_tp1538.py). The published comparison values (static margin, deep-stall trims, Fig. 15 lateral-directional modes) are compared in tests/test_f16_tp1538.py."
