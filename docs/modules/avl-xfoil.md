@@ -615,6 +615,9 @@ The regime of each row is checked on every run (`benchmark_point`).
   other failure, and a warning lists it (`diverged` in the raw payload). The same sweeps now
   write 0.44–0.55 MB in all their processes, retries included, and converge at 153–155 of
   161 angles. A retry that diverges is stopped there too, and that retry fails.
+  A restart can recover a finite prediction even when XFOIL misses leading-edge stall.
+  On the NACA 0012 grit-80 runs, inspect the `post_stall` errors for lift overprediction
+  before using the recovered points.
 - Output is read from a pipe (`OutputLimit`, see solvers.md) and never held whole. Each
   process's log (`xfoil*.log`, `retry*.log`) keeps the first and last MiB and is written once;
   `stdout.txt` is not written. `RawOutput.log` (the first pass) is bounded the same way.

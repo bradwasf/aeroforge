@@ -179,7 +179,7 @@ with them:
    0.25° apart (adjacent in the sweep). Otherwise both are failed, and so are c_lα and x_ac,
    whose fit window α_L0 sets.
 4. **Fits.** c_lα and x_ac are least-squares fits over the converged angles in
-   [α_L0 − 2°, α_L0 + 8°]. They are failed if more than 2 of the window's 41 angles are missing.
+   [α_L0 − 2°, α_L0 + 8°]. The window contains 40 or 41 grid angles depending on α_L0. More than two missing angles fail the fit.
 5. **Extrema.** c_dmin and c_lopt (over −10…12°) and c_lmax (the whole sweep) are failed if a
    missing angle lies within 1° (4 sweep steps) of the angle of the converged extremum: near
    the extremum the missing angle could carry it. Further away, an isolated missing angle

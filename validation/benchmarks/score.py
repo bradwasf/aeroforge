@@ -726,7 +726,7 @@ def main(argv: list[str] | None = None) -> int:
             "non-finite result are missing and the characteristics come from the converged "
             "angles under the incomplete-sweep rules of docs/modules/benchmarks.md (at most 5 % "
             "missing, none consecutive; zero crossing between adjacent converged angles; at "
-            "most 2 of the 41 fit-window angles missing; no missing angle within 1 deg of an "
+            "most 2 of the 40 or 41 fit-window angles missing; no missing angle within 1 deg of an "
             "extremum); a refused characteristic is a failed point",
             "value_use": "per-value 'use' in the case files: scored -> statistics (may set "
             "validated domains); reference_only -> reference_statistics (never validated "
@@ -903,6 +903,10 @@ def summary_md(per_solver: dict[str, list[dict]], meta: dict,
              "`use_note`); they must not set validated domains or model-form uncertainty.", ""]
     for sid in sorted(set(per_solver) | set(per_solver_ref)):
         lines += [f"## {sid} ({meta['solver_versions'].get(sid)})", "", "### Scored", ""]
+        if sid == "xfoil":
+            lines += ["A restart can recover a finite prediction after divergence. XFOIL can "
+                      "still miss leading-edge stall and overpredict lift on the NACA 0012 "
+                      "grit-80 runs. Check the `post_stall` errors separately.", ""]
         pts = per_solver.get(sid, [])
         lines += _stat_table(aggregate(pts)) if pts else ["none"]
         lines.append("")
