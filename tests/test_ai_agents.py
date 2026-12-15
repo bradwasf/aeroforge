@@ -609,7 +609,7 @@ def test_a_reused_pid_is_not_taken_for_a_surviving_cli_run(svc, fakes):
     me, started = os.getpid(), process_start_time()
     assert started is not None
     assert alive(me, started) and wait_gone([(me, started)], timeout=0) != []
-    assert not alive(me, started - 60.0) and wait_gone([(me, started - 60.0)], timeout=0) == []
+    assert not alive(me, started - 0.12) and wait_gone([(me, started - 0.12)], timeout=0) == []
     a = agent(svc, fakes, "claude", [{"text": "hi"}])
     assert done(run_chat(a))["ok"]
     runs = cli_runs(fakes)

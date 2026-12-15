@@ -171,7 +171,7 @@ def _same_start(pid: int, started: float | None) -> bool:
     from aeroforge.portable.procs import process_start_time
 
     now = process_start_time(pid)
-    return now is None or abs(now - started) <= 1.0
+    return now is None or now == started
 
 
 def alive(pid: int, started: float | None = None) -> bool:

@@ -527,69 +527,15 @@ def _agent(tmp_path, body: str):
     code = "import os, subprocess, sys, time\n" + textwrap.dedent(body) + (
         f"\nopen({str(ready)!r}, 'w').write('1')\ntime.sleep(120)\n")
     ap = AgentProcess([PY, "-c", code], env=ENV, cwd=str(tmp_path))
-    deadline = time.monotonic() + 60
-    while not ready.exists() and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert ready.exists() and ap.proc.poll() is None
-    return ap
-
-
-def _pid_alive(pid: int, started: float | None = None) -> bool:
-    """With ``started`` (taken while the process ran), a later process that reuses the PID is
-    not taken for it: Windows reuses PIDs within a fraction of a second on a busy runner."""
-    from aeroforge.portable.procs import process_alive
-
-    return process_alive(pid, started)
-
-
-def _with_start(pids: list[int]) -> list[tuple[int, float | None]]:
-    from aeroforge.portable.procs import process_start_time
-
-    return [(p, process_start_time(p)) for p in pids]
-
-
-def _in_job(job, pid: int) -> bool:
-    """IsProcessInJob for ``pid`` and the agent's job."""
-    import ctypes
-    from ctypes import wintypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    assert h, ctypes.get_last_error()
     try:
-        res = wintypes.BOOL()
-        assert k32.IsProcessInJob(wintypes.HANDLE(h), wintypes.HANDLE(job.handle),
-                                  ctypes.byref(res)), ctypes.get_last_error()
-        return bool(res.value)
-    finally:
-        k32.CloseHandle(wintypes.HANDLE(h))
-
-
-def _kill_tree_ends(ap, procs: list[tuple[int, float | None]], grace: float = 2.0) -> None:
-    """``ap.kill_tree(grace)`` returns once every process in ``pids`` has ended. It is bounded
-    by ``grace``: on a loaded runner a terminated process can take longer than that to end, and
-    kill_tree then returns at the deadline. So a process still running on return is accepted
-    only if kill_tree used its whole grace and the process then ends soon after, as a process
-    the kill reached does; one it missed would sleep on for its 120 s. ``procs`` are
-    ``(pid, start time)`` pairs, so a PID reused after the kill is not counted (seen once: the
-    orphan's PID listed again 0.12 s after kill_tree, which had found its job empty)."""
-    t0 = time.monotonic()
-    ap.kill_tree(grace)
-    took = time.monotonic() - t0
-    left = [pt for pt in procs if _pid_alive(*pt)]
-    try:
-        if left:
-            assert took >= grace - 0.05, f"kill_tree returned after {took:.2f} s with {left} running"
-            end = time.monotonic() + 10
-            while left and time.monotonic() < end:
-                time.sleep(0.05)
-                left = [pt for pt in left if _pid_alive(*pt)]
-            assert not left, f"{left} still running 10 s after kill_tree: not reached by it"
-    finally:
-        for pid, started in procs:
-            if _pid_alive(pid, started):
-                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+        deadline = time.monotonic() + 60
+        while not ready.exists() and time.monotonic() < deadline and ap.proc.poll() is None:
+            time.sleep(0.05)
+        assert ready.exists() and ap.proc.poll() is None
+        return ap
+    except BaseException:
+        ap.kill_tree()
+        raise
 
 
 def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
@@ -604,11 +550,30 @@ def test_agent_kill_tree_ends_a_descendant_whose_parent_has_exited(tmp_path):
                "open(sys.argv[1], 'w').write(str(g.pid))\\n")
         subprocess.run([sys.executable, "-c", mid, {str(pidfile)!r}], check=True)
     """)
-    assert ap._job is not None, "the agent is not in a Job Object"
-    ((orphan, started),) = _with_start([int(pidfile.read_text())])
-    assert started is not None and _pid_alive(orphan, started)
-    assert _in_job(ap._job, orphan)  # the premise: the job holds the orphan
-    _kill_tree_ends(ap, [(orphan, started)])
+    try:
+        import _winapi
+        import ctypes
+        from ctypes import wintypes
+
+        # Retain the handle across cancellation. A PID can be reused within 0.12 s.
+        assert ap._job is not None
+        handle = _winapi.OpenProcess(0x101000, False, int(pidfile.read_text()))  # query + sync
+        try:
+            member = wintypes.BOOL()
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            assert kernel.IsProcessInJob(wintypes.HANDLE(handle), wintypes.HANDLE(ap._job.handle),
+                                         ctypes.byref(member)), ctypes.get_last_error()
+            assert member.value and _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+            start = time.monotonic()
+            ap.kill_tree(grace=2.0)
+            if _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT:
+                # Only a deadline expiry permits a late exit. A missed orphan sleeps for 120 s.
+                assert time.monotonic() - start >= 1.95
+                assert _winapi.WaitForSingleObject(handle, 10000) == _winapi.WAIT_OBJECT_0
+        finally:
+            _winapi.CloseHandle(handle)
+    finally:
+        ap.kill_tree()
 
 
 # --- project ids: a projects folder created while a path resolves (#220) ----------------------

@@ -583,3 +583,21 @@ def test_installs_race_index_refreshes_across_processes(tmp_path: Path, ca: Thro
     assert all(r.status == "ok" for r in m.verify())
     objs = {p.name for p in (store / "objects" / "sha256").iterdir()}
     assert objs == {r["object"].split("/")[-1] for r in m.installed()}
+
+
+def test_pending_update_cannot_disappear_on_denied_stat(tmp_path, monkeypatch):
+    """Path.exists on Python 3.14 suppresses access errors. Pending index checks must not."""
+    st, txn = _committed_txn(tmp_path / "store")
+    src = txn / "stage" / "0"
+    real_exists = Path.exists
+
+    def exists(path):
+        if path in (src, txn / "commit.json"):
+            return False
+        return real_exists(path)
+
+    monkeypatch.setattr(Path, "exists", exists)
+    calls = _denied_while_deleted(monkeypatch, src, deleted=False, times=2, method="stat")
+    st.settle_index()
+    assert calls == [2]
+    assert st.p("index", "s", "index.json").read_bytes() == b"{}"

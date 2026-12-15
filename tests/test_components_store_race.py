@@ -158,7 +158,8 @@ _WORKER = textwrap.dedent(r"""
     root, seed, startup_s = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
     st = Store(root)
     time.sleep(startup_s)  # a stand-in for a slow start (tests only)
-    print("ready", flush=True)
+    from pathlib import Path
+    Path(sys.argv[4]).touch()
     until = float(sys.stdin.readline())  # the common window, set once every worker is ready
     out = {"ok": 0, "other": []}
     i = seed
@@ -185,31 +186,36 @@ def _run_workers(root: Path, startup_s: float = 0.0, n: int = 8, window_s: float
     of them the same ``window_s`` window. The window starts after start-up (#236): started
     before it, 8 interpreters starting at once on a loaded Windows runner used up most of the
     3 s, and the operation count measured start-up speed instead of the store."""
-    procs = [subprocess.Popen([sys.executable, "-c", _WORKER, str(root), str(i), str(startup_s)],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True)
-             for i in range(n)]
+    ready = [root.parent / f"ready-{i}" for i in range(n)]
+    procs = []
+    deadline = time.monotonic() + 120
     try:
-        for p in procs:
-            assert p.stdout is not None
-            line = p.stdout.readline()
-            assert line.strip() == "ready", (line, p.poll())
+        for i, marker in enumerate(ready):
+            procs.append(subprocess.Popen(
+                [sys.executable, "-c", _WORKER, str(root), str(i), str(startup_s), str(marker)],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        while not all(marker.exists() for marker in ready):
+            assert time.monotonic() < deadline, "store workers did not start in time"
+            assert all(p.poll() is None for p in procs), "a store worker exited before readiness"
+            time.sleep(0.01)
         until = time.time() + window_s
         for p in procs:
             assert p.stdin is not None
             p.stdin.write(f"{until!r}\n")
-            p.stdin.close()
+            p.stdin.flush()
         results = []
-        for p in procs:  # stdin is closed: read the rest of the output, then the exit status
-            assert p.stdout is not None and p.stderr is not None
-            out, err = p.stdout.read(), p.stderr.read()
-            assert p.wait(timeout=120) == 0, err[-800:]
+        for p in procs:
+            out, err = p.communicate(timeout=max(0, deadline - time.monotonic()))
+            assert p.returncode == 0, err[-800:]
             results.append(json.loads(out.strip().splitlines()[-1]))
         return results
     finally:
         for p in procs:
             if p.poll() is None:
                 p.kill()
+            p.wait(timeout=10)
+        for marker in ready:
+            marker.unlink(missing_ok=True)
 
 
 def test_concurrent_scratch_and_recovery_processes(tmp_path: Path) -> None:

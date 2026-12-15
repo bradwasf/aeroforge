@@ -99,7 +99,9 @@ def plain_windows_path(text: str) -> str:
     if text.startswith(_VERBATIM_UNC):
         return "\\\\" + text[len(_VERBATIM_UNC) :]
     if text.startswith(_VERBATIM):
-        return text[len(_VERBATIM) :]
+        rest = text[len(_VERBATIM) :]
+        if re.match(r"^[a-zA-Z]:\\", rest) or rest.startswith("/"):
+            return rest
     return text
 
 
