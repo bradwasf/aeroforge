@@ -174,22 +174,55 @@ def test_no_orphan_left_after_normal_exit(tmp_path: Path):
 
 
 # ---- in-process adapters -------------------------------------------------------------------
-def test_inprocess_timeout_bounded():
-    """VLM over 60 conditions with a 0.3 s budget must raise SolverTimeoutError and stop within
-    the budget plus a few solves (bound 3 s)."""
+def test_inprocess_timeout_bounded(monkeypatch):
+    """VLM over 60 conditions with a 0.3 s budget raises SolverTimeoutError at the first
+    deadline check past the budget. Every VLM solve, base and derivative, starts after a check
+    that passed, no two solves run without a check between them, and nothing runs after the
+    failed check, so at most one solve runs past the budget.
+
+    The run's clock is the work itself (each solve counts 0.01 s; ``elapsed_s`` is patched,
+    the product's ``check_deadline`` is not), so where it stops is exact on any machine: 31
+    solves fit (the check at 0.30 s still passes, the one at 0.31 s fails), which is more
+    than one condition. A 3 s wall-clock bound on the whole call timed the registry,
+    translation and AeroSandbox set-up as well, and a loaded Windows runner took 3.35 s
+    (#266)."""
     pytest.importorskip("aerosandbox", reason="needs `uv sync --extra aero`")
+    from aeroforge.solvers import execution as ex
+    from aeroforge.solvers.aero.asb3d import AsbVlmAdapter
     from aeroforge.solvers.base import SolverTimeoutError
     from aeroforge.solvers.execution import RunLimits
+    from aeroforge.solvers.registry import default_registry, execute
 
+    events: list[str] = []  # "c" check passed, "X" check failed, "S" base solve, "s" derivative
+    real_check, real_solve = ex.ExecutionContext.check_deadline, AsbVlmAdapter._solve
+
+    def check(self):
+        try:
+            real_check(self)
+        except SolverTimeoutError:
+            events.append("X")
+            raise
+        events.append("c")
+
+    def solve(self, *a, **k):
+        events.append("S" if k.get("want_extras") else "s")
+        return real_solve(self, *a, **k)
+
+    monkeypatch.setattr(ex.ExecutionContext, "check_deadline", check)
+    monkeypatch.setattr(ex.ExecutionContext, "elapsed_s",
+                        lambda self: sum(e in "Ss" for e in events) / 100)
+    monkeypatch.setattr(AsbVlmAdapter, "_solve", solve)
     conds = [fc(alpha_deg=a) for a in np.linspace(-5, 5, 60)]
-    t0 = time.monotonic()
     with pytest.raises(SolverTimeoutError):
-        run_limits = RunLimits(timeout_s=0.3)
-        from aeroforge.solvers.registry import default_registry, execute
-
         execute(default_registry().get("asb.vlm"), conventional(),
-                {"conditions": conds, "derivatives": True}, limits=run_limits)
-    assert time.monotonic() - t0 < 3.0
+                {"conditions": conds, "derivatives": True}, limits=RunLimits(timeout_s=0.3))
+    seq = "".join(events)
+    assert seq.endswith("X") and seq.count("X") == 1, seq  # it ended at the failed check
+    assert sum(e in "Ss" for e in seq) == 31, seq
+    assert seq.count("S") >= 2, seq  # the budget spanned more than one condition
+    for i, e in enumerate(seq):
+        if e in "Ss":  # each solve right after a check that passed
+            assert i > 0 and seq[i - 1] == "c", (i, seq)
 
 
 def test_inprocess_cancel_mid_run():
