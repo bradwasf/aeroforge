@@ -290,11 +290,8 @@ ISA. So there ten AVL adapter tests skip in the gate (the AVL tests that pass Ma
 and every XFOIL adapter test, run on both architectures), and step 4 runs with XFOIL only: most
 of the other AVL tests need the ISA too, and they skip there as they do without a build.
 
-Building with flang changed one XFOIL result. At R = 460 000 the GNU Fortran builds hang at
-α = 16° in the E387 cl_max sweep (issue #200, a pre-registered X5 failure of
-`tests/verify_avl_xfoil_e387.py`); the flang build returns the sweep, with cl_max 1.365 at
-11.75° against the measured 1.284 at 11° (+6.3 %, inside the 10 % tolerance), and the test
-checks it against the tolerance there.
+The flang build (arm64) and the GNU Fortran build (x64) run the same XFOIL tests, the E387
+checks of `tests/verify_avl_xfoil_e387.py` included, against the same pre-registered tolerances.
 
 These builds are for the tests only. The binaries stay in the job and the Actions cache; they
 are never uploaded as artifacts or released, so no Windows AVL or XFOIL binary is distributed

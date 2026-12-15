@@ -335,6 +335,9 @@ if (-not $SkipSuite) {
     $suiteTools = Join-Path ([System.IO.Path]::GetTempPath()) "aeroforge-suite-tools"
     New-Item -ItemType Directory -Force -Path (Join-Path $suiteTools "bin") | Out-Null
     Copy-Item -Force (Join-Path $tools "bin\xfoil.exe") (Join-Path $suiteTools "bin\xfoil.exe")
+    # the build record beside it says which patches the binary carries (xfoil.build_record)
+    $record = Join-Path $tools "bin\xfoil-build.txt"
+    if (Test-Path $record) { Copy-Item -Force $record (Join-Path $suiteTools "bin\xfoil-build.txt") }
     $env:AEROFORGE_TOOLS_DIR = $suiteTools
     Note "step 4 (Windows arm64, no 'aero' extra): XFOIL only from $suiteTools; AVL tests skip"
   }

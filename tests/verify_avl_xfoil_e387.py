@@ -26,8 +26,6 @@ import hashlib
 import json
 import math
 import os
-import platform
-import sys
 from functools import cache
 from pathlib import Path
 
@@ -102,15 +100,6 @@ OUTSIDE: dict[tuple[str, int], str] = {
     # looped forever in plotlib) and no polar was returned. With the plotlib patch the sweep
     # returns: cl_max 1.365 at 11.75° vs exp 1.284 at 11° (+6.3 %), inside the tolerance.
 }
-
-
-#: XFOIL on Windows arm64 is built with LLVM flang (MSYS2 has no GNU Fortran there;
-#: scripts/build_xfoil.sh), every other build with GNU Fortran. The flang build does not hang
-#: at α = 16° at R = 460 000: in the Windows arm64 tests it returns the sweep, cl_max 1.365 at
-#: 11.75° (+6.3 %, inside the 10 % tolerance). The X5 entry at R = 460 000 describes the GNU
-#: Fortran builds, so for the flang build X5 there is checked against the tolerance.
-FLANG_BUILD = sys.platform == "win32" and platform.machine().upper() == "ARM64"
-GNU_FORTRAN_ONLY = {("X5", 460000)}
 
 
 def _num(s: str) -> float:
@@ -202,7 +191,7 @@ def stall(re: int) -> dict:
 
 
 def _check(metric: str, re: int, ok: bool, detail: str) -> None:
-    if (metric, re) in OUTSIDE and not (FLANG_BUILD and (metric, re) in GNU_FORTRAN_ONLY):
+    if (metric, re) in OUTSIDE:
         assert not ok, f"{metric} at R = {re} now within tolerance ({detail})"
         pytest.xfail(f"{metric} at R = {re} outside the pre-registered tolerance: "
                      f"{OUTSIDE[(metric, re)]}")
