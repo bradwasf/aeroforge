@@ -412,6 +412,14 @@ class ExactLoop:
         dv = peval(self.den, F(-1))
         return None if dv == 0 else complex(float(peval(self.num, F(-1)) / dv))
 
+    def L_inf(self) -> complex | None:
+        """``L(w -> inf) = D`` of a continuous loop (0 if strictly proper); ``None`` if
+        discrete."""
+        if self.dt:
+            return None
+        return complex(float(self.num[-1] / self.den[-1])) if len(self.num) == len(
+            self.den) else 0j
+
     def L_zero(self) -> complex | None:
         """``L`` at ``w = 0``; ``None`` if it is a pole."""
         x = F(1) if self.dt else F(0)
@@ -516,6 +524,13 @@ def classical(loop: ExactLoop) -> dict:
         if ln is not None and ln.real < 0:
             w_pc.append(math.pi / loop.dt)
             L_pc.append(ln)
+    else:
+        # continuous: w -> inf, L -> D; D < 0 is a phase crossing with GM -1/D (a closed-loop
+        # pole passes through infinity at gain -1/D)
+        li = loop.L_inf()
+        if li is not None and li.real < 0:
+            w_pc.append(math.inf)
+            L_pc.append(li)
     out = {"w_gc": w_gc, "L_gc": L_gc, "w_pc": np.array(w_pc), "L_pc": np.array(L_pc)}
     if w_gc.size:
         pms = np.degrees(np.angle(L_gc)) + 180.0

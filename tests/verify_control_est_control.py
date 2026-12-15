@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,7 @@ import pytest
 
 ct = pytest.importorskip("control")
 
+from aeroforge.control import frequency as fr  # noqa: E402
 from aeroforge.control import lti, sysid  # noqa: E402
 from aeroforge.control.lti import LinearModel, crossovers, disk_gain_phase, loop_margins  # noqa: E402
 
@@ -102,17 +104,30 @@ def test_seiler2020_eq2_phase_margin_and_lower_gain_margin():
     assert abs(max(g for g in gms if g < 1.0) - 0.2) <= 0.05
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="https://github.com/bradwasf/aeroforge/issues/180: the omega = inf phase crossover "
-    "of a biproper loop (L(inf) = -0.4731, gU = 2.1136) is not reported; Seiler 2020 eq. (2) "
-    "gives gU = 2.1 (tolerance 0.05)",
-)
 def test_seiler2020_eq2_upper_gain_margin_from_feedthrough():
-    """Eq. (2) loop: gU = 2.1; the closed loop of g*L is unstable for g >= 2.12 because a pole
-    passes through infinity (L(inf) real, negative)."""
-    gms = 1.0 / np.abs(crossovers(SEILER_EQ2).L_pc)
-    assert any(abs(g - 2.1) <= 0.05 for g in gms)
+    """Eq. (2) loop: gU = 2.1 (issue #180). L(inf) = D = -47.252/99.8696 is real and
+    negative, so w = inf is a phase crossing with GM -1/D = 2.11355: the leading coefficient
+    of the closed-loop polynomial den + g num vanishes at g = -1/D and a closed-loop pole
+    passes through infinity (stable at g = 2.11, unstable at g = 2.12). |log gU| < |log gL|,
+    so loop_margins reports gU at w = inf. Both paths (exact, and the floating-point path used
+    above 20 states) report it."""
+    cr = crossovers(SEILER_EQ2)
+    assert np.isinf(cr.omega_pc[-1]) and cr.L_pc[-1] == -47.252 / 99.8696
+    gms = 1.0 / np.abs(cr.L_pc)
+    assert any(abs(g - 2.1) <= 0.05 for g in gms)  # published value (2 digits)
+    m = loop_margins(SEILER_EQ2)
+    assert math.isinf(m.omega_pc)
+    assert _close(m.gain_margin, 99.8696 / 47.252, 1e-15)
+    lo, hi = m.gain_margin_bounds
+    assert lo <= 99.8696 / 47.252 <= hi
+    for g, stable in ((2.11, True), (2.12, False)):
+        p = ct.feedback(g * SEILER_EQ2, 1).poles()
+        assert bool(np.all(p.real < 0)) is stable, (g, p)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fc = fr._float_crossings(fr.realisation(SEILER_EQ2))
+    assert np.isinf(fc.phase[-1]) and fc.L_phase[-1] == -47.252 / 99.8696
+    assert np.all(np.isinf(fc.phase_bounds[-1]))
 
 
 def test_seiler2020_example6_loop_one_over_s():
@@ -131,23 +146,18 @@ def test_seiler2020_example6_loop_one_over_s():
 
 
 def _close(a: float, b: float, rel: float, abs_: float = 0.0) -> bool:
-    return a == b or abs(a - b) <= max(rel * abs(b), abs_)
+    return a == b or (math.isfinite(a) and math.isfinite(b) and abs(a - b) <= max(rel * abs(b), abs_))
 
 
-_INF_CROSSING_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="https://github.com/bradwasf/aeroforge/issues/180: the oracle has a phase crossing "
-    "at omega = inf (L(inf) = -0.4731, GM 2.11355) that crossovers() does not report",
-)
+def test_crossing_at_infinity_requires_an_infinite_frequency():
+    from control_r3_oracle import _near
+
+    for a, b in [(math.inf, 1.), (1., math.inf), (math.inf, -math.inf)]:
+        assert not _close(a, b, 1e-9) and not _near(a, b)
+    assert _close(math.inf, math.inf, 1e-9) and _near(math.inf, math.inf)
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(k, marks=_INF_CROSSING_XFAIL) if k == "seiler_eq2" else k
-        for k in sorted(MARGINS)
-    ],
-)
+@pytest.mark.parametrize("name", sorted(MARGINS))
 def test_crossings_margins_and_peaks_match_mpmath_oracle(name):
     """Every crossing (count exact; frequency 1e-9 rel; end points at omega = 0, the Nyquist
     frequency and, for continuous loops, omega = inf where L is real and negative), PM (1e-9
@@ -245,17 +255,11 @@ def _riccati_check(c, X, K_tab):
     return res
 
 
-_REFINE_XFAIL = pytest.mark.xfail(
-    strict=True,
-    reason="https://github.com/bradwasf/aeroforge/issues/181: Newton refinement accepts a "
-    "rounding-level residual decrease and raises the error of P from 5.4e-11 (unrefined "
-    "Schur solution) to 1.0e-9",
-)
 _CAREX_2_4_XFAIL = pytest.mark.xfail(
     strict=True,
-    reason="rel error of P 1.0e-9 > 100 u K = 4.2e-11, raised by the refinement of "
-    "https://github.com/bradwasf/aeroforge/issues/181; the unrefined Schur solution (5.4e-11) "
-    "also exceeds this tolerance, so the case can still fail after a fix of #181",
+    reason="rel error of P 5.4e-11 > 100 u K = 4.2e-11 (macOS arm64): the Schur solution's "
+    "residual is at its rounding level, so Newton refinement correctly takes no step (#181) and "
+    "cannot improve P without a residual computed in extended precision",
 )
 
 
@@ -284,7 +288,6 @@ def test_carex_darex_closed_form_solutions(name):
         assert np.max(np.abs(res.poles.imag)) == 0.0 or np.max(np.abs(res.poles.imag)) <= 1e-10
 
 
-@_REFINE_XFAIL
 def test_lqr_refinement_does_not_increase_forward_error():
     """CAREX 2.4, eps = 1e-7: the refined P must not be farther from the closed form than the
     unrefined python-control Schur solution it starts from (factor 2 allowance).
