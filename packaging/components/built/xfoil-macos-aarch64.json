@@ -1,30 +1,30 @@
 {
  "artifacts": [
   {
-   "files": 8,
+   "files": 9,
    "format": "tar.xz",
-   "installed_size": 1207571,
-   "name": "xfoil-6.99.0-r1-macos-aarch64.tar.xz",
+   "installed_size": 1208021,
+   "name": "xfoil-6.99.0-r2-macos-aarch64.tar.xz",
    "platform": {
     "arch": "aarch64",
     "macos_min": "26.0",
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "6e59580b49088df5da6aed18fc348109f99f93ab10754653a71ca2d1dc8dfe2e",
-   "size": 403432,
-   "tree_sha256": "7febb7fbfb24b5ebf2613ea8a21485c1a128635a97c6136ec79d5473807f5729"
+   "sha256": "3de36daf67c528f7eae0ead266ea8d11b225fca12020275052c7890f09036e6e",
+   "size": 403908,
+   "tree_sha256": "8aa13d33b7a4efa95dcd1368f086eb68477ab8e8840ee3f1cdc1dd7637506a50"
   },
   {
-   "files": 11,
+   "files": 12,
    "format": "tar.xz",
-   "installed_size": 4680086,
-   "name": "xfoil-6.99.0-r1-source.tar.xz",
+   "installed_size": 4685996,
+   "name": "xfoil-6.99.0-r2-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "fb279976f70e642f8974d4eca28b6cdc421473f67a6f897c9467254a007966bd",
-   "size": 4532568,
-   "tree_sha256": "7e668ed7945c526ac4ae3ad922c38ac7f6ac0e82c504827ef69d44fb222d71b8"
+   "sha256": "f88c7ae548b5f389eef468f9f400a7c177b14fb375359c4b3321da35c9f994c0",
+   "size": 4533844,
+   "tree_sha256": "e11f3e4e29f0d4fdf2e25cfad34595846512f8dd0b1ee813ef82d5b0a850b930"
   },
   {
    "format": "file",
@@ -40,11 +40,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-14T22:06:17Z",
+ "built_at": "2026-12-15T00:35:50Z",
  "component": "xfoil",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "8572c96994f0f995a7beac295aebfc06614331aa97a0a7fef009b9569bb4bea6",
+  "policy_sha256": "aa0c8ae3f657e84d1a0ea21a9c09ad540cc90538febc387a3dbb787dc2efe757",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" xfoil 6.99 on feat/avl-xfoil (xfoil6.99.tgz sha256 5c025064\u2026be40: 49 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later with plotlib/GPL-library; see the ecosystem \"external\" xfoil entry). The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, whose \u00a71 permits distributing the resulting Target Code under terms of our choice. The macOS build also links libquadmath (LGPL-2.1-or-later) statically (measured by scripts/components/build_solver.py and recorded in the packaging/components/built/xfoil-*.json fragments); the Linux aarch64 toolchain has no libquadmath. The GCC release tarball of the toolchain used (GNU-signature checked) is published next to each binary as a toolchain source artifact and exported with it. Redistribution follows GPL-2.0 \u00a73(a): every payload is published with a source artifact (upstream tarball verified by SHA-256, patches, recipe, BUILD.txt), and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB. Under AeroForge's licence policy (the published-licence rule), everything XFOIL's authors ship inside XFOIL, including src/sort.f HSORT, whose comment cites Numerical Recipes, is covered by XFOIL's published licence.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -65,9 +65,17 @@
   },
   "facts": {
    "binary_minos": "26.0",
-   "binary_sha256": "ac5bcd1998548dbc9ed586065075995cc995bf4e48ad54043614d4c920a4e1f2",
+   "binary_sha256": "978f5d9178091f9848d0127bd9f45a8260b6a8455054a4ad74aca4c0f70d0799",
    "binary_size": 1095664,
-   "build_seconds": 2.4,
+   "build_record": {
+    "file": "bin/xfoil-build.txt",
+    "patches": {
+     "0001-polar-append-backspace-after-eof.patch": "728950de7f813d8f166f569012408b5634195d3ec8f02cf780e122ffc9c22957",
+     "0002-plnumbabs-nonfinite-number.patch": "21466894a6a5e01a09384a5ea772bd4066bb5a664aa0db833776a8a1c5d1b84e"
+    },
+    "sha256": "54cc97db7991430b0992b0adb8a969fe8800805261cb5a6b5e14f0f4ff9f6e8d"
+   },
+   "build_seconds": 1.7,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -84,7 +92,7 @@
    "gcc_version": "16.2.0",
    "ldflags_extra": "-static-libgfortran -static-libgcc -static-libquadmath",
    "libquadmath_symbols_present": true,
-   "linked_binary_sha256": "989ff4597a4d75352b5bdee78d010e4b32f79e0dfbdc79ec104ae713c4d46bf9",
+   "linked_binary_sha256": "4741e1df035ed2a389a8483e92fccd5a3b888f5db5bdef7e88844627ade467c6",
    "macos_min": "26.0",
    "release_eligible": true,
    "relocation_scan": {
@@ -129,7 +137,7 @@
    }
   },
   "recipe": {
-   "description": "git archive e649fd1d9a608d879274c9e4d69fbdd44fd49c02 scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
+   "description": "git archive fd7c630bc5385be7a1570e69336ce7b32216877e scripts/build_xfoil.sh patches/plotlib patches/xfoil; bash scripts/build_xfoil.sh",
    "files": [
     {
      "git_blob": "d572f2fe3278db8d87ba7d5d19e952c63f860ac9",
@@ -142,13 +150,18 @@
      "sha256": "728950de7f813d8f166f569012408b5634195d3ec8f02cf780e122ffc9c22957"
     },
     {
-     "git_blob": "a47709db75411b5c7890eac3a53bfd068b7abf07",
+     "git_blob": "651bd1e482017cb178dc0f9799c08159c21dcfdf",
+     "path": "patches/xfoil/0002-plnumbabs-nonfinite-number.patch",
+     "sha256": "21466894a6a5e01a09384a5ea772bd4066bb5a664aa0db833776a8a1c5d1b84e"
+    },
+    {
+     "git_blob": "68ceaa8107442959091d06fb24612696489f31e7",
      "path": "scripts/build_xfoil.sh",
-     "sha256": "c4dbc14173b2f2186026a298f311740e8c2478e8f2b04674199643ff6a9ce149"
+     "sha256": "84bc31b902f6a6d22a088ea9a389fec0dc06556f69955b0b4f2718adc9033b53"
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "8ea75bf17ae58317f237a7ce8eec9558e3e812735982463c7b21454f8e2497dd"
+     "sha256": "b3c5b52f6c4bcba97e6e34abe7713dfc93629fa0733046083a7674782e382c4a"
     },
     {
      "path": "scripts/components/_common.py",
@@ -168,7 +181,7 @@
     },
     {
      "path": "packaging/components/xfoil.json",
-     "sha256": "0809dc3fe0111483a2a465cd2ef13a140e6944edd88d295ba1e895359f018516"
+     "sha256": "24e38cbc9456e69025024773800687fd39428e11404a9e59c43e5b7c30cfbd69"
     },
     {
      "path": "python/aeroforge/components/publish.py",
@@ -183,10 +196,10 @@
      "sha256": "7df46f5892fbeb2ac90cf57646a59d86500d9135278337490e99025655bab0ad"
     }
    ],
-   "git_commit": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
-   "source_ref": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02"
+   "git_commit": "fd7c630bc5385be7a1570e69336ce7b32216877e",
+   "source_ref": "fd7c630bc5385be7a1570e69336ce7b32216877e"
   }
  },
- "revision": 1,
+ "revision": 2,
  "version": "6.99.0"
 }
