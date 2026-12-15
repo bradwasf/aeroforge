@@ -111,7 +111,8 @@ def _otool(path: str, arch: str | None) -> tuple[set[str], set[str], set[str]]:
 def test_binscan_agrees_with_otool_on_real_binaries() -> None:
     cands = [Path(p) for p in ("/bin/ls", "/bin/zsh", "/usr/bin/ssh", "/usr/bin/python3")]
     built = ROOT / ".tools" / "components-build"
-    cands += sorted(built.glob("*/macos-aarch64/tools/bin/*"))
+    # every binary the solver builds installed (not the XFOIL build record beside it, #246)
+    cands += sorted(p for p in built.glob("*/macos-aarch64/tools/bin/*") if p.suffix != ".txt")
     cands += sorted(Path("/opt/homebrew/lib").glob("*.dylib"))[:20]
     cands = [p for p in cands if p.is_file() and not p.is_symlink()]
     assert cands

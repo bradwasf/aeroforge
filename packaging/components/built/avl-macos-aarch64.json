@@ -11,20 +11,20 @@
     "os": "macos"
    },
    "role": "payload",
-   "sha256": "af62c2e717ed235c3238f280c94bd073c64451093b4346915d91c065cd88e894",
-   "size": 408584,
-   "tree_sha256": "11580fca6fea5308ec84ed79ee1b8fe86e51c3fab52b051f80d0896c790fdbf3"
+   "sha256": "cdf8cf9629bda297e309e38d47386a345d10edcc5a73e364874e5b676be060c7",
+   "size": 408536,
+   "tree_sha256": "c0770cb0ec4e252b254cce0a2e23d8732e770d9782b893c93d06e16913edc15e"
   },
   {
    "files": 10,
    "format": "tar.xz",
-   "installed_size": 1932235,
+   "installed_size": 1934373,
    "name": "avl-3.52.0-r1-source.tar.xz",
    "platform": "any",
    "role": "source",
-   "sha256": "8ef11b4b68c194baecf8f6c48966e1737ff4014a8417e4adf31bfe590b9c59cf",
-   "size": 1808780,
-   "tree_sha256": "240a08c1905049efc67c93ea948c7a28d581101ec9d7b235d2544a46647b5010"
+   "sha256": "4b5c98f2558b8017926be469c3a30a695b6beaf80b3cd016e29fa247ab8d52ab",
+   "size": 1809444,
+   "tree_sha256": "5cf362f9d802a73a497d38933ab4d6257b36fd52b9b7a9344b7e20ef8249d455"
   },
   {
    "format": "file",
@@ -40,11 +40,11 @@
    "toolchain": true
   }
  ],
- "built_at": "2026-12-14T22:05:55Z",
+ "built_at": "2026-12-15T00:58:33Z",
  "component": "avl",
  "licence": {
   "expression": "GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND GPL-3.0-or-later WITH GCC-exception-3.1",
-  "policy_sha256": "8572c96994f0f995a7beac295aebfc06614331aa97a0a7fef009b9569bb4bea6",
+  "policy_sha256": "aa0c8ae3f657e84d1a0ea21a9c09ad540cc90538febc387a3dbb787dc2efe757",
   "reasons": [
    "override: Program and plotlib licences as established for ecosystem \"external\" avl 3.52 on feat/avl-xfoil (avl3.52.tgz sha256 0b588ece\u2026849b: 83 GPL-2.0-or-later headers, plotlib LGPL-2.0-or-later, LAPACK/BLAS routines in src/matrix-lapacksubs.f under BSD-3-Clause; see the ecosystem \"external\" avl entry). Under the published-licence rule (XFOIL's and AVL's published licences are the guide, not their source code): everything AVL's authors ship inside AVL, including the EISPACK routines and routines whose comments cite Numerical Recipes, is covered by AVL's published licence. LAPACK keeps its own BSD-3-Clause notice (licences/lapack/LICENSE), because AVL's distribution names it and an accurate extra notice never conflicts. The component binary additionally contains the GCC runtime (libgfortran, libgcc) linked statically: GPL-3.0-or-later WITH GCC-exception-3.1, and in the macOS build libquadmath (LGPL-2.1-or-later), with the GNU-signed GCC release tarball published next to each binary (scripts/components/build_solver.py). Redistribution follows GPL-2.0 \u00a73(a): every payload is published with its source artifact, and export-bundle always includes it. Licence election for redistribution: the plotlib files grant 'version 2 of the License, or (at your option) any later version' of the GNU Library GPL; AeroForge distributes them under LGPL-2.1-or-later (a later version, on the policy allow-list), hence LGPL-2.1-or-later in the expression. The LGPL-2.0 text shipped upstream (plotlib/GPL-library) is included as COPYING.LIB.",
    "GPL-2.0-or-later: allowed (strong-copyleft)",
@@ -68,7 +68,7 @@
    "binary_minos": "26.0",
    "binary_sha256": "8b60a41ae9fc6f517b4ba6cc83a79d39c797ba580bd44dec67751f4e315dabfe",
    "binary_size": 1115920,
-   "build_seconds": 5.8,
+   "build_seconds": 12.6,
    "deleted_rpaths": [
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc/aarch64-apple-darwin25/16",
     "/opt/homebrew/Cellar/gcc/16.2.0/lib/gcc/current/gcc",
@@ -147,7 +147,7 @@
     },
     {
      "path": "scripts/components/build_solver.py",
-     "sha256": "8ea75bf17ae58317f237a7ce8eec9558e3e812735982463c7b21454f8e2497dd"
+     "sha256": "435b205392d8be283c9e06830cddf6b2ef35143906576df9a8ba7f6118f0211c"
     },
     {
      "path": "scripts/components/_common.py",

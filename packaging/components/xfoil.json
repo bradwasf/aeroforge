@@ -1,7 +1,7 @@
 {
  "id": "xfoil",
  "version": "6.99.0",
- "revision": 1,
+ "revision": 2,
  "kind": "solver-binary",
  "name": "XFOIL",
  "summary": "Subsonic airfoil analysis (panel method with viscous boundary layer), headless build",
@@ -43,7 +43,7 @@
   "timeout_s": 20
  },
  "build": {
-  "recipe_ref": "e649fd1d9a608d879274c9e4d69fbdd44fd49c02",
+  "recipe_ref": "fd7c630bc5385be7a1570e69336ce7b32216877e",
   "recipe_paths": [
    "scripts/build_xfoil.sh",
    "patches/plotlib",
@@ -51,6 +51,7 @@
   ],
   "script": "scripts/build_xfoil.sh",
   "binary": "bin/xfoil",
+  "build_record": "bin/xfoil-build.txt",
   "upstream_dl_dir": "dl/xfoil",
   "licence_texts": {
    "COPYING": {
@@ -122,7 +123,7 @@
  "guidance": {
   "windows": [
    "No prebuilt XFOIL for Windows in this release yet.",
-   "Build it from the corresponding source: `aeroforge-components source xfoil` downloads and verifies xfoil-6.99.0-r1-source.tar.xz; follow BUILD.txt inside it in an MSYS2 UCRT64 shell (pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran).",
+   "Build it from the corresponding source: `aeroforge-components source xfoil` downloads and verifies xfoil-6.99.0-r2-source.tar.xz; follow BUILD.txt inside it in an MSYS2 UCRT64 shell (pacman -S --needed make tar patch mingw-w64-ucrt-x86_64-gcc-fortran).",
    "Then register the binary: `aeroforge-components register-external xfoil PATH\\TO\\xfoil.exe`."
   ],
   "default": [

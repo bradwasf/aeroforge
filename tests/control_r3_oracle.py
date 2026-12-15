@@ -18,8 +18,9 @@ Method (all in exact rational / integer arithmetic; every binary64 number is a r
 * Gain crossings: real roots ``> 0`` of odd multiplicity of ``P = |N|^2 - |Dn|^2``.
   Phase crossings: roots of odd multiplicity of ``Q = Im(N conj Dn)`` with
   ``R = Re(N conj Dn) < 0`` there. A common root of ``Q`` and ``R`` is ``L = 0`` or a pole,
-  not a crossing. ``w = 0`` and (discrete) the Nyquist frequency are phase crossings when
-  ``L`` is finite, real and negative there (the module's convention).
+  not a crossing. ``w = 0``, (discrete) the Nyquist frequency and (continuous) ``w = inf``
+  (``L = D``) are phase crossings when ``L`` is finite, real and negative there (the module's
+  convention).
 * Real roots are isolated by Descartes' rule of signs with interval bisection (the
   Vincent-Collins-Akritas scheme) on the square-free part, and refined by exact bisection.
   Odd multiplicity is decided from the sign of the full polynomial at the ends of the
@@ -483,6 +484,9 @@ class ExactLoop:
                 continue
             if li == 0 and lr < 0:
                 phase.append({"w": w, "x": x, "gm": float(1 / abs(lr))})
+        # continuous: w -> inf, L -> D; D < 0 is a phase crossing (GM -1/D)
+        if not self.dt and self.D < 0:
+            phase.append({"w": math.inf, "x": None, "gm": float(1 / abs(self.D))})
         phase.sort(key=lambda c: c["w"])
         return {"gain": gain, "phase": phase}
 
@@ -506,7 +510,14 @@ FREQ_RTOL = 1e-9  # unflagged crossing frequency, relative (expectation X1)
 _SLACK = 1e-12    # relative slack when testing membership in an interval
 
 
+def _near(w: float, y: float) -> bool:
+    return w == y or (math.isfinite(w) and math.isfinite(y)
+                      and abs(w - y) <= FREQ_RTOL * max(w, 1e-300))
+
+
 def _inside(w: float, lo: float, hi: float) -> bool:
+    if math.isinf(w):  # the w = inf endpoint (continuous loops, L(inf) = D < 0)
+        return lo <= w <= hi
     s = _SLACK * max(abs(w), 1e-300)
     return lo - s <= w <= hi + s
 
@@ -531,7 +542,7 @@ def compare(cr, ex: dict[str, list[dict]]) -> dict[str, list]:
                  if f["code"] == "crossing_unresolved"]
         exw = [c["w"] for c in ex[kind]]
         for w in exw:
-            near = any(abs(w - y) <= FREQ_RTOL * max(w, 1e-300) for y in ws)
+            near = any(_near(w, y) for y in ws)
             inb = any(_inside(w, lo, hi) for lo, hi in bnds) and any(
                 _inside(w, lo, hi) for lo, hi in ill)
             if near or inb:
@@ -542,11 +553,11 @@ def compare(cr, ex: dict[str, list[dict]]) -> dict[str, list]:
                 out["silent"].append((kind, w))
         for y, (lo, hi) in zip(ws, bnds, strict=True):
             if not any(_inside(w, min(lo, y), max(hi, y)) for w in exw) and not any(
-                    abs(w - y) <= FREQ_RTOL * max(w, 1e-300) for w in exw):
+                    _near(w, y) for w in exw):
                 out["spurious"].append((kind, float(y)))
                 continue
             is_ill = any(_inside(y, lo2, hi2) for lo2, hi2 in ill)
-            if not is_ill and not any(abs(w - y) <= FREQ_RTOL * max(w, 1e-300) for w in exw):
+            if not is_ill and not any(_near(w, y) for w in exw):
                 out["inaccurate"].append((kind, float(y)))
     return out
 

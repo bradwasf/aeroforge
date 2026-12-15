@@ -13,7 +13,8 @@ Expectations and tolerances (fixed before running)
 * The documented claim "the correction ``||P - P_Schur||`` is the forward error of the
   unrefined solution to first order" holds within 10 %.
 * The figures in docs/modules/control.md (CARE 1.69e-7 -> 9.1e-13, 1 step, 1.05e-7; DARE
-  8.4e-12 -> 6.3e-17, 3 steps, 3.6e-7) were measured with Accelerate (macOS arm64). The
+  8.4e-12 -> 1.0e-16, 1 step, 3.6e-7; before the rounding-level acceptance test of #181 the
+  DARE took 3 steps to 6.3e-17) were measured with Accelerate (macOS arm64). The
   Schur solution's error is set by the LAPACK build's rounding on a problem with cond P ~ 1e8
   (OpenBLAS builds: CARE 5.7e-8 or 3.2e-8, DARE 8.4e-11 or 3.7e-11), so the figures are not
   asserted (#131). Asserted instead, on every build: refinement takes 1 to 4 steps and lowers
