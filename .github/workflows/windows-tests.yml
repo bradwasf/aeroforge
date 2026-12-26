@@ -6,7 +6,7 @@
 # Triggers: a push to a branch named windows-ci/** runs the workflow file of that commit (no merge
 # to main needed); workflow_dispatch runs it on any branch:
 #   gh workflow run windows-tests.yml --ref <branch> [-f suite=false]
-# A push whose head commit message contains "[windows-ci skip-suite]" runs the gates only.
+# Pushes run the gates only. The whole-suite report is available through workflow_dispatch.
 #
 # Jobs: "gates" runs scripts/windows/run_tests.ps1 steps 0-3 (the gates: the Windows-only tests
 # and the portable-code tests). "suite" runs its step 4, the whole-suite REPORT (pytest -m "not
@@ -169,7 +169,7 @@ jobs:
 
   suite:
     name: suite report (${{ matrix.arch }}, shard ${{ matrix.shard }}/3)
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.suite) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[windows-ci skip-suite]')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.suite }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     # a REPORT, not a gate: failures are triaged, they do not fail the run
