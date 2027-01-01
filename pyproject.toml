@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.17.3,<2"]
 build-backend = "maturin"
 
 [project]
@@ -11,7 +11,7 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
 dependencies = [
-  "numpy>=2.1",
+  "numpy>=2.6.0",
   "scipy>=1.15",  # qmc.LatinHypercube/Sobol(rng=), differential_evolution(rng=) (SPEC-007)
   "pydantic>=2.9",
   # component manager: Ed25519 for minisign signatures; wheel installer for isolated store
@@ -25,15 +25,15 @@ dependencies = [
 # Until feat/service (#31) merges, `aeroforge` carries only the `airfoil` command group;
 # on merge it becomes `aeroforge.cli:main`, which registers aeroforge.airfoil.cli.register.
 [project.optional-dependencies]
-server = ["fastapi>=0.166", "uvicorn>=0.32", "websockets>=13", "pydantic>=2.9"]
+server = ["fastapi>=0.170.1", "uvicorn>=0.58.0", "websockets>=13", "pydantic>=2.9"]
 ai = ["httpx>=0.28"]
-mcp = ["mcp>=2.3"]
+mcp = ["mcp>=2.4.1"]
 report = ["matplotlib>=3.9"]
 io = ["pyarrow>=18"]
 # Optional B-rep/STEP export (aeroforge.geometry.cad). Heavy: ~0.9 GB installed (OCP + vtk).
 cad = ["cadquery-ocp>=7.9.3.1,<9"]
 # Aerodynamic solver adapters (aeroforge.solvers.aero: AeroSandbox VLM/AeroBuildup/LiftingLine, NeuralFoil).
-aero = ["aerosandbox>=4.2", "neuralfoil>=0.3"]
+aero = ["aerosandbox>=4.6.1", "neuralfoil>=0.3"]
 # python-control hard-requires matplotlib (~58 MB with its deps) and imports pyplot on import;
 # kept optional so the base install stays lean and loads on demand.
 control = ["control>=0.10.1"]
@@ -47,14 +47,14 @@ aeroforge-worker = "aeroforge.worker.cli:main"
 
 [dependency-groups]
 dev = [
-  "maturin>=1.9,<2",
+  "maturin>=1.17.3,<2",
   "pytest>=8.3",
   "pytest-cov>=6",
   # parallel gate (scripts/check.sh runs pytest -n 4). MIT, as is its dependency execnet.
   "pytest-xdist>=3.8",
-  "hypothesis>=6.120",
-  "ruff>=0.8",
-  "mypy>=1.13",
+  "hypothesis>=6.179.0",
+  "ruff>=0.17.8",
+  "mypy>=2.5.0",
   "httpx>=0.28",
   "pip-audit>=2.7",
   "cyclonedx-bom>=7",
@@ -63,7 +63,7 @@ dev = [
 ]
 # Independent oracles used ONLY in validation tests (never imported by the library).
 oracle = [
-  "aerosandbox>=4.2",
+  "aerosandbox>=4.6.1",
   # JSBSim flight dynamics model: oracle for the 6-DOF cross-check (T18).
   # LGPL-2.0-or-later; test-only, never bundled. Pinned exactly: the cross-check's tolerances
   # were set against this version.
@@ -75,7 +75,7 @@ oracle = [
 oas-oracle = [
   "openaerostruct>=2.12.2",
 ]
-notebooks = ["jupyterlab>=4.3", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
+notebooks = ["jupyterlab>=4.7.0", "matplotlib>=3.9", "nbconvert>=7.16", "ipykernel>=6.29"]
 
 [tool.maturin]
 python-source = "python"
